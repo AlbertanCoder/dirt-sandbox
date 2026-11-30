@@ -1,0 +1,674 @@
+// Dirt Sandbox: dirt physics core. No three.js in here, so the same code runs in the browser and in Node tests.
+// Units: metres, seconds, kilograms. "Bank m3" = dirt as it sits undisturbed in the ground; dug dirt swells.
+//
+// Three states, as in the plan (and the pro operator-training sims):
+//   1. ground at rest: a height grid (bank soil + a loose layer on top), slides to its real resting angle
+//   2. dirt in motion: clods (falling, bouncing once, then melting back into whatever grid they land on)
+//   3. dirt carried: the bucket's load, held according to the bucket's real shape, tilt and acceleration
+// Every move is bookkept so total dirt is kept exactly (the volume test checks it every stage).
+
+export const SOIL = {
+  swell: 1.25,          // dug dirt takes 25% more room than in the ground (common earth / clay till)
+  looseDeg: 34,         // loose dry dirt rests at about 34 degrees
+  bankDeg: 60,          // undisturbed clay till cut face: steeper than this and it caves
+  heapDeg: 45,          // damp clay heaped in a bucket: the 1:1 heap buckets are rated with (SAE J296)
+  holdDeg: 75,          // once loaded, damp clay's stickiness holds a face this steep (a 0.3 m heap stands ~vertical)
+  bankDensity: 2000,    // kg per bank m3 (clay till ~1.9-2.1 t); loose = 1600 kg/m3
+  topsoilDepth: 0.30,   // Edmonton: ~30 cm black topsoil over brown clay till
+  cohesionTill: 40e3,   // Pa, stiff Edmonton clay till: a ~0.8 m bite bogs a 20 t machine down
+  cohesionTop: 8e3,     // Pa, topsoil
+  frictionDeg: 30,
+};
+
+const D2R = Math.PI / 180;
+// repeatable random numbers (same seed = same dig, so screenshots and tests repeat exactly)
+let _seed = 1;
+export function setSeed(s) { _seed = s >>> 0 || 1; }
+export function rand() { _seed = (_seed + 0x6D2B79F5) >>> 0; let t = _seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+const EMPTY = () => ({ x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 });
+const grow = (r, x, z, m = 0) => {
+  if (x - m < r.x0) r.x0 = x - m; if (x + m > r.x1) r.x1 = x + m;
+  if (z - m < r.z0) r.z0 = z - m; if (z + m > r.z1) r.z1 = z + m;
+};
+
+// ------------------------------------------------------------------ 1. ground grid
+export class DirtGrid {
+  constructor({ nx, nz, dx, cx = 0, cz = 0, ground = 0 }) {
+    Object.assign(this, { nx, nz, dx, n: nx * nz, A: dx * dx });
+    this.x0 = cx - (nx - 1) * dx / 2;
+    this.z0 = cz - (nz - 1) * dx / 2;
+    const n = this.n;
+    this.bank = new Float64Array(n).fill(ground);   // top of undisturbed soil
+    this.loose = new Float64Array(n);               // loose layer on top (m)
+    this.ltop = new Float64Array(n);                // part of the loose layer that is black topsoil (m)
+    this.orig = new Float64Array(n).fill(ground);   // original ground (for layers and the dug-out count)
+    this.wet = new Float32Array(n);                 // 1 = fresh cut face (damp look), dries toward 0
+    this.dL = new Float64Array(n); this.dB = new Float64Array(n); this.dT = new Float64Array(n);
+    this.act = EMPTY();     // cells that may still slide
+    this.dirty = EMPTY();   // cells changed since the renderer last looked
+    this.tanL = Math.tan(SOIL.looseDeg * D2R);
+    this.tanB = Math.tan(SOIL.bankDeg * D2R);
+    this.nb = [];           // 8 neighbours: [ox, oz, distance]
+    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]])
+      this.nb.push([ox, oz, Math.hypot(ox, oz) * dx]);
+    this.exL = new Float64Array(8); this.exB = new Float64Array(8);
+    this.moved = 0;         // cells that moved in the last slide call
+  }
+  idx(x, z) { return z * this.nx + x; }
+  cellX(wx) { return Math.round((wx - this.x0) / this.dx); }
+  cellZ(wz) { return Math.round((wz - this.z0) / this.dx); }
+  inside(cx, cz) { return cx >= 0 && cz >= 0 && cx < this.nx && cz < this.nz; }
+  surf(i) { return this.bank[i] + this.loose[i]; }
+  wx(cx) { return this.x0 + cx * this.dx; }
+  wz(cz) { return this.z0 + cz * this.dx; }
+
+  heightAt(x, z) {
+    const fx = (x - this.x0) / this.dx, fz = (z - this.z0) / this.dx;
+    let ix = Math.floor(fx), iz = Math.floor(fz);
+    ix = Math.max(0, Math.min(this.nx - 2, ix)); iz = Math.max(0, Math.min(this.nz - 2, iz));
+    const tx = Math.max(0, Math.min(1, fx - ix)), tz = Math.max(0, Math.min(1, fz - iz));
+    const i = this.idx(ix, iz), s = (k) => this.bank[k] + this.loose[k];
+    return (s(i) * (1 - tx) + s(i + 1) * tx) * (1 - tz) + (s(i + this.nx) * (1 - tx) + s(i + this.nx + 1) * tx) * tz;
+  }
+
+  touch(cx, cz) { grow(this.act, cx, cz, 1); grow(this.dirty, cx, cz, 1); }
+
+  // add loose dirt (loose m3) to one cell
+  addLoose(i, vol, topVol) {
+    this.loose[i] += vol / this.A;
+    this.ltop[i] += topVol / this.A;
+    this.touch(i % this.nx, (i / this.nx) | 0);
+  }
+
+  // drop a clod's worth of loose dirt around a point (spread over its footprint so nothing spikes)
+  deposit(x, z, vol, topVol, radius) {
+    const R = Math.max(radius, 1.6 * this.dx), dx = this.dx;
+    let cx0 = Math.max(0, Math.floor((x - R - this.x0) / dx)), cx1 = Math.min(this.nx - 1, Math.ceil((x + R - this.x0) / dx));
+    let cz0 = Math.max(0, Math.floor((z - R - this.z0) / dx)), cz1 = Math.min(this.nz - 1, Math.ceil((z + R - this.z0) / dx));
+    if (cx0 > cx1 || cz0 > cz1) {   // off the pad: put it on the nearest edge cell so no dirt is lost
+      const cx = Math.max(0, Math.min(this.nx - 1, this.cellX(x))), cz = Math.max(0, Math.min(this.nz - 1, this.cellZ(z)));
+      this.addLoose(this.idx(cx, cz), vol, topVol); return;
+    }
+    let sw = 0;
+    const W = [];
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+      const d = Math.hypot(this.wx(cx) - x, this.wz(cz) - z) / R;
+      if (d < 1) { const w = (1 - d) * (1 - d); W.push(this.idx(cx, cz), w); sw += w; }
+    }
+    if (sw === 0) { this.addLoose(this.idx(Math.max(0, Math.min(this.nx - 1, this.cellX(x))), Math.max(0, Math.min(this.nz - 1, this.cellZ(z)))), vol, topVol); return; }
+    for (let k = 0; k < W.length; k += 2) {
+      const i = W[k], f = W[k + 1] / sw;
+      this.loose[i] += vol * f / this.A;
+      this.ltop[i] += topVol * f / this.A;
+    }
+    grow(this.act, cx0, cz0, 1); grow(this.act, cx1, cz1, 1);
+    grow(this.dirty, cx0, cz0, 1); grow(this.dirty, cx1, cz1, 1);
+  }
+
+  // landing dirt rolls down the pile until the ground under it is no steeper than the resting angle, then
+  // settles there (that's how a pour builds a cone at the right slope however fast it comes)
+  depositRoll(x, z, vol, topVol, radius) {
+    // roll along the true downhill direction (not just the 8 grid directions, which made eight-sided piles)
+    const r = Math.max(this.dx, radius), tanL = this.tanL, lim = (this.nx - 1) * this.dx / 2 - r;
+    const xmin = this.x0 + r, xmax = this.x0 + (this.nx - 1) * this.dx - r, zmin = this.z0 + r, zmax = this.z0 + (this.nz - 1) * this.dx - r;
+    for (let step = 0; step < 300; step++) {
+      const gx = (this.heightAt(x + r, z) - this.heightAt(x - r, z)) / (2 * r);
+      const gz = (this.heightAt(x, z + r) - this.heightAt(x, z - r)) / (2 * r);
+      const g = Math.hypot(gx, gz);
+      if (g <= tanL) break;
+      const j = (rand() - 0.5) * 0.6;                       // a little sideways wander, like a real clod
+      const ux = -gx / g, uz = -gz / g;
+      x += (ux - uz * j) * this.dx; z += (uz + ux * j) * this.dx;
+      x = Math.max(xmin, Math.min(xmax, x)); z = Math.max(zmin, Math.min(zmax, z));
+    }
+    this.deposit(x, z, vol, topVol, radius);
+  }
+
+  // dig `amount` metres off the top of one cell: loose first, then bank (which swells as it comes out).
+  // Returns loose m3 removed, the topsoil part of it, and the bank-m3 equivalent (for digging force).
+  removeTop(i, amount, out) {
+    let rem = amount, looseV = 0, topV = 0, bankV = 0;
+    const L = this.loose[i];
+    if (L > 0) {
+      const take = Math.min(L, rem), f = this.ltop[i] / L;
+      this.loose[i] = L - take;
+      this.ltop[i] = Math.max(0, this.ltop[i] - take * f);
+      looseV += take; topV += take * f; rem -= take;
+    }
+    if (rem > 0) {
+      const b = this.bank[i], nb = b - rem, tb = this.orig[i] - SOIL.topsoilDepth;
+      const topPart = b > tb ? b - Math.max(nb, tb) : 0;
+      this.bank[i] = nb;
+      looseV += rem * SOIL.swell; topV += topPart * SOIL.swell; bankV += rem;
+      this.wet[i] = 1;
+    }
+    out.loose = looseV * this.A; out.top = topV * this.A; out.bank = bankV * this.A;
+    this.touch(i % this.nx, (i / this.nx) | 0);
+    return out;
+  }
+
+  // slide pass: anything steeper than its resting angle moves downhill (loose at 34 deg; bank caves past 60 deg
+  // and comes down as loose, swelling as it goes). Jacobi style: every flow is subtracted from one cell and added
+  // to another, so dirt is kept exactly.
+  slide(iters = 1) {
+    const { nx, nz, bank, loose, ltop, orig, wet, dL, dB, dT, nb, exL, exB, tanL, tanB } = this;
+    const RELAX = 0.45, EPS = 2e-4, sw = SOIL.swell, topD = SOIL.topsoilDepth;
+    this.moved = 0;
+    for (let it = 0; it < iters; it++) {
+      const r = this.act;
+      if (r.x0 > r.x1) return;
+      const x0 = Math.max(0, r.x0), x1 = Math.min(nx - 1, r.x1), z0 = Math.max(0, r.z0), z1 = Math.min(nz - 1, r.z1);
+      const ex0 = Math.max(0, x0 - 1), ex1 = Math.min(nx - 1, x1 + 1), ez0 = Math.max(0, z0 - 1), ez1 = Math.min(nz - 1, z1 + 1);
+      for (let z = ez0; z <= ez1; z++) { const o = z * nx; dL.fill(0, o + ex0, o + ex1 + 1); dB.fill(0, o + ex0, o + ex1 + 1); dT.fill(0, o + ex0, o + ex1 + 1); }
+      let any = false;
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
+          const i = z * nx + x, bi = bank[i], li = loose[i], hi = bi + li;
+          let sumL = 0, maxL = 0, sumB = 0, maxB = 0;
+          for (let k = 0; k < 8; k++) {
+            const xx = x + nb[k][0], zz = z + nb[k][1];
+            exL[k] = 0; exB[k] = 0;
+            if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) continue;
+            const j = zz * nx + xx, hj = bank[j] + loose[j];
+            const eL = hi - hj - tanL * nb[k][2];
+            if (eL > EPS && li > 0) { exL[k] = eL; sumL += eL; if (eL > maxL) maxL = eL; }
+            const eB = bi - hj - tanB * nb[k][2];
+            if (eB > EPS) { exB[k] = eB; sumB += eB; if (eB > maxB) maxB = eB; }
+          }
+          if (sumL > 0) {
+            const amt = Math.min(li, RELAX * 0.5 * maxL), f = li > 0 ? ltop[i] / li : 0;
+            dL[i] -= amt; dT[i] -= amt * f;
+            for (let k = 0; k < 8; k++) if (exL[k] > 0) {
+              const j = (z + nb[k][1]) * nx + x + nb[k][0], a = amt * exL[k] / sumL;
+              dL[j] += a; dT[j] += a * f;
+            }
+            any = true;
+          }
+          if (sumB > 0) {
+            const b = RELAX * 0.5 * maxB, tb = orig[i] - topD;
+            const topPart = bi > tb ? bi - Math.max(bi - b, tb) : 0;
+            dB[i] -= b; wet[i] = 1;
+            for (let k = 0; k < 8; k++) if (exB[k] > 0) {
+              const j = (z + nb[k][1]) * nx + x + nb[k][0], w = exB[k] / sumB;
+              dL[j] += b * sw * w; dT[j] += topPart * sw * w;
+            }
+            any = true;
+          }
+        }
+      }
+      const nr = EMPTY();
+      if (any) {
+        for (let z = ez0; z <= ez1; z++) {
+          for (let x = ex0; x <= ex1; x++) {
+            const i = z * nx + x;
+            if (dL[i] === 0 && dB[i] === 0) continue;
+            bank[i] += dB[i];
+            let l = loose[i] + dL[i];
+            if (l < 0) l = 0;
+            loose[i] = l;
+            let t = ltop[i] + dT[i];
+            ltop[i] = t < 0 ? 0 : (t > l ? l : t);
+            grow(nr, x, z, 1);
+            this.moved++;
+          }
+        }
+        grow(this.dirty, nr.x0, nr.z0); grow(this.dirty, nr.x1, nr.z1);
+      }
+      this.act = nr;
+    }
+  }
+
+  dry(dt) { // fresh faces dry out over about a minute (looks only)
+    const w = this.wet, k = Math.exp(-dt / 60);
+    for (let i = 0; i < w.length; i++) if (w[i] > 0.002) w[i] *= k;
+  }
+
+  // dirt bookkeeping, in bank m3
+  totals() {
+    let dug = 0, raised = 0, loose = 0;
+    const { bank, orig, A } = this;
+    for (let i = 0; i < this.n; i++) {
+      const d = orig[i] - bank[i];
+      if (d > 0) dug += d; else raised -= d;
+      loose += this.loose[i];
+    }
+    return { dug: dug * A, raised: raised * A, looseBank: loose * A / SOIL.swell };
+  }
+}
+
+// ------------------------------------------------------------------ 2. clods (dirt in motion)
+export class Clods {
+  constructor(max = 6000) {
+    this.max = max; this.n = 0;
+    const F = () => new Float32Array(max);
+    this.px = F(); this.py = F(); this.pz = F(); this.vx = F(); this.vy = F(); this.vz = F();
+    this.r = F(); this.vol = new Float64Array(max); this.top = new Float64Array(max);
+    this.bounced = new Uint8Array(max); this.seed = new Uint32Array(max);
+    this.serial = 0;
+    this.landedVol = 0;
+  }
+  spawn(x, y, z, vx, vy, vz, vol, topVol) {
+    if (this.n >= this.max) return false;
+    const k = this.n++;
+    this.px[k] = x; this.py[k] = y; this.pz[k] = z; this.vx[k] = vx; this.vy[k] = vy; this.vz[k] = vz;
+    this.vol[k] = vol; this.top[k] = topVol; this.r[k] = Math.cbrt(vol * 3 / (4 * Math.PI));
+    this.bounced[k] = 0; this.seed[k] = (this.serial++ * 2654435761) >>> 0;
+    return true;
+  }
+  kill(k) {
+    const l = --this.n;
+    if (k === l) return;
+    for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.bounced, this.seed]) a[k] = a[l];
+  }
+  // grids: list of {grid, toLocal(x,y,z)->[lx,ly,lz] or null}. Stage 1 has just the ground.
+  step(dt, grid) {
+    const g = 9.81, drag = 0.02;
+    for (let k = this.n - 1; k >= 0; k--) {
+      this.vy[k] -= g * dt;
+      this.vx[k] *= 1 - drag * dt; this.vz[k] *= 1 - drag * dt;
+      this.px[k] += this.vx[k] * dt; this.py[k] += this.vy[k] * dt; this.pz[k] += this.vz[k] * dt;
+      const h = grid.heightAt(this.px[k], this.pz[k]), r = this.r[k];
+      if (this.py[k] - 0.5 * r <= h) {
+        const sp = Math.hypot(this.vx[k], this.vy[k], this.vz[k]);
+        if (!this.bounced[k] && sp > 3.5) {          // first hard landing: one small bounce and a skid
+          this.bounced[k] = 1;
+          this.py[k] = h + 0.5 * r;
+          this.vy[k] = -this.vy[k] * 0.18;
+          this.vx[k] *= 0.45; this.vz[k] *= 0.45;
+        } else {                                      // then it melts back into the ground
+          grid.depositRoll(this.px[k], this.pz[k], this.vol[k], this.top[k], 1.4 * r);
+          this.landedVol += this.vol[k];
+          this.kill(k);
+        }
+      }
+    }
+  }
+  looseVol() { let v = 0; for (let k = 0; k < this.n; k++) v += this.vol[k]; return v; }
+}
+
+// ------------------------------------------------------------------ 3. bucket
+// Bucket profile in its own frame (from blender/build_machines.py, the measured 20 t class general-duty bucket):
+// x forward toward the teeth, y "up" through the shell, z across the width. Pin at the origin.
+function chaikin(pts, n) {
+  for (let it = 0; it < n; it++) {
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p = pts[i], q = pts[i + 1];
+      out.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]], [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+    }
+    out.push(pts[pts.length - 1]);
+    pts = out;
+  }
+  return pts;
+}
+function offsetLine(pts, d) {
+  return pts.map(([x, z], i) => {
+    const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)];
+    const tx = b[0] - a[0], tz = b[1] - a[1], L = Math.hypot(tx, tz) || 1;
+    return [x - tz / L * d, z + tx / L * d];
+  });
+}
+function hull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));   // counter-clockwise
+}
+function ccw(poly) {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  return a < 0 ? poly.slice().reverse() : poly;
+}
+function polyArea(poly) {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  return Math.abs(a) / 2;
+}
+function insidePoly(poly, x, y) {   // convex, counter-clockwise
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    if ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]) < 0) return false;
+  }
+  return true;
+}
+
+export function bucketProfile() {
+  const KB = 1.528 / 1.47;
+  const outer = chaikin([[-0.1, 0.22], [-0.06, 0.66], [0.15, 0.97], [0.55, 1.03], [0.95, 0.72], [1.22, 0.08]], 3).map(([x, z]) => [x * KB, z * KB]);
+  const inner = offsetLine(outer, -0.05);
+  const teeth = [[1.2, -0.02], [1.528, 0.04], [1.2, 0.12]];
+  return { outer, inner, teeth, width: 1.2, sideWidth: 1.26 };
+}
+
+export class Bucket {
+  constructor(profile = bucketProfile()) {
+    this.prof = profile;
+    this.W = profile.width; this.halfSide = profile.sideWidth / 2;
+    this.env = ccw(hull(profile.outer.concat(profile.teeth)));          // everything solid or hollow: the cutting shape
+    this.cav = ccw(profile.inner.slice());                                // the hollow that holds dirt (closed by the mouth)
+    this.E1 = profile.inner[0]; this.E2 = profile.inner[profile.inner.length - 1];   // mouth edges: back top, lip
+    const mx = this.E2[0] - this.E1[0], my = this.E2[1] - this.E1[1], ml = Math.hypot(mx, my);
+    this.mouthLen = ml;
+    let nxm = my / ml, nym = -mx / ml;                                    // perpendicular to the mouth...
+    const c = this.cav.reduce((s, p) => [s[0] + p[0] / this.cav.length, s[1] + p[1] / this.cav.length], [0, 0]);
+    if ((c[0] - this.E1[0]) * nxm + (c[1] - this.E1[1]) * nym > 0) { nxm = -nxm; nym = -nym; }   // ...pointing out of it
+    this.nOut = [nxm, nym];
+    this.lipLocal = [1.528, 0.04];                                        // tooth tips
+    this.cavityArea = polyArea(this.cav);
+    this.struck = this.cavityArea * this.W;                               // level-full capacity (loose m3)
+
+    // sample points for the load: inside the hollow, or heaped above the mouth (with distance above the mouth)
+    const S = 0.025, pts = [];
+    for (let y = -0.9; y <= 1.2; y += S) for (let x = -0.3; x <= 1.6; x += S) {
+      if (insidePoly(this.cav, x, y)) { pts.push(x, y, 0); continue; }
+      const rx = x - this.E1[0], ry = y - this.E1[1];
+      const along = (rx * mx + ry * my) / ml, out = rx * nxm + ry * nym;
+      if (out > 0 && out < 0.9 && along > 0 && along < ml) pts.push(x, y, out);
+    }
+    this.samp = new Float32Array(pts);
+    this.sampA = S * S;
+    this.ns = pts.length / 3;
+    this.sw = new Float32Array(this.ns); this.su = new Float32Array(this.ns);
+    this.NB = 400; this.hist = new Float64Array(this.NB); this.cum = new Float64Array(this.NB + 1);
+
+    // state
+    this.P = [0, 1.5, 0]; this.yaw = 0; this.curl = 0;     // pin position, heading, curl (deg: 0 teeth down, 90 mouth up, -90 mouth down)
+    this.fill = 0; this.fillTop = 0;                         // loose m3 carried, and how much of it is topsoil
+    this.cap = 0; this.level = -9;
+    this.force = 0; this.forceSmooth = 0;
+    this.gEff = [0, -9.81, 0];
+    this.vPrev = null; this.aSmooth = [0, 0, 0]; this.Pprev = null;
+    this.spillCarry = 0;
+    this.heapRatio = null;
+  }
+
+  // local profile (x, y, z) -> world
+  basis() {
+    const a = -(this.curl + 90) * D2R, ca = Math.cos(a), sa = Math.sin(a), cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    // local x axis, local y axis, local z axis in world (rotate about z by a, then about world y by yaw)
+    const ex = [ca * cy, sa, -ca * sy], ey = [-sa * cy, ca, sa * sy], ez = [sy, 0, cy];
+    return { ex, ey, ez, ca, sa, cy, sy };
+  }
+  toWorld(lx, ly, lz, B = this.basis()) {
+    const P = this.P;
+    return [P[0] + lx * B.ex[0] + ly * B.ey[0] + lz * B.ez[0], P[1] + lx * B.ex[1] + ly * B.ey[1] + lz * B.ez[1], P[2] + lx * B.ex[2] + ly * B.ey[2] + lz * B.ez[2]];
+  }
+  vecToWorld(lx, ly, B = this.basis()) { return [lx * B.ex[0] + ly * B.ey[0], lx * B.ex[1] + ly * B.ey[1], lx * B.ex[2] + ly * B.ey[2]]; }
+
+  // where a vertical line at (X, Z) passes through the cutting shape: [bottom, top] world heights, or null
+  column(X, Z, B) {
+    const dxw = X - this.P[0], dzw = Z - this.P[2];
+    const lz = dxw * B.sy + dzw * B.cy;
+    if (Math.abs(lz) > this.halfSide) return null;
+    const x1 = dxw * B.cy - dzw * B.sy;
+    // profile point at world height P.y + t:  local = R(-a) * (x1, t)
+    const p0x = x1 * B.ca, p0y = -x1 * B.sa, dx = B.sa, dy = B.ca;
+    let t0 = -1e9, t1 = 1e9;
+    const E = this.env;
+    for (let i = 0; i < E.length; i++) {
+      const p = E[i], q = E[(i + 1) % E.length];
+      const ex = q[0] - p[0], ey = q[1] - p[1];
+      const num = ex * (p0y - p[1]) - ey * (p0x - p[0]);   // >= 0 inside
+      const den = ex * dy - ey * dx;
+      if (Math.abs(den) < 1e-12) { if (num < 0) return null; continue; }
+      const t = -num / den;
+      if (den > 0) { if (t > t0) t0 = t; } else { if (t < t1) t1 = t; }
+      if (t0 > t1) return null;
+    }
+    return [this.P[1] + t0, this.P[1] + t1];
+  }
+
+  // how much the bucket holds right now, given its tilt and how it's accelerating (dirt sloshes when swung hard).
+  // Two limits: while loading, dirt heaps at 45 deg (cap, also drawn); once in, damp clay is sticky enough to hold a
+  // steeper face (holdDeg) as long as steel is under it (capHold). Dirt with only the open mouth below it falls out.
+  updateHold() {
+    this.capHold = this._hold(Math.tan(SOIL.holdDeg * D2R), false);
+    return this._hold(Math.tan(SOIL.heapDeg * D2R), true);
+  }
+  _hold(tanH, keep) {
+    const B = this.basis(), g = this.gEff, gl = Math.hypot(g[0], g[1], g[2]) || 1;
+    const up = [-g[0] / gl, -g[1] / gl, -g[2] / gl];
+    let wx = up[0] * B.ex[0] + up[1] * B.ex[1] + up[2] * B.ex[2], wy = up[0] * B.ey[0] + up[1] * B.ey[1] + up[2] * B.ey[2];
+    const wl = Math.hypot(wx, wy) || 1; wx /= wl; wy /= wl;           // "up" inside the profile plane
+    const ux = wy, uy = -wx;                                           // across, inside the profile plane
+    const u1 = this.E1[0] * ux + this.E1[1] * uy, w1 = this.E1[0] * wx + this.E1[1] * wy;
+    const u2 = this.E2[0] * ux + this.E2[1] * uy, w2 = this.E2[0] * wx + this.E2[1] * wy;
+    const mouthUp = this.nOut[0] * wx + this.nOut[1] * wy;
+    const uLo = Math.min(u1, u2), uHi = Math.max(u1, u2), du = (u2 - u1) || 1e-9;
+    if (!keep) {   // stickiness only helps while the mouth faces up; tipped further, the load slides out on the steel
+      const t0 = Math.tan(SOIL.heapDeg * D2R), k = Math.max(0, Math.min(1, (mouthUp - 0.1) / 0.4));
+      tanH = t0 + (tanH - t0) * k;
+    }
+    if (keep) { this.wAxis = [wx, wy]; this.uAxis = [ux, uy]; this.edges = { u1, w1, u2, w2, uLo, uHi, mouthUp, tanH }; }
+    const { samp, ns, sw, su, hist, NB } = this;
+    hist.fill(0);
+    const W0 = -1.8, BIN = 0.009;
+    this.hW0 = W0; this.hBin = BIN;
+    const a = this.sampA, W = this.W;
+    for (let k = 0; k < ns; k++) {
+      const x = samp[3 * k], y = samp[3 * k + 1], out = samp[3 * k + 2];
+      const u = x * ux + y * uy, w = x * wx + y * wy;
+      if (keep) { su[k] = u; sw[k] = w; }
+      const H = Math.min(w1 + tanH * Math.abs(u - u1), w2 + tanH * Math.abs(u - u2));
+      if (w > H) continue;
+      let wt;
+      if (out === 0) {
+        // straight below this bit of dirt: steel, or the open mouth? (open mouth = nothing holds it up)
+        if (u > uLo && u < uHi && w1 + (w2 - w1) * (u - u1) / du < w) continue;
+        wt = a * W;
+      } else {
+        if (mouthUp < 0.05 || u < uLo || u > uHi) continue;
+        wt = a * Math.max(0, W - 2 * out / tanH);
+        if (wt <= 0) continue;
+      }
+      let b = Math.floor((w - W0) / BIN); if (b < 0) b = 0; if (b >= NB) b = NB - 1;
+      hist[b] += wt;
+    }
+    const cum = this.cum; cum[0] = 0;
+    for (let b = 0; b < NB; b++) cum[b + 1] = cum[b] + hist[b];
+    const cap = cum[NB];
+    if (!keep) return cap;
+    this.cap = cap;
+    // fill level for the current load
+    if (this.fill <= 0) this.level = -9;
+    else if (this.fill >= this.cap) this.level = 9;
+    else {
+      let lo = 0, hi = NB;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] < this.fill) lo = m; else hi = m; }
+      const f = hist[lo] > 0 ? (this.fill - cum[lo]) / hist[lo] : 0;
+      this.level = W0 + (lo + Math.max(0, Math.min(1, f))) * BIN;
+    }
+    return this.cap;
+  }
+
+  // most it can carry at any tilt, still air (heaped capacity) and the curl angle that gives it
+  maxCapacity() {
+    const g = this.gEff, save = this.curl;
+    this.gEff = [0, -9.81, 0];
+    let best = 0, bestCurl = 90;
+    for (let c = 40; c <= 150; c += 1) { this.curl = c; const v = this.updateHold(); if (v > best) { best = v; bestCurl = c; } }
+    this.curl = save; this.gEff = g; this.updateHold();
+    return { heaped: best, curl: bestCurl, struck: this.struck };
+  }
+
+  lipWorld(B) { return this.toWorld(this.lipLocal[0], this.lipLocal[1], 0, B); }
+}
+
+// One fixed physics step for the bucket against a grid: cut, scoop or push, hold, spill. Returns force (N).
+const _o = { loose: 0, top: 0, bank: 0 };
+export function bucketStep(bk, grid, clods, dt, prev) {
+  const B = bk.basis();
+  // velocity / acceleration of the pin (smoothed) for sloshing
+  const P = bk.P;
+  if (bk.Pprev) {
+    const v = [(P[0] - bk.Pprev[0]) / dt, (P[1] - bk.Pprev[1]) / dt, (P[2] - bk.Pprev[2]) / dt];
+    if (bk.vPrev) {
+      const k = 1 - Math.exp(-dt / 0.12);
+      for (let i = 0; i < 3; i++) bk.aSmooth[i] += ((v[i] - bk.vPrev[i]) / dt - bk.aSmooth[i]) * k;
+    }
+    bk.vPrev = v;
+  }
+  bk.Pprev = P.slice();
+  bk.gEff = [-bk.aSmooth[0], -9.81 - bk.aSmooth[1], -bk.aSmooth[2]];
+
+  // lip velocity decides scoop (mouth leading) or push (back leading)
+  const lip = bk.lipWorld(B);
+  let vl = [0, 0, 0];
+  if (prev) vl = [(lip[0] - prev[0]) / dt, (lip[1] - prev[1]) / dt, (lip[2] - prev[2]) / dt];
+  const sp = Math.hypot(vl[0], vl[1], vl[2]);
+  const nOut = bk.vecToWorld(bk.nOut[0], bk.nOut[1], B);
+  const lead = sp > 1e-3 ? (vl[0] * nOut[0] + vl[1] * nOut[1] + vl[2] * nOut[2]) / sp : 0;
+  const scoop = lead > 0.25;
+
+  bk.updateHold();
+
+  // footprint of the cutting shape on the grid
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
+  for (const p of bk.env) for (const s of [-bk.halfSide, bk.halfSide]) {
+    const w = bk.toWorld(p[0], p[1], s, B);
+    minX = Math.min(minX, w[0]); maxX = Math.max(maxX, w[0]); minZ = Math.min(minZ, w[2]); maxZ = Math.max(maxZ, w[2]); minY = Math.min(minY, w[1]);
+  }
+  const cx0 = Math.max(0, Math.floor((minX - grid.x0) / grid.dx)), cx1 = Math.min(grid.nx - 1, Math.ceil((maxX - grid.x0) / grid.dx));
+  const cz0 = Math.max(0, Math.floor((minZ - grid.z0) / grid.dx)), cz1 = Math.min(grid.nz - 1, Math.ceil((maxZ - grid.z0) / grid.dx));
+  let bankCut = 0, looseCut = 0, pushed = 0, contact = false, buried = 0;
+  if (cx0 <= cx1 && cz0 <= cz1) {
+    const hits = [];
+    let overlapAny = false;
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+      const i = grid.idx(cx, cz), h = grid.surf(i);
+      if (h < minY) continue;
+      const col = bk.column(grid.wx(cx), grid.wz(cz), B);
+      if (!col) continue;
+      const amt = Math.min(h, col[1]) - col[0];
+      if (amt > buried) buried = amt;
+      if (amt > 1e-6) { hits.push(i, amt); overlapAny = true; }
+    }
+    contact = overlapAny;
+    if (overlapAny) {
+      // push direction: horizontal lip motion, else straight out from the bucket
+      let hx = vl[0], hz = vl[2], hl = Math.hypot(hx, hz);
+      const mask = new Set();
+      for (let k = 0; k < hits.length; k += 2) mask.add(hits[k]);
+      for (let k = 0; k < hits.length; k += 2) {
+        const i = hits[k], amt = hits[k + 1];
+        grid.removeTop(i, amt, _o);
+        bankCut += _o.bank; looseCut += _o.loose - _o.bank * SOIL.swell;
+        // in the ground the surrounding soil holds the load in, so a tilted bucket still fills its whole hollow
+        let room = Math.max(0, (scoop ? Math.max(bk.cap, bk.struck) : bk.cap) - bk.fill);
+        let toBucket = scoop ? Math.min(room, _o.loose) : 0;
+        if (toBucket > 0) {
+          const f = _o.top / _o.loose;
+          bk.fill += toBucket; bk.fillTop += toBucket * f;
+        }
+        const rest = _o.loose - toBucket;
+        if (rest > 1e-12) {
+          const f = _o.top / _o.loose;
+          // walk out of the footprint along the push direction and drop it there
+          let cx = i % grid.nx, cz = (i / grid.nx) | 0;
+          let dxp, dzp;
+          if (hl > 1e-3) { dxp = hx / hl; dzp = hz / hl; }
+          else { const c = bk.toWorld(0.6, 0.5, 0, B); dxp = grid.wx(cx) - c[0]; dzp = grid.wz(cz) - c[2]; const l = Math.hypot(dxp, dzp) || 1; dxp /= l; dzp /= l; }
+          let fx = cx, fz = cz, j = i;
+          for (let s = 1; s < 60; s++) {
+            const nxc = Math.round(cx + dxp * s), nzc = Math.round(cz + dzp * s);
+            if (!grid.inside(nxc, nzc)) break;
+            fx = nxc; fz = nzc; j = grid.idx(fx, fz);
+            if (!mask.has(j)) break;
+          }
+          // spread it like a small dozer berm (never all into one cell, which made spikes)
+          grid.depositRoll(grid.wx(fx) + dxp * 0.05, grid.wz(fz) + dzp * 0.05, rest, rest * f, 0.18);
+          pushed += rest;
+        }
+      }
+    }
+  }
+
+  // digging resistance, soil wedge maths (the "fundamental earthmoving equation" the pro sims use, simplified):
+  // F = width x (soil weight x depth^2 x N_gamma + cohesion x depth x N_c), depth = how deep the bucket is buried.
+  // Clay till's cohesion is what makes a deep bite stall; loose dirt only pushes back by its weight.
+  const W = bk.W, gB = SOIL.bankDensity * 9.81, gLo = gB / SOIL.swell;
+  const cut = bankCut + Math.max(0, looseCut) / SOIL.swell;
+  let F = 0;
+  if (contact && cut > 0) {
+    // depth of the teeth below the ground they are about to cut (the ground under the bucket is already cut away)
+    let ax = lip[0], az = lip[2];
+    if (sp > 1e-3) { ax += vl[0] / sp * 0.15; az += vl[2] / sp * 0.15; }
+    buried = Math.max(0, grid.heightAt(ax, az) - lip[1]);
+    const bankShare = bankCut / cut, d = Math.min(1.5, buried);
+    const gam = gLo + (gB - gLo) * bankShare, coh = SOIL.cohesionTill * bankShare;
+    F = W * (gam * d * d * 1.6 + coh * d * 2.8);
+    if (!scoop) F *= 1.3;   // shoving with the back of the bucket is harder than cutting with the teeth
+  }
+  bk.force = F;
+  bk.forceSmooth += (F - bk.forceSmooth) * (1 - Math.exp(-dt / 0.15));
+
+  // spill whatever the bucket can't hold (limited by how fast dirt can pour out of the mouth)
+  bk.updateHold();
+  const QMAX = 0.9;   // loose m3 per second through a 1.2 m mouth
+  bk.contact = contact;
+  if (!contact && bk.fill > bk.capHold + 1e-9) {
+    // dirt doesn't leave all at once: the more it's over, the faster it slides off (damp clay hangs on a moment)
+    const over = bk.fill - bk.capHold, rate = Math.min(QMAX, over * 4 + (bk.edges.mouthUp < -0.3 ? QMAX : 0));
+    const out = Math.min(over, rate * dt);
+    spill(bk, clods, out, B, vl);
+  }
+  return bk.forceSmooth;
+}
+
+function spill(bk, clods, vol, B, vl) {
+  if (vol <= 0) return;
+  bk.spillCarry += vol;
+  const e = bk.edges;
+  const pour = e.mouthUp < -0.3;
+  // pin velocity for the clods' starting speed
+  const vp = bk.vPrev || [0, 0, 0];
+  let guard = 0;
+  while (bk.spillCarry > 0 && guard++ < 400) {
+    const r = 0.045 + rand() * 0.06;
+    let v = (4 / 3) * Math.PI * r * r * r;
+    if (v > bk.spillCarry) v = bk.spillCarry;
+    if (bk.fill <= 0) break;
+    v = Math.min(v, bk.fill);
+    const f = bk.fill > 0 ? bk.fillTop / bk.fill : 0;
+    // where it leaves: along the mouth when tipped right over, else over the lower edge
+    let lx, ly;
+    if (pour) { const t = rand(); lx = bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t; ly = bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t; }
+    else { const E = e.w1 < e.w2 ? bk.E1 : bk.E2; lx = E[0]; ly = E[1]; }
+    const lz = (rand() - 0.5) * (bk.W - 2 * r);
+    const off = 0.06;
+    const p = bk.toWorld(lx + bk.nOut[0] * off, ly + bk.nOut[1] * off, lz, B);
+    const no = bk.vecToWorld(bk.nOut[0], bk.nOut[1], B);
+    const jit = () => (rand() - 0.5) * 0.25;
+    if (!clods.spawn(p[0], p[1], p[2], vp[0] + no[0] * 0.4 + jit(), vp[1] + no[1] * 0.4 + jit(), vp[2] + no[2] * 0.4 + jit(), v, v * f)) break;
+    bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f);
+    bk.spillCarry -= v;
+  }
+  if (bk.fill < 1e-12) { bk.fill = 0; bk.fillTop = 0; }
+  if (bk.spillCarry < 0) bk.spillCarry = 0;
+}
+
+// ------------------------------------------------------------------ measuring
+// Slope of a pile's sides: median slope of the loose cells between 25% and 75% of the pile's height.
+export function measurePile(grid, x, z, R) {
+  const cx0 = Math.max(1, grid.cellX(x - R)), cx1 = Math.min(grid.nx - 2, grid.cellX(x + R));
+  const cz0 = Math.max(1, grid.cellZ(z - R)), cz1 = Math.min(grid.nz - 2, grid.cellZ(z + R));
+  let top = -1e9, base = 1e9;
+  for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+    const i = grid.idx(cx, cz), s = grid.surf(i);
+    if (grid.loose[i] > 0.01) top = Math.max(top, s);
+    base = Math.min(base, grid.orig[i]);
+  }
+  if (top <= base + 0.1) return null;
+  const lo = base + 0.25 * (top - base), hi = base + 0.75 * (top - base), sl = [];
+  for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+    const i = grid.idx(cx, cz), s = grid.surf(i);
+    if (grid.loose[i] < 0.02 || s < lo || s > hi) continue;
+    const gx = (grid.surf(i + 1) - grid.surf(i - 1)) / (2 * grid.dx), gz = (grid.surf(i + grid.nx) - grid.surf(i - grid.nx)) / (2 * grid.dx);
+    sl.push(Math.atan(Math.hypot(gx, gz)) * 180 / Math.PI);
+  }
+  if (sl.length < 10) return null;
+  sl.sort((a, b) => a - b);
+  return { deg: sl[sl.length >> 1], height: top - base, cells: sl.length };
+}
