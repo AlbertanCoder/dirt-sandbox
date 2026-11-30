@@ -151,7 +151,8 @@ function updateSkirt() {
   for (let z = 0; z < N - 1; z++) ring.push(z * N + N - 1);
   for (let x = N - 1; x > 0; x--) ring.push((N - 1) * N + x);
   for (let z = N - 1; z > 0; z--) ring.push(z * N);
-  ring.forEach((i, k) => { for (let j = 0; j < 2; j++) { sPos[6 * k + 3 * j] = gPos[3 * i]; sPos[6 * k + 3 * j + 1] = j ? -2 : gPos[3 * i + 1]; sPos[6 * k + 3 * j + 2] = gPos[3 * i + 2]; } });
+  // the wall must close the gap both ways: dirt piled up at the edge, or a hole dug down at the edge (the ground outside sits at 0)
+  ring.forEach((i, k) => { const y = gPos[3 * i + 1]; for (let j = 0; j < 2; j++) { sPos[6 * k + 3 * j] = gPos[3 * i]; sPos[6 * k + 3 * j + 1] = j ? Math.min(y, 0) - 2.5 : Math.max(y, 0.002); sPos[6 * k + 3 * j + 2] = gPos[3 * i + 2]; } });
   skirtGeo.getAttribute('position').needsUpdate = true; skirtGeo.computeVertexNormals();
 }
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -688,6 +689,9 @@ window.sim = {
   ready: false,
   advance(sec) { handleEvents(); const n = Math.round(sec / DT); for (let k = 0; k < n; k++) simStep(DT); render(); hud(); return this.state(); },
   view(name) { view(name); render(); },
+  dig(x, z, r, depth) { const c0 = grid.cellX(x - r), c1 = grid.cellX(x + r), d0 = grid.cellZ(z - r), d1 = grid.cellZ(z + r); for (let cz = Math.max(0, d0); cz <= Math.min(N - 1, d1); cz++) for (let cx = Math.max(0, c0); cx <= Math.min(N - 1, c1); cx++) { const i = grid.idx(cx, cz); grid.bank[i] -= depth; grid.touch(cx, cz); } render(); },
+  pile(x, z, vol) { grid.deposit(x, z, vol, 0, 0.5); for (let k = 0; k < 400; k++) grid.slide(3); render(); },
+  look(px, py, pz, tx, ty, tz) { setCab(false); follow = false; camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); controls.update(); render(); },
   debug() { return { stick: ex.q.stick, boom: ex.q.boom, swing: ex.q.swing, x: ex.pos[0], z: ex.pos[2], heading: ex.heading, fps }; },
   state() {
     const tot = grid.totals();
