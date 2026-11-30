@@ -73,12 +73,6 @@ export class DirtGrid {
     return (s(i) * (1 - tx) + s(i + 1) * tx) * (1 - tz) + (s(i + this.nx) * (1 - tx) + s(i + this.nx + 1) * tx) * tz;
   }
 
-  // how far a world point lies outside this grid's area (0 = over it); picks which ground a falling clod lands on
-  gap(x, z) {
-    const X1 = this.x0 + (this.nx - 1) * this.dx, Z1 = this.z0 + (this.nz - 1) * this.dx;
-    return Math.hypot(Math.max(this.x0 - x, 0, x - X1), Math.max(this.z0 - z, 0, z - Z1));
-  }
-
   touch(cx, cz) { grow(this.act, cx, cz, 1); grow(this.dirty, cx, cz, 1); }
 
   // add loose dirt (loose m3) to one cell
@@ -270,11 +264,9 @@ export class Clods {
     if (k === l) return;
     for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.bounced, this.seed]) a[k] = a[l];
   }
-  // ground: one DirtGrid, or a list of them (the pad, the dump yard): each clod lands on the one it is over
-  // (or the nearest). beds: list of {grid, toLocal(x,y,z)->[lx,ly,lz]} (truck boxes), checked first.
-  step(dt, ground, beds = []) {
-    const g = 9.81, drag = 0.02, grids = Array.isArray(ground) ? ground : null;
-    let grid = grids ? grids[0] : ground;
+  // grids: list of {grid, toLocal(x,y,z)->[lx,ly,lz] or null}. Stage 1 has just the ground.
+  step(dt, grid, beds = []) {
+    const g = 9.81, drag = 0.02;
     for (let k = this.n - 1; k >= 0; k--) {
       this.vy[k] -= g * dt;
       this.vx[k] *= 1 - drag * dt; this.vz[k] *= 1 - drag * dt;
@@ -289,11 +281,6 @@ export class Clods {
         break;
       }
       if (landed) continue;
-      if (grids) {
-        grid = grids[0];
-        let best = grid.gap(this.px[k], this.pz[k]);
-        for (let j = 1; j < grids.length && best > 0; j++) { const d = grids[j].gap(this.px[k], this.pz[k]); if (d < best) { best = d; grid = grids[j]; } }
-      }
       const h = grid.heightAt(this.px[k], this.pz[k]);
       if (this.py[k] - 0.5 * r <= h) {
         const sp = Math.hypot(this.vx[k], this.vy[k], this.vz[k]);
