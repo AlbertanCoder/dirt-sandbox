@@ -8,6 +8,7 @@ export class Controls {
     this.keys = new Set();
     this.lv = { boom: 0, stick: 0, bucket: 0, swing: 0, left: 0, right: 0 };
     this.pads = {}; this.events = [];
+    this.touch = null;      // phone / tablet controls (js/touch.js), when present
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
@@ -32,13 +33,17 @@ export class Controls {
       const press = (i, ev) => { const b = gp.buttons[i] && gp.buttons[i].pressed; if (b && !this.pads[i]) this.events.push(ev); this.pads[i] = b; };
       press(3, 'mode'); press(9, 'Space'); press(8, 'pattern'); press(1, 'KeyC');
     }
+    let TL = 0, TR = 0;
+    if (this.touch) { const v = this.touch.values(); LX += v.LX; LY += v.LY; RX += v.RX; RY += v.RY; TL = v.TL; TR = v.TR; }
     const c = (v) => Math.max(-1, Math.min(1, v));
     LX = c(LX); LY = c(LY); RX = c(RX); RY = c(RY);
-    this.raw = { LX, LY, RX, RY };
+    this.raw = { LX, LY, RX, RY, TL, TR };
     const t = { boom: 0, stick: 0, bucket: 0, swing: 0, left: 0, right: 0 };
     if (this.drive) { t.left = c(LY + LX); t.right = c(LY - LX); }
     else if (this.pattern === 'ISO') { t.stick = -LY; t.swing = -LX; t.boom = -RY; t.bucket = -RX; }
     else { t.boom = -LY; t.swing = -LX; t.stick = -RY; t.bucket = -RX; }
+    // touch track levers work any time (no drive mode needed): push forward = that track drives forward
+    if (TL || TR) { t.left = c(t.left + TL); t.right = c(t.right + TR); }
     // keys ramp the lever over ~0.2 s, like easing a joystick over instead of slamming it
     for (const j in t) { const d = t[j] - this.lv[j], m = 5 * dt; this.lv[j] += Math.max(-m, Math.min(m, d)); }
     return this.lv;

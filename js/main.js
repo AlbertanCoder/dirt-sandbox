@@ -6,9 +6,11 @@ import { DirtGrid, Clods, Bucket, bucketStep, measurePile, SOIL, setSeed } from 
 import { rigFromGltf, Excavator } from './excavator.js';
 import { AutoOperator } from './operator.js';
 import { Controls } from './controls.js';
+import { TouchUI } from './touch.js';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
+const TOUCH = Q.has('touch') || matchMedia('(pointer: coarse)').matches;   // phone or tablet
 if (SHOT) document.body.classList.add('shot');
 setSeed(+(Q.get('seed') || 1));
 
@@ -18,7 +20,7 @@ const MACHINE_AT = [-4, 3], DUMP_HEADING = 90;                         // where 
 
 // ------------------------------------------------------------------ renderer, scene, camera
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -55,7 +57,7 @@ scene.add(new THREE.HemisphereLight(0xdbe8f7, 0x7a5a3e, 1.45));
 const sun = new THREE.DirectionalLight(0xffe9cc, 3.0);
 sun.position.set(-11, 18, 10);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(TOUCH ? 2048 : 4096, TOUCH ? 2048 : 4096);
 Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 70 });
 sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
@@ -228,6 +230,7 @@ function updateGround() {
 const clods = new Clods(6000);
 const bucket = new Bucket();
 const input = new Controls();
+if (TOUCH) input.touch = new TouchUI(input);
 let ex = null, op = null, prevLip = null, simTime = 0;
 
 // ------------------------------------------------------------------ the bucket's load and flying clods
@@ -459,7 +462,10 @@ function handleEvents() {
     if (ev === 'Space') setAuto(!autoOn);
     if (ev === 'KeyR') reset();
     if (ev === 'KeyC') view(cab ? 'overview' : 'cab');
-    if (ev === 'mode' || ev === 'pattern') { if (autoOn) setAuto(false); document.getElementById('help').innerHTML = input.help(); }
+    if (ev === 'togglePattern') { input.pattern = input.pattern === 'ISO' ? 'SAE' : 'ISO'; }
+    if (ev === 'KeyC' && input.touch) input.touch.bCab.classList.toggle('off', cab);
+    if (input.touch && (ev === 'pattern' || ev === 'togglePattern')) input.touch.labels();
+    if (ev === 'mode' || ev === 'pattern' || ev === 'togglePattern') { if (autoOn) setAuto(false); document.getElementById('help').innerHTML = input.help(); }
   }
 }
 
@@ -475,18 +481,18 @@ function hud() {
   const dh = (ex.heading + DUMP_HEADING) * Math.PI / 180;
   pile = measurePile(grid, ex.pos[0] + Math.cos(dh) * 5.8, ex.pos[2] - Math.sin(dh) * 5.8, 3.4);
   const F = bucket.forceSmooth / 1000, Fm = ex.Fmax / 1000, stalled = F >= Fm * 0.94;
-  const row = (a, b, cls = '') => `<div class="row"><span>${a}</span><span class="${cls}">${b}</span></div>`;
+  const row = (a, b, cls = '', key = false) => `<div class="row${key ? ' key' : ''}"><span>${a}</span><span class="${cls}">${b}</span></div>`;
   const bar = (f) => `<div class="bar"><i style="width:${Math.min(100, f * 100).toFixed(0)}%"></i></div>`;
   const who = autoOn ? `auto: pass ${op.pass + 1}, ${op.phase}` : input.drive ? 'you: driving the tracks' : `you: digging (${input.pattern} controls)`;
   hudBody.innerHTML =
-    row('Operator', who) +
-    row('Bucket load', `${bucket.fill.toFixed(2)} m³ loose · ${(bucket.fill * SOIL.bankDensity / SOIL.swell / 1000).toFixed(2)} t`) +
+    row('Operator', who, '', true) +
+    row('Bucket load', `${bucket.fill.toFixed(2)} m³ loose · ${(bucket.fill * SOIL.bankDensity / SOIL.swell / 1000).toFixed(2)} t`, '', true) +
     row('Digging force', stalled ? `${Fm.toFixed(0)} kN: stalled, bite too deep` : `${F.toFixed(0)} kN of ${Fm.toFixed(0)}`, stalled ? 'warn' : '') + bar(F / Fm) +
     row('Pump oil in use', `${(ex.flowUse * 100).toFixed(0)}%${ex.flowUse >= 0.999 ? ' (sharing: each moves slower)' : ''}`) + bar(ex.flowUse) +
     row('Last dig-swing-dump cycle', op.lastCycle ? `${op.lastCycle.toFixed(1)} s (real machine 15-22 s)` : '–') +
     row('Dug out of the ground', `${tot.dug.toFixed(2)} m³ as it sat`) +
     row('Same dirt, now loose', `${(kept * SOIL.swell).toFixed(2)} m³ (dug dirt swells 25%)`) +
-    row('Dirt lost or made', `${Math.abs(lost).toFixed(3)}% ${okLost ? '✓' : '✗'}`, okLost ? 'ok' : 'warn') +
+    row('Dirt lost or made', `${Math.abs(lost).toFixed(3)}% ${okLost ? '✓' : '✗'}`, okLost ? 'ok' : 'warn', true) +
     row('Pile sides', pile ? `${pile.deg.toFixed(1)}° (loose dirt rests near ${SOIL.looseDeg}°)` : '–') +
     (SHOT ? '' : row('Frame rate', `${fps.toFixed(0)} fps`));
 }

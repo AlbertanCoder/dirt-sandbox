@@ -1,0 +1,74 @@
+// Phone / tablet controls: two joysticks in the bottom corners (same ISO / SAE pattern as the keyboard) and two
+// spring-loaded track levers in the middle (push forward = that track drives forward), like a real cab.
+const LABELS = {
+  ISO: { L: ['arm out', 'arm in', 'swing left', 'swing right'], R: ['boom down', 'boom up', 'curl', 'dump'] },
+  SAE: { L: ['boom down', 'boom up', 'swing left', 'swing right'], R: ['arm out', 'arm in', 'curl', 'dump'] },
+};
+
+function stick(id, side) {
+  const el = document.createElement('div'); el.className = 'stick'; el.id = id;
+  el.innerHTML = '<div class="knob"></div>' + ['up', 'down', 'left', 'right'].map((d) => `<span class="lab ${d}"></span>`).join('');
+  const knob = el.firstChild, v = { x: 0, y: 0 };
+  let pid = null, cx = 0, cy = 0, R = 1;
+  const set = (e) => {
+    let dx = (e.clientX - cx) / R, dy = (e.clientY - cy) / R;
+    const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    v.x = dx; v.y = -dy;
+    knob.style.transform = `translate(${dx * R}px, ${dy * R}px)`;
+  };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); pid = e.pointerId; el.setPointerCapture(pid);
+    const r = el.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; R = r.width / 2 - 18; set(e);
+  });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === pid) set(e); });
+  const end = (e) => { if (e.pointerId !== pid) return; pid = null; v.x = v.y = 0; knob.style.transform = ''; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  return { el, v, side };
+}
+
+function lever(id, name) {
+  const el = document.createElement('div'); el.className = 'lever'; el.id = id;
+  el.innerHTML = `<div class="knob"></div><span class="lab up">fwd</span><span class="lab down">back</span><span class="name">${name}</span>`;
+  const knob = el.firstChild, v = { y: 0 };
+  let pid = null, cy = 0, R = 1;
+  const set = (e) => { const dy = Math.max(-1, Math.min(1, (e.clientY - cy) / R)); v.y = -dy; knob.style.transform = `translateY(${dy * R}px)`; };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); pid = e.pointerId; el.setPointerCapture(pid);
+    const r = el.getBoundingClientRect(); cy = r.top + r.height / 2; R = r.height / 2 - 22; set(e);
+  });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === pid) set(e); });
+  const end = (e) => { if (e.pointerId !== pid) return; pid = null; v.y = 0; knob.style.transform = ''; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  return { el, v };
+}
+
+export class TouchUI {
+  constructor(controls) {
+    this.controls = controls;
+    document.body.classList.add('touch', 'hudmin');
+    const root = document.createElement('div'); root.id = 'touch';
+    this.L = stick('stickL'); this.R = stick('stickR');
+    const mid = document.createElement('div'); mid.id = 'levers';
+    this.TL = lever('leverL', 'left track'); this.TR = lever('leverR', 'right track');
+    mid.append(this.TL.el, this.TR.el);
+    root.append(this.L.el, mid, this.R.el);
+    document.body.append(root);
+    // extra buttons next to Auto dig / Start over
+    const bar = document.getElementById('buttons');
+    const btn = (label, ev, cls = 'off') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = () => controls.events.push(ev); bar.insertBefore(b, bar.lastChild); return b; };
+    this.bCab = btn('Cab', 'KeyC'); this.bPat = btn(controls.pattern, 'togglePattern');
+    if (document.documentElement.requestFullscreen) {
+      const f = document.createElement('button'); f.textContent = 'Full screen'; f.className = 'off';
+      f.onclick = async () => { try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (e) { /* not on this phone */ } };
+      bar.append(f);
+    }
+    document.getElementById('hud').addEventListener('click', () => document.body.classList.toggle('hudmin'));
+    this.labels();
+  }
+  labels() {
+    const p = LABELS[this.controls.pattern];
+    for (const [s, names] of [[this.L, p.L], [this.R, p.R]]) ['up', 'down', 'left', 'right'].forEach((d, i) => { s.el.querySelector(`.lab.${d}`).textContent = names[i]; });
+    this.bPat.textContent = this.controls.pattern;
+  }
+  values() { return { LX: this.L.v.x, LY: this.L.v.y, RX: this.R.v.x, RY: this.R.v.y, TL: this.TL.v.y, TR: this.TR.v.y }; }
+}
