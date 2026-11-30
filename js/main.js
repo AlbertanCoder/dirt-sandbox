@@ -22,8 +22,9 @@ const DT = 1 / 120;
 const MACHINE_AT = [-4, 3], DUMP_HEADING = -90;   // excavator; it loads trucks on its left (cab side), spoil pile on its right
 
 // ------------------------------------------------------------------ renderer, scene, camera
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, TOUCH ? 1.5 : 2));
+const renderer = new THREE.WebGLRenderer({ antialias: !TOUCH, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' });
+renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (window.__showErr) window.__showErr('The phone reset the 3D graphics (usually low memory). Close other apps, then reload.'); });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, TOUCH ? 1.25 : 2));   // phones: lighter, they have far less memory
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -62,7 +63,7 @@ scene.add(new THREE.HemisphereLight(0xdbe8f7, 0x7a5a3e, 1.45));
 const sun = new THREE.DirectionalLight(0xffe9cc, 3.0);
 sun.position.set(-11, 18, 10);
 sun.castShadow = true;
-sun.shadow.mapSize.set(TOUCH ? 2048 : 4096, TOUCH ? 2048 : 4096);
+sun.shadow.mapSize.set(TOUCH ? 1024 : 4096, TOUCH ? 1024 : 4096);
 Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 70 });
 sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
@@ -338,7 +339,12 @@ function drawClods() {
 
 // ------------------------------------------------------------------ the excavator model, driven by the physics
 const loader = new GLTFLoader();
-const loadGlb = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));
+const prog = {};
+const loadGlb = (url) => new Promise((res, rej) => loader.load(url, res, (e) => {   // show the download, so a slow phone connection isn't a mystery
+  prog[url] = [e.loaded, e.total || 0];
+  const got = Object.values(prog).reduce((a, p) => a + p[0], 0), all = Object.values(prog).reduce((a, p) => a + p[1], 0);
+  const t = document.getElementById('loadText'); if (t && all) t.textContent = `Loading the machines: ${(got / 1e6).toFixed(1)} of ${(all / 1e6).toFixed(1)} MB`;
+}, rej));
 const shadowAll = (o) => o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
 const M = {};          // model nodes
 let aimers = [];
@@ -709,7 +715,7 @@ window.sim = {
 document.getElementById('help').innerHTML = input.help();
 document.querySelector('#hud h1').textContent = 'Dirt test: excavator';
 view(Q.get('view') || 'overview');
-loadModels().catch((e) => { console.error('models failed to load', e); document.getElementById('loading').textContent = 'Could not load the machine models.'; }).then(() => {
+loadModels().catch((e) => { console.error('models failed to load', e); if (window.__showErr) window.__showErr(`Could not load the machine models: ${e && e.message ? e.message : e}`); }).then(() => {
   if (!ex) return;
   document.getElementById('loading').remove();
   camT.copy(controls.target);

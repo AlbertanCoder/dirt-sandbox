@@ -33,7 +33,10 @@
   #buttons { top: 12px; right: 12px; display: flex; gap: 8px; padding: 8px; }
   button { background: #e0a040; color: #1d160e; border: 0; border-radius: 6px; padding: 7px 12px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
   button.off { background: #5a5045; color: var(--text); }
-  #loading { top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 15px; }
+  #loading { position: fixed; inset: 0; z-index: 20; background: #2a2118; color: #f3ede4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font: 600 15px system-ui, sans-serif; text-align: center; padding: 24px; }
+  #loading img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+  #loadErr { color: #ffb08a; max-width: 80vw; font-size: 13px; font-weight: 500; }
+  #errBanner { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 30; background: rgba(120, 30, 20, 0.92); color: #fff; font: 500 12px system-ui, sans-serif; padding: 8px 12px; border-radius: 8px; max-width: 90vw; }
   body.shot #help, body.shot #buttons { display: none; }
   body.icon .panel, body.icon #msg, body.icon #touch { display: none !important; }
   @media (max-width: 640px) { #hud { font-size: 12px; min-width: 0; } #help { display: none; } }
@@ -74,9 +77,20 @@
 <div id="hud" class="panel"><h1>Dirt Sandbox</h1><div id="hudBody"></div></div>
 <div id="buttons" class="panel"><button id="bAuto">Auto dig: on</button><button id="bReset" class="off">Start over</button></div>
 <div id="help" class="panel"></div>
-<div id="loading" class="panel">Loading the dirt…</div>
+<div id="loading"><img src="icons/app-icon-180-v4.png" alt=""><div id="loadText">Loading the dirt…</div><div id="loadErr"></div></div>
 <div id="rotate">Turn your phone sideways to play</div>
 <div id="msg"></div>
+<script>
+  // if anything goes wrong (on a phone especially), say what on screen instead of leaving a blank or a picture
+  window.__showErr = function (m) {
+    var e = document.getElementById('loadErr');
+    if (!e) { e = document.getElementById('errBanner') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'errBanner' })); }
+    e.textContent = m;
+  };
+  addEventListener('error', function (e) { __showErr('Problem: ' + (e.message || e.type) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+  addEventListener('unhandledrejection', function (e) { __showErr('Problem: ' + ((e.reason && e.reason.message) || e.reason)); });
+  setTimeout(function () { if (!(window.sim && window.sim.ready)) { var t = document.getElementById('loadText'); if (t) t.textContent += ' (still going: slow connection?)'; } }, 25000);
+</script>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
  "short_name": "Dirt Sandbox",
  "start_url": "./",
  "scope": "./",
- "display": "fullscreen",
+ "display": "standalone",
  "orientation": "landscape",
  "background_color": "#2a2118",
  "theme_color": "#2a2118",
