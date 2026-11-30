@@ -51,7 +51,9 @@ export class TouchUI {
     const mid = document.createElement('div'); mid.id = 'levers';
     this.TL = lever('leverL', 'left track'); this.TR = lever('leverR', 'right track');
     mid.append(this.TL.el, this.TR.el);
-    root.append(this.L.el, mid, this.R.el);
+    const honk = document.createElement('div'); honk.id = 'honkBtn'; honk.textContent = 'HONK';
+    honk.addEventListener('pointerdown', (e) => { e.preventDefault(); controls.events.push('honk'); });
+    root.append(this.L.el, mid, this.R.el, honk);
     document.body.append(root);
     // extra buttons next to Auto dig / Start over
     const bar = document.getElementById('buttons');

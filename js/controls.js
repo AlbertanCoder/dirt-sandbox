@@ -13,6 +13,7 @@ export class Controls {
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === 'Tab') { e.preventDefault(); this.drive = !this.drive; this.events.push('mode'); }
+      if (e.code === 'KeyH') this.events.push('honk');
       if (e.code === 'KeyP') { this.pattern = this.pattern === 'ISO' ? 'SAE' : 'ISO'; this.events.push('pattern'); }
       if (['Space', 'KeyR', 'KeyC'].includes(e.code)) { e.preventDefault(); this.events.push(e.code); }
       if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -31,7 +32,7 @@ export class Controls {
       const dz = (v) => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
       LX += dz(gp.axes[0] || 0); LY -= dz(gp.axes[1] || 0); RX += dz(gp.axes[2] || 0); RY -= dz(gp.axes[3] || 0);
       const press = (i, ev) => { const b = gp.buttons[i] && gp.buttons[i].pressed; if (b && !this.pads[i]) this.events.push(ev); this.pads[i] = b; };
-      press(3, 'mode'); press(9, 'Space'); press(8, 'pattern'); press(1, 'KeyC');
+      press(3, 'mode'); press(9, 'Space'); press(8, 'pattern'); press(1, 'KeyC'); press(0, 'honk');
     }
     let TL = 0, TR = 0;
     if (this.touch) { const v = this.touch.values(); LX += v.LX; LY += v.LY; RX += v.RX; RY += v.RY; TL = v.TL; TR = v.TR; }
@@ -53,6 +54,6 @@ export class Controls {
     const l = this.pattern === 'ISO' ? ['arm out / in', 'boom down / up'] : ['boom down / up', 'arm out / in'];
     return `<b>${this.pattern}</b> controls (P switches to ${this.pattern === 'ISO' ? 'SAE' : 'ISO'}) &nbsp;·&nbsp; <b>W / S</b>: ${l[0]} &nbsp;·&nbsp; <b>A / D</b>: swing left / right &nbsp;·&nbsp; ` +
       `<b>I / K</b> (or arrows): ${l[1]} &nbsp;·&nbsp; <b>J / L</b>: bucket curl / dump &nbsp;·&nbsp; <b>Tab</b>: drive the tracks &nbsp;·&nbsp; ` +
-      '<b>C</b>: cab view &nbsp;·&nbsp; <b>Right mouse</b>: look around &nbsp;·&nbsp; <b>Wheel</b>: zoom &nbsp;·&nbsp; <b>Space</b>: auto dig &nbsp;·&nbsp; <b>R</b>: start over &nbsp;·&nbsp; game controller works too';
+      '<b>H</b>: honk the horn (call the truck, stop it backing, send it away) &nbsp;·&nbsp; <b>C</b>: cab view &nbsp;·&nbsp; <b>Right mouse</b>: look around &nbsp;·&nbsp; <b>Wheel</b>: zoom &nbsp;·&nbsp; <b>Space</b>: auto dig &nbsp;·&nbsp; <b>R</b>: start over &nbsp;·&nbsp; game controller works too';
   }
 }

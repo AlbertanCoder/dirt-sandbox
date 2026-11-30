@@ -50,6 +50,9 @@
   .lever .lab.up { top: 4px; left: 50%; transform: translateX(-50%); }
   .lever .lab.down { bottom: 4px; left: 50%; transform: translateX(-50%); }
   .lever .name { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); color: #fff; font: 600 10px system-ui, sans-serif; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  #msg { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(18,16,13,0.8); color: #ffd27a; font: 700 15px system-ui, sans-serif; padding: 8px 14px; border-radius: 8px; pointer-events: none; max-width: 70vw; text-align: center; }
+  body.touch #msg { top: 54px; }
+  #honkBtn { position: absolute; right: calc(186px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); width: 64px; height: 64px; border-radius: 50%; background: rgba(200, 60, 40, 0.9); color: #fff; font: 800 13px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; pointer-events: auto; touch-action: none; box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.6); }
   #rotate { display: none; position: fixed; inset: 0; z-index: 9; background: #2a2118; color: #f3ede4; font: 600 18px system-ui, sans-serif; align-items: center; justify-content: center; text-align: center; padding: 24px; }
   @media (orientation: portrait) { body.touch #rotate { display: flex; } }
 </style>
@@ -63,6 +66,7 @@
 <div id="help" class="panel"></div>
 <div id="loading" class="panel">Loading the dirt…</div>
 <div id="rotate">Turn your phone sideways to play</div>
+<div id="msg"></div>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

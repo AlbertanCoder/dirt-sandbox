@@ -53,6 +53,8 @@ export class DirtGrid {
       this.nb.push([ox, oz, Math.hypot(ox, oz) * dx]);
     this.exL = new Float64Array(8); this.exB = new Float64Array(8);
     this.moved = 0;         // cells that moved in the last slide call
+    this.solid = null;      // optional mask: 1 = steel wall (a truck box), dirt never flows into it
+    this.rigid = false;     // true = the 'bank' is steel (a box floor), so it never caves
   }
   idx(x, z) { return z * this.nx + x; }
   cellX(wx) { return Math.round((wx - this.x0) / this.dx); }
@@ -93,7 +95,7 @@ export class DirtGrid {
     const W = [];
     for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
       const d = Math.hypot(this.wx(cx) - x, this.wz(cz) - z) / R;
-      if (d < 1) { const w = (1 - d) * (1 - d); W.push(this.idx(cx, cz), w); sw += w; }
+      if (d < 1 && !(this.solid && this.solid[this.idx(cx, cz)])) { const w = (1 - d) * (1 - d); W.push(this.idx(cx, cz), w); sw += w; }
     }
     if (sw === 0) { this.addLoose(this.idx(Math.max(0, Math.min(this.nx - 1, this.cellX(x))), Math.max(0, Math.min(this.nz - 1, this.cellZ(z)))), vol, topVol); return; }
     for (let k = 0; k < W.length; k += 2) {
@@ -151,7 +153,7 @@ export class DirtGrid {
   // and comes down as loose, swelling as it goes). Jacobi style: every flow is subtracted from one cell and added
   // to another, so dirt is kept exactly.
   slide(iters = 1) {
-    const { nx, nz, bank, loose, ltop, orig, wet, dL, dB, dT, nb, exL, exB, tanL, tanB } = this;
+    const { nx, nz, bank, loose, ltop, orig, wet, dL, dB, dT, nb, exL, exB, tanL, tanB, solid, rigid } = this;
     const RELAX = 0.45, EPS = 2e-4, sw = SOIL.swell, topD = SOIL.topsoilDepth;
     this.moved = 0;
     for (let it = 0; it < iters; it++) {
@@ -164,16 +166,18 @@ export class DirtGrid {
       for (let z = z0; z <= z1; z++) {
         for (let x = x0; x <= x1; x++) {
           const i = z * nx + x, bi = bank[i], li = loose[i], hi = bi + li;
+          if (solid && solid[i]) continue;
           let sumL = 0, maxL = 0, sumB = 0, maxB = 0;
           for (let k = 0; k < 8; k++) {
             const xx = x + nb[k][0], zz = z + nb[k][1];
             exL[k] = 0; exB[k] = 0;
             if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) continue;
             const j = zz * nx + xx, hj = bank[j] + loose[j];
+            if (solid && solid[j]) continue;
             const eL = hi - hj - tanL * nb[k][2];
             if (eL > EPS && li > 0) { exL[k] = eL; sumL += eL; if (eL > maxL) maxL = eL; }
             const eB = bi - hj - tanB * nb[k][2];
-            if (eB > EPS) { exB[k] = eB; sumB += eB; if (eB > maxB) maxB = eB; }
+            if (eB > EPS && !rigid) { exB[k] = eB; sumB += eB; if (eB > maxB) maxB = eB; }
           }
           if (sumL > 0) {
             const amt = Math.min(li, RELAX * 0.5 * maxL), f = li > 0 ? ltop[i] / li : 0;
@@ -261,13 +265,23 @@ export class Clods {
     for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.bounced, this.seed]) a[k] = a[l];
   }
   // grids: list of {grid, toLocal(x,y,z)->[lx,ly,lz] or null}. Stage 1 has just the ground.
-  step(dt, grid) {
+  step(dt, grid, beds = []) {
     const g = 9.81, drag = 0.02;
     for (let k = this.n - 1; k >= 0; k--) {
       this.vy[k] -= g * dt;
       this.vx[k] *= 1 - drag * dt; this.vz[k] *= 1 - drag * dt;
       this.px[k] += this.vx[k] * dt; this.py[k] += this.vy[k] * dt; this.pz[k] += this.vz[k] * dt;
-      const h = grid.heightAt(this.px[k], this.pz[k]), r = this.r[k];
+      const r = this.r[k];
+      let landed = false;
+      for (const bed of beds) {
+        const [lx, ly, lz] = bed.toLocal(this.px[k], this.py[k], this.pz[k]), g = bed.grid;
+        const cx = Math.round((lx - g.x0) / g.dx), cz = Math.round((lz - g.z0) / g.dx);
+        if (!g.inside(cx, cz) || (g.solid && g.solid[g.idx(cx, cz)])) continue;
+        if (ly - 0.5 * r <= g.heightAt(lx, lz)) { g.depositRoll(lx, lz, this.vol[k], this.top[k], 1.4 * r); this.landedVol += this.vol[k]; this.kill(k); landed = true; }
+        break;
+      }
+      if (landed) continue;
+      const h = grid.heightAt(this.px[k], this.pz[k]);
       if (this.py[k] - 0.5 * r <= h) {
         const sp = Math.hypot(this.vx[k], this.vy[k], this.vz[k]);
         if (!this.bounced[k] && sp > 3.5) {          // first hard landing: one small bounce and a skid

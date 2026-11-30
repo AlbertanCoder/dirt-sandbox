@@ -7,6 +7,8 @@ import { rigFromGltf, Excavator } from './excavator.js';
 import { AutoOperator } from './operator.js';
 import { Controls } from './controls.js';
 import { TouchUI } from './touch.js';
+import { Truck } from './truck.js';
+import { Sounds } from './audio.js';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
@@ -16,7 +18,7 @@ setSeed(+(Q.get('seed') || 1));
 
 const PAD = 24, DX = 0.05, N = Math.round(PAD / DX), HALF = PAD / 2;   // 480 x 480 cells of 5 cm
 const DT = 1 / 120;
-const MACHINE_AT = [-4, 3], DUMP_HEADING = 90;                         // where the excavator sits; pile 90 deg to its left
+const MACHINE_AT = [-4, 3], DUMP_HEADING = -90;   // excavator; it loads trucks on its left (cab side), spoil pile on its right
 
 // ------------------------------------------------------------------ renderer, scene, camera
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' });
@@ -38,9 +40,11 @@ controls.enablePan = false; controls.enableDamping = !SHOT;
 controls.maxPolarAngle = 1.53; controls.minDistance = 3; controls.maxDistance = 80;
 
 const VIEWS = {
-  overview: [[9, 7.5, 14], [-1.2, 0.8, 1.2]],
+  overview: [[10, 9, 14], [-3, 0.8, -0.5]],
+  loading: [[7.5, 6.5, 3.5], [-4, 1.8, -5]],
+  truck: [[1.5, 5.5, 11], [-4.5, 1.5, -8]],
   dig_side: [[3.2, 2.0, 10.5], [0.6, 0.6, 3.0]],
-  pile: [[5.0, 3.6, -12.0], [-4, 1.8, -2.8]],
+  pile: [[5.0, 3.6, 18.5], [-4, 1.6, 8.8]],
   top: [[-1.5, 24, 0.6], [-1.5, 0, 0.5]],
   loading: [[6.5, 3.2, -4.5], [-2.5, 1.8, 0.0]],
 };
@@ -188,7 +192,7 @@ function updateGround() {
 
 // ------------------------------------------------------------------ surroundings: stripped site, dry grass, trees
 {
-  const S = 260, SEG = 130, geo = new THREE.PlaneGeometry(S, S, SEG, SEG);
+  const S = 416, SEG = 208, geo = new THREE.PlaneGeometry(S, S, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const p = geo.getAttribute('position'), cols = new Float32Array(p.count * 3), uv = geo.getAttribute('uv');
   const STRIP = col('#4a3726'), GRASS = col('#b09a55'), GRASS2 = col('#8c9447');
@@ -219,7 +223,9 @@ function updateGround() {
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pp = new THREE.Vector3(), c = new THREE.Color();
   for (let k = 0; k < nT; k++) {
     const a = hash(k * 7 + 1) * Math.PI * 2, r = 42 + hash(k * 7 + 2) * 80, sc = 0.7 + hash(k * 7 + 3) * 0.8;
-    pp.set(Math.cos(a) * r, -0.1, Math.sin(a) * r); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(k) * 6); s.set(sc, sc * (0.9 + hash(k * 3) * 0.4), sc);
+    pp.set(Math.cos(a) * r, -0.1, Math.sin(a) * r);
+    if (pp.z > -44 && pp.z < -9 && pp.x > -16) pp.set(Math.cos(a) * r, -0.1, Math.abs(Math.sin(a) * r) + 6);   // keep the haul road clear
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(k) * 6); s.set(sc, sc * (0.9 + hash(k * 3) * 0.4), sc);
     M.compose(pp, q, s); tr.setMatrixAt(k, M); cr.setMatrixAt(k, M);
     c.setHSL(0.28 + hash(k * 9) * 0.08, 0.42, 0.22 + hash(k * 11) * 0.1); cr.setColorAt(k, c);
   }
@@ -343,7 +349,8 @@ function setupAimers(root, rigJson, stretchCyl) {
   const add = (obj, target, stretch) => {
     if (!obj || !target || !obj.parent) return;
     obj.parent.worldToLocal(target.getWorldPosition(v));
-    out.push({ obj, target, q0: obj.quaternion.clone(), a0: Math.atan2(v.y, v.x), d0: Math.hypot(v.x, v.y), s0: obj.scale.clone(), stretch });
+    const axis = /steercyl/i.test(obj.name) ? 'y' : 'z';
+    out.push({ obj, target, axis, q0: obj.quaternion.clone(), a0: axis === 'y' ? Math.atan2(-v.z, v.x) : Math.atan2(v.y, v.x), d0: axis === 'y' ? Math.hypot(v.x, v.z) : Math.hypot(v.x, v.y), s0: obj.scale.clone(), stretch });
   };
   root.traverse((o) => {
     if (/_barrel$/.test(o.name)) add(o, root.getObjectByName(o.name.replace(/_barrel$/, '_pinB')), stretchCyl);
@@ -364,11 +371,8 @@ function driveModel() {
   M.bucket.quaternion.setFromAxisAngle(Z, -ex.q.bucket * Math.PI / 180);
   if (M.link) { const p = ex.linkPin(ex.q.bucket); M.link.position.x = p[0]; M.link.position.y = p[1]; }
   M.root.updateMatrixWorld(true);
-  for (const a of aimers) {
-    a.obj.parent.worldToLocal(a.target.getWorldPosition(_v));
-    a.obj.quaternion.copy(_qa.setFromAxisAngle(Z, Math.atan2(_v.y, _v.x) - a.a0)).multiply(a.q0);
-    if (a.stretch) a.obj.scale.z = a.s0.z * Math.hypot(_v.x, _v.y) / a.d0;
-  }
+  aimAll(aimers);
+  for (const s of spinners) s.obj.quaternion.copy(s.q0).multiply(_qa.setFromAxisAngle(Z, -trackDist[s.side] / s.r));
 }
 
 // cab camera
@@ -393,6 +397,121 @@ addEventListener('pointermove', (e) => {
   dragging = [e.clientX, e.clientY];
 });
 
+// ------------------------------------------------------------------ the rock truck model, driven by truck.js
+const T = {};
+let truck = null, beds = [], truckAimers = [], wheels = [], spinners = [], bedMesh = null, bedGeo = null, rear0Y = 0;
+const sounds = new Sounds();
+let trackDist = [0, 0], shake = 0, honkFlash = 0;
+function groundAt(x, z) {   // the pad, or the stripped ground and grass around it (same shape as the drawn ground)
+  if (Math.abs(x) < HALF && Math.abs(z) < HALF) return grid.heightAt(x, z);
+  const r = Math.max(Math.abs(x), Math.abs(z)) + 3 * Math.sin(x * 0.21) * Math.cos(z * 0.17), t = smooth(22, 29, r);
+  return t * (0.25 * (Math.sin(x * 0.05) + Math.cos(z * 0.043)) - 0.004);
+}
+const radiusOf = (o) => { const b = new THREE.Box3().setFromObject(o); return Math.max(0.05, (b.max.y - b.min.y) / 2); };
+function wheelPivots(root) {
+  const named = []; root.traverse((o) => { if (/^TR_WheelPivot_/.test(o.name)) named.push(o); });
+  if (named.length) return named.map((o) => ({ obj: o, r: radiusOf(o), q0: o.quaternion.clone() }));
+  // stand-in model: the wheel parts are loose, so give each wheel its own pivot at its centre
+  const groups = {}, out = [];
+  root.traverse((o) => { const m = /^TR_wheel_(.+?)_(L|R)_/.exec(o.name); if (m && o.isMesh) (groups[m[1] + m[2]] ||= []).push(o); });
+  for (const parts of Object.values(groups)) {
+    const parent = parts[0].parent, box = new THREE.Box3();
+    parts.forEach((p) => box.expandByObject(p));
+    const c = parent.worldToLocal(box.getCenter(new THREE.Vector3()));
+    const piv = new THREE.Group(); piv.position.copy(c); parent.add(piv);
+    parts.forEach((p) => { piv.add(p); p.position.sub(c); });
+    out.push({ obj: piv, r: (box.max.y - box.min.y) / 2, q0: piv.quaternion.clone() });
+  }
+  return out;
+}
+// the box's inside, measured off the truck model: look straight down at a 10 cm grid; the floor is the low, up-facing surface
+function bedFromModel() {
+  const meshes = []; T.body.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  if (!meshes.length) return null;
+  T.root.updateMatrixWorld(true);
+  const bb = new THREE.Box3(), v = new THREE.Vector3();
+  for (const m of meshes) { const p = m.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); T.rear.worldToLocal(v); bb.expandByPoint(v); } }
+  const dx = 0.1, nx = Math.round((bb.max.x - bb.min.x) / dx) + 1, nz = Math.round((bb.max.z - bb.min.z) / dx) + 1;
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
+  const hy = new Float32Array(nx * nz).fill(NaN), up = new Float32Array(nx * nz);
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+    o.set(bb.min.x + ix * dx, bb.max.y + 1, bb.min.z + iz * dx); T.rear.localToWorld(o);
+    ray.set(o, down);
+    const h = ray.intersectObjects(meshes, false)[0];
+    if (!h) continue;
+    hy[iz * nx + ix] = T.rear.worldToLocal(h.point.clone()).y;
+    up[iz * nx + ix] = h.face.normal.clone().transformDirection(h.object.matrixWorld).y;
+  }
+  const side = [];                     // side wall tops: the highest hits along both long edges, middle of the box
+  for (let ix = Math.round(nx * 0.2); ix < Math.round(nx * 0.8); ix++) for (const z0 of [0, nz - 3]) {
+    let m = -1e9; for (let iz = z0; iz < z0 + 3; iz++) { const y = hy[iz * nx + ix]; if (!isNaN(y)) m = Math.max(m, y); }
+    if (m > -1e9) side.push(m);
+  }
+  side.sort((a, b) => a - b);
+  const wallTop = side.length ? side[side.length >> 1] : bb.max.y - 0.05;
+  let n = 0;
+  const inside = (i) => !isNaN(hy[i]) && up[i] > 0.6 && hy[i] < wallTop - 0.25;
+  for (let i = 0; i < hy.length; i++) if (inside(i)) n++;
+  if (n < 200) return null;
+  return { dx, nx, nz, cx: (bb.min.x + bb.max.x) / 2, cz: (bb.min.z + bb.max.z) / 2, wallTop, tail: bb.min.x,
+    floor: (x, z) => { const ix = Math.round((x - bb.min.x) / dx), iz = Math.round((z - bb.min.z) / dx), i = iz * nx + ix; return ix >= 0 && iz >= 0 && ix < nx && iz < nz && inside(i) ? hy[i] : null; } };
+}
+function makeBedMesh() {
+  const g = truck.bed;
+  bedGeo = new THREE.BufferGeometry();
+  const idx = [];
+  for (let z = 0; z < g.nz - 1; z++) for (let x = 0; x < g.nx - 1; x++) {
+    const a = g.idx(x, z), b = a + 1, c = a + g.nx, d = c + 1;
+    if (g.solid[a] || g.solid[b] || g.solid[c] || g.solid[d]) continue;
+    idx.push(a, c, b, b, c, d);
+  }
+  const uv = new Float32Array(g.n * 2);
+  for (let i = 0; i < g.n; i++) { uv[2 * i] = g.wx(i % g.nx) / 1.9; uv[2 * i + 1] = g.wz((i / g.nx) | 0) / 1.9; }
+  bedGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(g.n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  bedGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  bedGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  bedGeo.setIndex(idx);
+  bedMesh = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ vertexColors: true, map: GRAIN, roughness: 1 }));
+  bedMesh.castShadow = bedMesh.receiveShadow = true; bedMesh.frustumCulled = false;
+  T.rear.add(bedMesh);
+  g.dirty = { x0: 0, x1: g.nx - 1, z0: 0, z1: g.nz - 1 };
+}
+function updateBed() {
+  const g = truck.bed, r = g.dirty;
+  if (!bedGeo || r.x0 > r.x1) return;
+  const P = bedGeo.getAttribute('position').array, C = bedGeo.getAttribute('color').array;
+  for (let i = 0; i < g.n; i++) {
+    const L = g.loose[i], has = L > 0.004;
+    P[3 * i] = g.wx(i % g.nx); P[3 * i + 1] = has ? g.bank[i] + L : g.bank[i] - 0.06; P[3 * i + 2] = g.wz((i / g.nx) | 0);
+    const f = L > 0 ? g.ltop[i] / L : 0, v = 0.88 + 0.24 * vHash[i % vHash.length];
+    C[3 * i] = (TILL_LOOSE.r + (TOP_LOOSE.r - TILL_LOOSE.r) * f) * v; C[3 * i + 1] = (TILL_LOOSE.g + (TOP_LOOSE.g - TILL_LOOSE.g) * f) * v; C[3 * i + 2] = (TILL_LOOSE.b + (TOP_LOOSE.b - TILL_LOOSE.b) * f) * v;
+  }
+  bedGeo.getAttribute('position').needsUpdate = true; bedGeo.getAttribute('color').needsUpdate = true; bedGeo.computeVertexNormals();
+  g.dirty = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
+}
+function aimAll(list) {
+  for (const a of list) {
+    a.obj.parent.worldToLocal(a.target.getWorldPosition(_v));
+    const ang = a.axis === 'y' ? Math.atan2(-_v.z, _v.x) : Math.atan2(_v.y, _v.x);
+    a.obj.quaternion.copy(_qa.setFromAxisAngle(a.axis === 'y' ? Y : Z, ang - a.a0)).multiply(a.q0);
+    if (a.stretch) a.obj.scale.z = a.s0.z * (a.axis === 'y' ? Math.hypot(_v.x, _v.z) : Math.hypot(_v.x, _v.y)) / a.d0;
+  }
+}
+function driveTruck() {
+  if (!truck) return;
+  T.root.visible = truck.visible;
+  T.root.position.set(truck.F[0], truck.y, truck.F[1]); T.root.rotation.set(0, truck.hf, 0);
+  T.rear.rotation.set(0, -truck.gamma, 0);
+  T.rear.position.y = rear0Y - 0.07 * Math.min(1, truck.loadKg() / truck.p.payload);   // springs squat under the load
+  for (const w of wheels) w.obj.quaternion.copy(w.q0).multiply(_qa.setFromAxisAngle(Z, -truck.odo / w.r));
+  T.root.updateMatrixWorld(true);
+  aimAll(truckAimers);
+  updateBed();
+}
+function doHonk() { sounds.horn(); honkFlash = 0.7; if (truck) truck.honk(); }
+const TRUCK_SAYS = { waiting: 'waiting: honk (H) to call it in', coming: 'coming around', backing: 'backing up: honk to stop it!', stopping: 'stopping',
+  leaving: 'heading out with the load', away: 'at the dump', returning: 'coming back empty' };
+
 async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
@@ -410,7 +529,27 @@ async function loadModels() {
   M.root.updateMatrixWorld(true);
   M.house.traverse((o) => { if (o.isMesh && /cab/i.test(o.name)) { box.expandByObject(o); any = true; } });
   if (any) { const c = box.getCenter(new THREE.Vector3()); cabEye.set(c.x - 0.1, box.min.y + 1.3, c.z); M.house.worldToLocal(cabEye); }
-  trG.scene.position.set(6, 0, -15.5); trG.scene.rotation.y = Math.PI; shadowAll(trG.scene); scene.add(trG.scene);
+  // track sprockets, idlers and rollers turn with each track
+  M.root.traverse((o) => { const m = /^EX_(Sprocket|Idler|Roller|Carrier)Pivot_(L|R)/.exec(o.name); if (m) spinners.push({ obj: o, side: m[2] === 'L' ? 0 : 1, r: radiusOf(o), q0: o.quaternion.clone() }); });
+  // the truck: frames, wheels, steering cylinders and its box
+  T.root = trG.scene.getObjectByName('TR_Root') || trG.scene; T.front = T.root.getObjectByName('TR_Front') || T.root;
+  T.rear = T.root.getObjectByName('TR_RearPivot'); T.body = T.root.getObjectByName('TR_BodyHinge');
+  T.root.position.set(0, 0, 0); T.root.rotation.set(0, 0, 0); T.root.updateMatrixWorld(true);
+  wheels = wheelPivots(T.root); T.root.updateMatrixWorld(true);
+  truckAimers = setupAimers(T.root, rigJson, !rigJson);
+  rear0Y = T.rear.position.y;
+  const rw = T.rear.getWorldPosition(new THREE.Vector3()), rearX = [];
+  for (const w of wheels) { let p = w.obj.parent, onRear = false; while (p) { if (p === T.rear) onRear = true; p = p.parent; } if (onRear) rearX.push(T.rear.worldToLocal(w.obj.getWorldPosition(new THREE.Vector3())).x); }
+  const spec = { pivotY: rw.y, Lf: -rw.x };
+  if (rearX.length) spec.Lr = -rearX.reduce((a, b) => a + b, 0) / rearX.length;
+  const bed = bedFromModel();
+  if (bed) spec.tail = bed.tail;
+  shadowAll(trG.scene); scene.add(trG.scene);
+  ex.pos = [MACHINE_AT[0], 0, MACHINE_AT[1]];
+  truck = new Truck(ex, { ground: groundAt, bed: bed || undefined, spec });
+  beds = [{ grid: truck.bed, toLocal: (x, y, z) => truck.toLocal(x, y, z) }];
+  makeBedMesh();
+  M.bedMeasured = !!bed;
   M.files = files;
   resetMachine();
 }
@@ -426,7 +565,9 @@ function resetMachine() {
   ex.pos = [MACHINE_AT[0], 0, MACHINE_AT[1]]; ex.heading = 0; ex.pos[1] = groundUnderTracks();
   ex.q = { swing: 30, boom: 30, stick: 90, bucket: 100 }; ex.swingRate = 0; ex.trackV = [0, 0];
   bucket.fill = 0; bucket.fillTop = 0; bucket.Pprev = null; bucket.vPrev = null; bucket.aSmooth = [0, 0, 0];
-  op = new AutoOperator(ex, grid, bucket, { dump: { heading: DUMP_HEADING, r: 5.8, height: 3.3 } });
+  if (truck) truck.reset();
+  op = new AutoOperator(ex, grid, bucket, { truck, dump: { heading: DUMP_HEADING, r: 5.8, height: 3.3 } });
+  op.onHonk = doHonk;
   op.on = autoOn; prevLip = null;
   const p = ex.bucketPose(); bucket.P = p.P; bucket.yaw = p.yaw; bucket.curl = p.curl; bucket.updateHold();
 }
@@ -452,7 +593,9 @@ function simStep(dt) {
   const p = ex.bucketPose(); bucket.P = p.P; bucket.yaw = p.yaw; bucket.curl = p.curl;
   bucketStep(bucket, grid, clods, dt, prevLip);
   prevLip = bucket.lipWorld(bucket.basis());
-  clods.step(dt, grid);
+  if (truck) truck.step(dt, clods);
+  clods.step(dt, grid, truck && truck.visible ? beds : []);
+  trackDist[0] += ex.trackV[0] * dt; trackDist[1] += ex.trackV[1] * dt;
   grid.slide(3);
   simTime += dt;
   if (((simTime / dt) | 0) % 60 === 0) grid.dry(0.5);
@@ -461,6 +604,7 @@ function handleEvents() {
   for (const ev of input.events.splice(0)) {
     if (ev === 'Space') setAuto(!autoOn);
     if (ev === 'KeyR') reset();
+    if (ev === 'honk') { if (autoOn) setAuto(false); doHonk(); }
     if (ev === 'KeyC') view(cab ? 'overview' : 'cab');
     if (ev === 'togglePattern') { input.pattern = input.pattern === 'ISO' ? 'SAE' : 'ISO'; }
     if (ev === 'KeyC' && input.touch) input.touch.bCab.classList.toggle('off', cab);
@@ -476,7 +620,8 @@ function hud() {
   if (!ex) return;
   const tot = grid.totals();
   const inBucket = bucket.fill / SOIL.swell, inAir = clods.looseVol() / SOIL.swell;
-  const kept = tot.looseBank + inBucket + inAir + tot.raised;
+  const inTruck = truck ? truck.bed.totals().looseBank + truck.hauled : 0;
+  const kept = tot.looseBank + inBucket + inAir + tot.raised + inTruck;
   const lost = tot.dug > 0.001 ? (tot.dug - kept) / tot.dug * 100 : 0, okLost = Math.abs(lost) < 1;
   const dh = (ex.heading + DUMP_HEADING) * Math.PI / 180;
   pile = measurePile(grid, ex.pos[0] + Math.cos(dh) * 5.8, ex.pos[2] - Math.sin(dh) * 5.8, 3.4);
@@ -488,6 +633,8 @@ function hud() {
     row('Operator', who, '', true) +
     row('Bucket load', `${bucket.fill.toFixed(2)} m³ loose · ${(bucket.fill * SOIL.bankDensity / SOIL.swell / 1000).toFixed(2)} t`, '', true) +
     row('Digging force', stalled ? `${Fm.toFixed(0)} kN: stalled, bite too deep` : `${F.toFixed(0)} kN of ${Fm.toFixed(0)}`, stalled ? 'warn' : '') + bar(F / Fm) +
+    (truck ? row('Rock truck', truck.state === 'loading' ? `loading: ${(truck.loadKg() / 1000).toFixed(1)} t of ${truck.p.payload / 1000} t${truck.isFull() ? ', heaped full' : ''}, honk to send it` : TRUCK_SAYS[truck.state], truck.state === 'backing' ? 'warn' : '', true) +
+      row('Loads hauled away', `${truck.loads}${truck.loads ? ` (${(truck.hauled * SOIL.bankDensity / 1000).toFixed(1)} t)` : ''}${truck.bumps ? ` · bumped ${truck.bumps}x` : ''}`) : '') +
     row('Pump oil in use', `${(ex.flowUse * 100).toFixed(0)}%${ex.flowUse >= 0.999 ? ' (sharing: each moves slower)' : ''}`) + bar(ex.flowUse) +
     row('Last dig-swing-dump cycle', op.lastCycle ? `${op.lastCycle.toFixed(1)} s (real machine 15-22 s)` : '–') +
     row('Dug out of the ground', `${tot.dug.toFixed(2)} m³ as it sat`) +
@@ -507,7 +654,17 @@ function followCamera() {
   const d = camT.clone().sub(controls.target);
   controls.target.add(d); camera.position.add(d);
 }
-function render() { driveModel(); drawLoad(); drawClods(); updateGround(); followCamera(); renderer.render(scene, camera); }
+function render() {
+  driveModel(); driveTruck(); drawLoad(); drawClods(); updateGround(); followCamera();
+  if (truck && truck.bump) { truck.bump = 0; sounds.bang(); shake = 0.5; }
+  const msg = document.getElementById('msg');
+  const text = honkFlash > 0 ? 'HONK' : truck && truck.msgT > 0 ? truck.msg : '';
+  if (msg.textContent !== text) { msg.textContent = text; msg.style.display = text ? 'block' : 'none'; }
+  let saved = null;
+  if (shake > 0) { saved = camera.position.clone(); camera.position.x += (Math.random() - 0.5) * 0.3 * shake; camera.position.y += (Math.random() - 0.5) * 0.3 * shake; }
+  renderer.render(scene, camera);
+  if (saved) camera.position.copy(saved);
+}
 let acc = 0, last = performance.now(), fpsT = 0, fpsN = 0, lastHud = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -519,6 +676,8 @@ function frame(now) {
   while (acc >= DT && n < 10) { simStep(DT); acc -= DT; n++; }
   if (n === 10) acc = 0;
   if (!cab) controls.update();
+  shake = Math.max(0, shake - dtf); honkFlash = Math.max(0, honkFlash - dtf);
+  if (truck) sounds.update(dtf, truck.visible && truck.reversing, camera.position.distanceTo(T.root.position));
   render();
   if (now - lastHud > 200) { hud(); lastHud = now; }
 }
@@ -527,13 +686,16 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 // hooks for headless screenshots and number checks
 window.sim = {
   ready: false,
-  advance(sec) { const n = Math.round(sec / DT); for (let k = 0; k < n; k++) simStep(DT); render(); hud(); return this.state(); },
+  advance(sec) { handleEvents(); const n = Math.round(sec / DT); for (let k = 0; k < n; k++) simStep(DT); render(); hud(); return this.state(); },
   view(name) { view(name); render(); },
   debug() { return { stick: ex.q.stick, boom: ex.q.boom, swing: ex.q.swing, x: ex.pos[0], z: ex.pos[2], heading: ex.heading, fps }; },
   state() {
     const tot = grid.totals();
     return { t: simTime, pass: op.pass, phase: op.phase, fill: bucket.fill, cap: bucket.cap, dug: tot.dug, loose: tot.looseBank,
-      clods: clods.n, force: bucket.forceSmooth, pile: pile && pile.deg, log: op.log, lastCycle: op.lastCycle, flow: ex.flowUse, files: M.files };
+      clods: clods.n, force: bucket.forceSmooth, pile: pile && pile.deg, log: op.log, lastCycle: op.lastCycle, flow: ex.flowUse, files: M.files,
+      truck: truck && { state: truck.state, loadT: truck.loadKg() / 1000, loads: truck.loads, bumps: truck.bumps, boxDist: truck.boxDistance(), bedMeasured: M.bedMeasured } };
+  },
+  honk() { doHonk(); 
   },
 };
 

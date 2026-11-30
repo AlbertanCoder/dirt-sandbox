@@ -46,7 +46,7 @@ export class Excavator {
     this.pump = 2.0;         // two pumps: about two functions at full speed before they start sharing
     this.weight = { boom: 1, stick: 1, bucket: 0.8, swing: 0.7, left: 1, right: 1 };
     this.flowUse = 0;
-    this.Fmax = 140e3;       // N: bucket breakout force class of a 20 t excavator
+    this.Fmax = 125e3;       // N: published bucket breakout force of the 20 t machine this is sized from
     // cylinder stroke and rod speed in each direction, from the real pin geometry
     this.cyl = {};
     for (const j of ['boom', 'stick', 'bucket']) {

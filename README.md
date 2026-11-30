@@ -2,8 +2,14 @@
 
 A small excavator game in the browser where the dirt is the star. **Play it:** https://albertancoder.github.io/dirt-sandbox/
 
-Work in progress (stage 2 of 5): a 20-tonne-class excavator, built to published machine dimensions, digging a
-24 x 24 m pad. Next: a self-driving articulated rock truck to load, then the site and the looks.
+Work in progress (stage 3 of 5): a 20-tonne-class excavator and a 30-tonne-class articulated rock truck, built to
+published machine dimensions, on a 24 x 24 m pad. Next: tracks that slip and rut, trench walls that cave, then the looks.
+
+## The rock truck works by horn signals, like on site
+- Honk once: the waiting truck comes round and backs up toward you (listen for the reverse beeper).
+- Honk again to stop it. The driver needs a moment to react and brake, so honk early. Don't honk and he backs into you.
+- Load it, then honk to send it away. It hauls the load off and comes back empty.
+- The box carries real dirt: it heaps, spills over the sides or off the open tail if overfilled, and the truck squats.
 
 ## What the physics does
 - Dirt is kept exactly: everything dug out is counted (on screen: "Dirt lost or made 0.000%"). Dug dirt swells 25%.
@@ -19,7 +25,7 @@ Work in progress (stage 2 of 5): a 20-tonne-class excavator, built to published 
 ## Controls
 Auto dig runs until you touch a control. ISO pattern by default, **P** switches to SAE.
 W / S arm out / in, A / D swing, I / K (or arrows) boom down / up, J / L bucket curl / dump,
-Tab drive the tracks, C cab view, mouse drag to look, wheel to zoom, Space auto dig, R start over.
-A game controller works too.
+H honk the horn, Tab drive the tracks, C cab view, mouse drag to look, wheel to zoom, Space auto dig, R start over.
+A game controller works too (A = horn). On a phone: two joysticks, two track levers in the middle, and a HONK button.
 
 Built with Three.js and Claude Code. Machines are generic and unbranded.
