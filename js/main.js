@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketStep, measurePile, SOIL, setSeed } from './dirt.js';
+import { DirtGrid, Clods, Bucket, bucketStep, measurePile, SOIL, setSeed, rand } from './dirt.js';
 import { rigFromGltf, Excavator } from './excavator.js';
 import { AutoOperator } from './operator.js';
 import { Controls } from './controls.js';
@@ -19,6 +19,10 @@ setSeed(+(Q.get('seed') || 1));
 
 const PAD = 24, DX = 0.05, N = Math.round(PAD / DX), HALF = PAD / 2;   // 480 x 480 cells of 5 cm
 const DT = 1 / 120;
+// dump yard on the truck's side of the site, between the haul road out (z -35) and back (z -17): the truck end-dumps in the
+// 16 x 12 m DUMP area; the dirt grid (10 cm cells) runs 2 m past it all round so a pile's foot never reaches the grid's edge
+const DUMP = { x0: 18, x1: 34, z0: -32, z1: -20 };
+const YARD = { x0: DUMP.x0 - 2, x1: DUMP.x1 + 2, z0: DUMP.z0 - 2, z1: DUMP.z1 + 2, dx: 0.1 };
 const MACHINE_AT = [-4, 3], DUMP_HEADING = -90;   // excavator; it loads trucks on its left (cab side), spoil pile on its right
 
 // ------------------------------------------------------------------ renderer, scene, camera
@@ -47,6 +51,8 @@ const VIEWS = {
   truck: [[1.5, 5.5, 11], [-4.5, 1.5, -8]],
   dig_side: [[3.2, 2.0, 10.5], [0.6, 0.6, 3.0]],
   pile: [[5.0, 3.6, 18.5], [-4, 1.6, 8.8]],
+  yard: [[12, 9, -41], [26, 0.6, -26]],
+  site: [[12, 44, 34], [13, 0, -12]],
   top: [[-1.5, 24, 0.6], [-1.5, 0, 0.5]],
   loading: [[6.5, 3.2, -4.5], [-2.5, 1.8, 0.0]],
 };
@@ -100,7 +106,7 @@ function grainTexture(size = 512) {
 }
 const GRAIN = grainTexture();
 
-// ------------------------------------------------------------------ the dirt pad (physics grid + mesh)
+// ------------------------------------------------------------------ the dirt pad and the dump yard (physics grids + meshes)
 const grid = new DirtGrid({ nx: N, nz: N, dx: DX });
 function shapeGround() {
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
@@ -114,108 +120,196 @@ function shapeGround() {
 }
 shapeGround();
 
+// dump yard: a far corner of the site on the stripped ground, where the truck end-dumps its loads (demo mode)
+const yard = new DirtGrid({ nx: Math.round((YARD.x1 - YARD.x0) / YARD.dx) + 1, nz: Math.round((YARD.z1 - YARD.z0) / YARD.dx) + 1, dx: YARD.dx,
+  cx: (YARD.x0 + YARD.x1) / 2, cz: (YARD.z0 + YARD.z1) / 2 });
+function shapeYard() {
+  for (let cz = 0; cz < yard.nz; cz++) for (let cx = 0; cx < yard.nx; cx++) {
+    const x = yard.wx(cx), z = yard.wz(cz), i = yard.idx(cx, cz);
+    const edge = Math.min(1, Math.min(x - YARD.x0, YARD.x1 - x, z - YARD.z0, YARD.z1 - z) / 3);
+    const e = (0.03 * Math.sin(x * 0.6 + 0.4) * Math.cos(z * 0.5 + 1.1) + 0.015 * Math.sin(x * 1.7 - z * 1.1)) * edge * edge;
+    yard.bank[i] = yard.orig[i] = e; yard.loose[i] = 0; yard.ltop[i] = 0; yard.wet[i] = 0;
+  }
+  yard.act = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
+  yard.dirty = { x0: 0, x1: yard.nx - 1, z0: 0, z1: yard.nz - 1 };
+}
+shapeYard();
+
 const col = (hex) => new THREE.Color(hex);
 const TOP = col('#4a3726'), TOP_LOOSE = col('#5c4530'), TILL = col('#9a7350'), TILL_LOOSE = col('#ab8560'), STONE = col('#8e8577');
-const vHash = new Float32Array(N * N), vStone = new Uint8Array(N * N);
-for (let i = 0; i < N * N; i++) { vHash[i] = hash(i * 3 + 7); vStone[i] = hash(i * 5 + 11) > 0.985 ? 1 : 0; }
-
-const gGeo = new THREE.BufferGeometry();
-const gPos = new Float32Array(N * N * 3), gNor = new Float32Array(N * N * 3), gCol = new Float32Array(N * N * 3), gUv = new Float32Array(N * N * 2);
-for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-  const i = cz * N + cx;
-  const x = cx === 0 ? -HALF : cx === N - 1 ? HALF : grid.wx(cx), z = cz === 0 ? -HALF : cz === N - 1 ? HALF : grid.wz(cz);
-  gPos[3 * i] = x; gPos[3 * i + 2] = z; gUv[2 * i] = x / 1.9; gUv[2 * i + 1] = z / 1.9;
-}
-const gIdx = new Uint32Array((N - 1) * (N - 1) * 6);
-for (let cz = 0, k = 0; cz < N - 1; cz++) for (let cx = 0; cx < N - 1; cx++) {
-  const a = cz * N + cx, b = a + 1, c = a + N, d = c + 1;
-  gIdx[k++] = a; gIdx[k++] = c; gIdx[k++] = b; gIdx[k++] = b; gIdx[k++] = c; gIdx[k++] = d;
-}
-gGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3).setUsage(THREE.DynamicDrawUsage));
-gGeo.setAttribute('normal', new THREE.BufferAttribute(gNor, 3).setUsage(THREE.DynamicDrawUsage));
-gGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3).setUsage(THREE.DynamicDrawUsage));
-gGeo.setAttribute('uv', new THREE.BufferAttribute(gUv, 2));
-gGeo.setIndex(new THREE.BufferAttribute(gIdx, 1));
-gGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), HALF * 1.5);
-const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ vertexColors: true, map: GRAIN, roughness: 0.97, metalness: 0 }));
-ground.receiveShadow = true; ground.castShadow = true;
-scene.add(ground);
-
-// skirt hanging down from the pad's edge, so dirt piled at the edge never shows a gap
-const skirtGeo = new THREE.BufferGeometry(), NS = 4 * (N - 1), sPos = new Float32Array(NS * 2 * 3), sIdx = [];
-for (let k = 0; k < NS; k++) { const a = 2 * k, b = 2 * ((k + 1) % NS); sIdx.push(a, a + 1, b, b, a + 1, b + 1); }
-skirtGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage)); skirtGeo.setIndex(sIdx);
-const skirt = new THREE.Mesh(skirtGeo, new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 1, side: THREE.DoubleSide }));
-skirt.frustumCulled = false; scene.add(skirt);
-function updateSkirt() {
-  const ring = [];
-  for (let x = 0; x < N - 1; x++) ring.push(x);
-  for (let z = 0; z < N - 1; z++) ring.push(z * N + N - 1);
-  for (let x = N - 1; x > 0; x--) ring.push((N - 1) * N + x);
-  for (let z = N - 1; z > 0; z--) ring.push(z * N);
-  // the wall must close the gap both ways: dirt piled up at the edge, or a hole dug down at the edge (the ground outside sits at 0)
-  ring.forEach((i, k) => { const y = gPos[3 * i + 1]; for (let j = 0; j < 2; j++) { sPos[6 * k + 3 * j] = gPos[3 * i]; sPos[6 * k + 3 * j + 1] = j ? Math.min(y, 0) - 2.5 : Math.max(y, 0.002); sPos[6 * k + 3 * j + 2] = gPos[3 * i + 2]; } });
-  skirtGeo.getAttribute('position').needsUpdate = true; skirtGeo.computeVertexNormals();
-}
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-function updateGround() {
-  const r = grid.dirty;
-  if (r.x0 > r.x1) return;
-  const x0 = Math.max(0, r.x0 - 1), x1 = Math.min(N - 1, r.x1 + 1), z0 = Math.max(0, r.z0 - 1), z1 = Math.min(N - 1, r.z1 + 1);
-  const { bank, loose, ltop, orig, wet } = grid;
-  for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    const i = z * N + x, s = bank[i] + loose[i];
-    gPos[3 * i + 1] = s;
-    const sl = x > 0 ? bank[i - 1] + loose[i - 1] : s, sr = x < N - 1 ? bank[i + 1] + loose[i + 1] : s;
-    const sd = z > 0 ? bank[i - N] + loose[i - N] : s, su = z < N - 1 ? bank[i + N] + loose[i + N] : s;
-    const nx = (sl - sr) / (2 * DX), nz = (sd - su) / (2 * DX), l = Math.hypot(nx, 1, nz);
-    gNor[3 * i] = nx / l; gNor[3 * i + 1] = 1 / l; gNor[3 * i + 2] = nz / l;
-    // colour: black topsoil over brown clay till, stones in the till, fresh cuts damp, loose dirt by what it came from
-    const d = orig[i] - bank[i], t = smooth(0.25, 0.37, d);
-    let cr = TOP.r + (TILL.r - TOP.r) * t, cg = TOP.g + (TILL.g - TOP.g) * t, cb = TOP.b + (TILL.b - TOP.b) * t;
-    if (vStone[i] && d > 0.42) { cr = (cr + STONE.r) / 2; cg = (cg + STONE.g) / 2; cb = (cb + STONE.b) / 2; }
-    const wk = 1 - 0.3 * wet[i] * t;
-    cr *= wk; cg *= wk; cb *= wk;
-    const L = loose[i];
-    if (L > 0) {
-      const f = ltop[i] / L, cover = Math.min(1, L / 0.02);
-      const lr = TILL_LOOSE.r + (TOP_LOOSE.r - TILL_LOOSE.r) * f, lg = TILL_LOOSE.g + (TOP_LOOSE.g - TILL_LOOSE.g) * f, lb = TILL_LOOSE.b + (TOP_LOOSE.b - TILL_LOOSE.b) * f;
-      cr += (lr - cr) * cover; cg += (lg - cg) * cover; cb += (lb - cb) * cover;
+
+// a dirt grid drawn as ground: a mesh that follows every cell, plus a skirt hanging from its edge down to the outer ground,
+// so dirt piled at the edge (or a hole dug at the edge) never shows a gap or the sky. (X0..X1, Z0..Z1) = where its edge is drawn.
+function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false) {
+  const nx = g.nx, nz = g.nz, n = g.n, dx = g.dx;
+  const vHash = new Float32Array(n), vStone = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { vHash[i] = hash(i * 3 + 7 + seed); vStone[i] = hash(i * 5 + 11 + seed) > 0.985 ? 1 : 0; }
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), cols = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nx; cx++) {
+    const i = cz * nx + cx;
+    const x = cx === 0 ? X0 : cx === nx - 1 ? X1 : g.wx(cx), z = cz === 0 ? Z0 : cz === nz - 1 ? Z1 : g.wz(cz);
+    pos[3 * i] = x; pos[3 * i + 2] = z; uv[2 * i] = x / 1.9; uv[2 * i + 1] = z / 1.9;
+  }
+  const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  for (let cz = 0, k = 0; cz < nz - 1; cz++) for (let cx = 0; cx < nx - 1; cx++) {
+    const a = cz * nx + cx, b = a + 1, c = a + nx, d = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3((X0 + X1) / 2, 0, (Z0 + Z1) / 2), Math.hypot(X1 - X0, Z1 - Z0) * 0.75);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: GRAIN, roughness: 0.97, metalness: 0 }));
+  mesh.receiveShadow = true; mesh.castShadow = true;
+  scene.add(mesh);
+
+  const ring = [];
+  for (let x = 0; x < nx - 1; x++) ring.push(x);
+  for (let z = 0; z < nz - 1; z++) ring.push(z * nx + nx - 1);
+  for (let x = nx - 1; x > 0; x--) ring.push((nz - 1) * nx + x);
+  for (let z = nz - 1; z > 0; z--) ring.push(z * nx);
+  const NS = ring.length, sGeo = new THREE.BufferGeometry(), sPos = new Float32Array(NS * 2 * 3), sIdx = [];
+  for (let k = 0; k < NS; k++) { const a = 2 * k, b = 2 * ((k + 1) % NS); sIdx.push(a, a + 1, b, b, a + 1, b + 1); }
+  sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage)); sGeo.setIndex(sIdx);
+  const skirt = new THREE.Mesh(sGeo, new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 1, side: THREE.DoubleSide }));
+  skirt.frustumCulled = false; scene.add(skirt);
+  function updateSkirt() {
+    // the wall must close the gap both ways: dirt piled up at the edge, or a hole dug down at the edge (the ground outside sits at 0).
+    // Where the edge is at ground level the frame round the grid shares its edge points, so there is no gap: the wall's top stays
+    // just under the surface there (a 2 mm lip poking up draws as a dotted line from low angles)
+    ring.forEach((i, k) => {
+      const y = pos[3 * i + 1], top = y >= 0.02 ? y : y <= -0.02 ? 0 : y - 0.004;
+      for (let j = 0; j < 2; j++) { sPos[6 * k + 3 * j] = pos[3 * i]; sPos[6 * k + 3 * j + 1] = j ? Math.min(y, 0) - 2.5 : top; sPos[6 * k + 3 * j + 2] = pos[3 * i + 2]; }
+    });
+    sGeo.getAttribute('position').needsUpdate = true; sGeo.computeVertexNormals();
+    for (const f of onEdge) f();
+  }
+  const onEdge = [];
+  function update() {
+    const r = g.dirty;
+    if (r.x0 > r.x1) return;
+    const x0 = Math.max(0, r.x0 - 1), x1 = Math.min(nx - 1, r.x1 + 1), z0 = Math.max(0, r.z0 - 1), z1 = Math.min(nz - 1, r.z1 + 1);
+    const { bank, loose, ltop, orig, wet } = g;
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const i = z * nx + x, s = bank[i] + loose[i];
+      pos[3 * i + 1] = s;
+      const sl = x > 0 ? bank[i - 1] + loose[i - 1] : s, sr = x < nx - 1 ? bank[i + 1] + loose[i + 1] : s;
+      const sd = z > 0 ? bank[i - nx] + loose[i - nx] : s, su = z < nz - 1 ? bank[i + nx] + loose[i + nx] : s;
+      const gx = (sl - sr) / (2 * dx), gz = (sd - su) / (2 * dx), l = Math.hypot(gx, 1, gz);
+      nor[3 * i] = gx / l; nor[3 * i + 1] = 1 / l; nor[3 * i + 2] = gz / l;
+      // colour: black topsoil over brown clay till, stones in the till, fresh cuts damp, loose dirt by what it came from
+      const d = orig[i] - bank[i], t = smooth(0.25, 0.37, d);
+      let cr = TOP.r + (TILL.r - TOP.r) * t, cg = TOP.g + (TILL.g - TOP.g) * t, cb = TOP.b + (TILL.b - TOP.b) * t;
+      if (vStone[i] && d > 0.42) { cr = (cr + STONE.r) / 2; cg = (cg + STONE.g) / 2; cb = (cb + STONE.b) / 2; }
+      const wk = 1 - 0.3 * wet[i] * t;
+      cr *= wk; cg *= wk; cb *= wk;
+      let L = loose[i], T = ltop[i];
+      if (soft) {   // coarse cells: let a pile's colour reach half a cell past its foot, so the edge isn't a row of saw teeth
+        const nL = (x > 0 ? loose[i - 1] : 0) + (x < nx - 1 ? loose[i + 1] : 0) + (z > 0 ? loose[i - nx] : 0) + (z < nz - 1 ? loose[i + nx] : 0);
+        if (0.15 * nL > L) { const nT = (x > 0 ? ltop[i - 1] : 0) + (x < nx - 1 ? ltop[i + 1] : 0) + (z > 0 ? ltop[i - nx] : 0) + (z < nz - 1 ? ltop[i + nx] : 0); L = 0.15 * nL; T = 0.15 * nT; }
+      }
+      if (L > 0) {
+        const f = T / L, cover = Math.min(1, L / 0.02);
+        const lr = TILL_LOOSE.r + (TOP_LOOSE.r - TILL_LOOSE.r) * f, lg = TILL_LOOSE.g + (TOP_LOOSE.g - TILL_LOOSE.g) * f, lb = TILL_LOOSE.b + (TOP_LOOSE.b - TILL_LOOSE.b) * f;
+        cr += (lr - cr) * cover; cg += (lg - cg) * cover; cb += (lb - cb) * cover;
+      }
+      const v = 0.88 + 0.24 * vHash[i];
+      cols[3 * i] = cr * v; cols[3 * i + 1] = cg * v; cols[3 * i + 2] = cb * v;
     }
-    const v = 0.88 + 0.24 * vHash[i];
-    gCol[3 * i] = cr * v; gCol[3 * i + 1] = cg * v; gCol[3 * i + 2] = cb * v;
+    for (const name of ['position', 'normal', 'color']) {
+      const a = geo.getAttribute(name);
+      a.clearUpdateRanges(); a.addUpdateRange(z0 * nx * 3, (z1 - z0 + 1) * nx * 3); a.needsUpdate = true;
+    }
+    if (x0 === 0 || z0 === 0 || x1 === nx - 1 || z1 === nz - 1) updateSkirt();
+    g.dirty = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
   }
-  for (const name of ['position', 'normal', 'color']) {
-    const a = gGeo.getAttribute(name);
-    a.clearUpdateRanges(); a.addUpdateRange(z0 * N * 3, (z1 - z0 + 1) * N * 3); a.needsUpdate = true;
-  }
-  if (x0 === 0 || z0 === 0 || x1 === N - 1 || z1 === N - 1) updateSkirt();
-  grid.dirty = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
+  return { g, pos, mesh, skirt, update, vHash, onEdge };
 }
+const padPatch = groundPatch(grid, -HALF, HALF, -HALF, HALF);
+const yardPatch = groundPatch(yard, YARD.x0, YARD.x1, YARD.z0, YARD.z1, 1e6, true);
+const vHash = padPatch.vHash;
+function updateGround() { padPatch.update(); yardPatch.update(); }
 
 // ------------------------------------------------------------------ surroundings: stripped site, dry grass, trees
+// 0 = stripped site (the pad, the dump yard and a margin round both), 1 = dry grass; the drawn ground and groundAt() share it
+function grassT(x, z) {
+  const w = 3 * Math.sin(x * 0.21) * Math.cos(z * 0.17), r = Math.max(Math.abs(x), Math.abs(z)) + w;
+  const dy = Math.hypot(Math.max(YARD.x0 - x, 0, x - YARD.x1), Math.max(YARD.z0 - z, 0, z - YARD.z1)) + 0.6 * w;
+  return Math.min(smooth(22, 29, r), smooth(3, 9, dy));
+}
+const outerY = (x, z) => grassT(x, z) * (0.25 * (Math.sin(x * 0.05) + Math.cos(z * 0.043)) - 0.004);
 {
   const S = 416, SEG = 208, geo = new THREE.PlaneGeometry(S, S, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const p = geo.getAttribute('position'), cols = new Float32Array(p.count * 3), uv = geo.getAttribute('uv');
   const STRIP = col('#4a3726'), GRASS = col('#b09a55'), GRASS2 = col('#8c9447');
   for (let k = 0; k < p.count; k++) {
-    const x = p.getX(k), z = p.getZ(k), r = Math.max(Math.abs(x), Math.abs(z)) + 3 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
-    const t = smooth(22, 29, r), h = hash(k * 13 + 5), g2 = smooth(0.3, 0.7, hash(Math.floor(x / 9) * 31 + Math.floor(z / 9) * 17));
+    const x = p.getX(k), z = p.getZ(k);
+    const t = grassT(x, z), h = hash(k * 13 + 5), g2 = smooth(0.3, 0.7, hash(Math.floor(x / 9) * 31 + Math.floor(z / 9) * 17));
     const gr = GRASS.r + (GRASS2.r - GRASS.r) * g2, gg = GRASS.g + (GRASS2.g - GRASS.g) * g2, gb = GRASS.b + (GRASS2.b - GRASS.b) * g2;
     const v = 0.9 + 0.2 * h;
     cols[3 * k] = (STRIP.r + (gr - STRIP.r) * t) * v; cols[3 * k + 1] = (STRIP.g + (gg - STRIP.g) * t) * v; cols[3 * k + 2] = (STRIP.b + (gb - STRIP.b) * t) * v;
-    p.setY(k, t * (0.25 * (Math.sin(x * 0.05) + Math.cos(z * 0.043)) - 0.004));
+    p.setY(k, outerY(x, z));
     uv.setXY(k, x / 1.9, z / 1.9);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  // cut the outer ground out under the pad and the yard plus a 2 m frame round each (their own meshes and skirts fill the
+  // holes). The frame is rebuilt so its inner edge uses the dirt grid's own edge points: a coarse mesh butted against a fine
+  // one leaves hairline cracks (dark dots along the seam), a shared edge doesn't.
+  const STEP = S / SEG, F = STEP, near = (x, z, r) => x >= r[0] - F - 0.001 && x <= r[1] + F + 0.001 && z >= r[2] - F - 0.001 && z <= r[3] + F + 0.001;
+  const rects = [[-HALF, HALF, -HALF, HALF], [YARD.x0, YARD.x1, YARD.z0, YARD.z1]];
   const idx = geo.getIndex().array, keep = [];
   for (let k = 0; k < idx.length; k += 3) {
-    let inside = true;
-    for (let j = 0; j < 3; j++) { const v = idx[k + j]; if (Math.abs(p.getX(v)) > HALF + 0.001 || Math.abs(p.getZ(v)) > HALF + 0.001) inside = false; }
-    if (!inside) keep.push(idx[k], idx[k + 1], idx[k + 2]);
+    const cut = rects.some((r) => near(p.getX(idx[k]), p.getZ(idx[k]), r) && near(p.getX(idx[k + 1]), p.getZ(idx[k + 1]), r) && near(p.getX(idx[k + 2]), p.getZ(idx[k + 2]), r));
+    if (!cut) keep.push(idx[k], idx[k + 1], idx[k + 2]);
   }
   geo.setIndex(keep); geo.computeVertexNormals();
+  const vAt = (x, z) => Math.round((z + S / 2) / STEP) * (SEG + 1) + Math.round((x + S / 2) / STEP);
+  const frame = (pt, [X0, X1, Z0, Z1]) => {
+    const { nx, nz } = pt.g, P = [], C = [], U = [], T = [], link = [];
+    const add = (x, y, z, c) => { P.push(x, y, z); C.push(c.r, c.g, c.b); U.push(x / 1.9, z / 1.9); return P.length / 3 - 1; };
+    const inner = [[...Array(nx).keys()], [...Array(nz).keys()].map((z) => z * nx + nx - 1), [...Array(nx).keys()].reverse().map((x) => (nz - 1) * nx + x), [...Array(nz).keys()].reverse().map((z) => z * nx)];
+    const corner = [[X0 - F, Z0 - F], [X1 + F, Z0 - F], [X1 + F, Z1 + F], [X0 - F, Z1 + F]], c = new THREE.Color();
+    for (let s = 0; s < 4; s++) {
+      const A = corner[s], B = corner[(s + 1) % 4], len = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / len, uz = (B[1] - A[1]) / len;
+      const I = inner[s].map((vi) => { const x = pt.pos[3 * vi], z = pt.pos[3 * vi + 2], k = add(x, 0, z, c.copy(STRIP).multiplyScalar(0.9 + 0.2 * hash(vi * 7 + s))); link.push([k, vi]); return k; });
+      const nO = Math.round(len / STEP), O = [];
+      for (let j = 0; j <= nO; j++) { const x = A[0] + ux * j * STEP, z = A[1] + uz * j * STEP, v = vAt(x, z); O.push(add(x, p.getY(v), z, c.fromArray(cols, 3 * v))); }
+      const along = (k) => (P[3 * k] - A[0]) * ux + (P[3 * k + 2] - A[1]) * uz;   // metres along this side from the outer corner
+      const fi = (k) => (along(k) - F) / (len - 2 * F), fo = (k) => along(k) / len;   // 0..1 along the inner / outer edge
+      const tri = (a, b, d) => { const cr = (P[3 * b + 2] - P[3 * a + 2]) * (P[3 * d] - P[3 * a]) - (P[3 * b] - P[3 * a]) * (P[3 * d + 2] - P[3 * a + 2]); if (cr > 0) T.push(a, b, d); else T.push(a, d, b); };
+      let i = 0, j = 0;   // zip the two edges together, always stepping whichever is behind
+      while (i < I.length - 1 || j < O.length - 1) {
+        if (j >= O.length - 1 || (i < I.length - 1 && fi(I[i + 1]) <= fo(O[j + 1]))) { tri(I[i], O[j], I[i + 1]); i++; }
+        else { tri(I[i], O[j], O[j + 1]); j++; }
+      }
+    }
+    const fg = new THREE.BufferGeometry(), fp = new Float32Array(P);
+    fg.setAttribute('position', new THREE.BufferAttribute(fp, 3).setUsage(THREE.DynamicDrawUsage));
+    fg.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(P.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+    fg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(C), 3)); fg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(U), 2));
+    fg.setIndex(T);
+    const fm = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ vertexColors: true, map: GRAIN, roughness: 1 }));
+    fm.receiveShadow = true; scene.add(fm);
+    // inner edge follows the grid's edge while it is at ground level (then they are the same points); when dirt is piled
+    // or dug at the edge it stays at ground level and the skirt closes the step
+    pt.onEdge.push(() => { for (const [k, vi] of link) { const y = pt.pos[3 * vi + 1]; fp[3 * k + 1] = Math.abs(y) < 0.02 ? y : 0; } fg.getAttribute('position').needsUpdate = true; });
+  };
+  frame(padPatch, rects[0]); frame(yardPatch, rects[1]);
+
+  const lath = new THREE.BoxGeometry(0.045, 1.25, 0.018); lath.translate(0, 0.5, 0);
+  const flag = new THREE.PlaneGeometry(0.32, 0.05); flag.translate(0.16, 1.05, 0);
+  const lathMat = new THREE.MeshStandardMaterial({ color: 0xd2b07a, roughness: 0.9 }), flagMat = new THREE.MeshStandardMaterial({ color: 0xff5b14, roughness: 0.7, side: THREE.DoubleSide });
+  for (const [x, z] of [[DUMP.x0, DUMP.z0], [DUMP.x1, DUMP.z0], [DUMP.x1, DUMP.z1], [DUMP.x0, DUMP.z1]]) {
+    const st = new THREE.Group(), a = new THREE.Mesh(lath, lathMat), b = new THREE.Mesh(flag, flagMat);
+    b.rotation.y = 0.6 + hash(x * 7 + z) * 2; b.rotation.z = -0.25;
+    st.add(a, b); st.position.set(x, 0, z); st.rotation.z = 0.04; a.castShadow = true;
+    scene.add(st);
+  }
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: GRAIN, roughness: 1 }));
   m.receiveShadow = true; scene.add(m);
 
@@ -237,10 +331,11 @@ function updateGround() {
 
 // ------------------------------------------------------------------ physics objects
 const clods = new Clods(6000);
+const grounds = [grid, yard];   // falling dirt lands on whichever of these it is over
 const bucket = new Bucket();
 const input = new Controls();
 if (TOUCH) input.touch = new TouchUI(input);
-let ex = null, op = null, prevLip = null, simTime = 0;
+let ex = null, op = null, prevLip = null, simTime = 0, testDirt = 0;   // testDirt: bank m3 the test hooks dropped in (never dug)
 
 // ------------------------------------------------------------------ the bucket's load and flying clods
 const NU = 30, NW = 14;
@@ -410,10 +505,10 @@ const T = {};
 let truck = null, beds = [], truckAimers = [], wheels = [], spinners = [], bedMesh = null, bedGeo = null, rear0Y = 0;
 const sounds = new Sounds();
 let trackDist = [0, 0], shake = 0, honkFlash = 0;
-function groundAt(x, z) {   // the pad, or the stripped ground and grass around it (same shape as the drawn ground)
+function groundAt(x, z) {   // the pad, the dump yard, or the stripped ground and grass around them (same shape as the drawn ground)
   if (Math.abs(x) < HALF && Math.abs(z) < HALF) return grid.heightAt(x, z);
-  const r = Math.max(Math.abs(x), Math.abs(z)) + 3 * Math.sin(x * 0.21) * Math.cos(z * 0.17), t = smooth(22, 29, r);
-  return t * (0.25 * (Math.sin(x * 0.05) + Math.cos(z * 0.043)) - 0.004);
+  if (yard.gap(x, z) === 0) return yard.heightAt(x, z);
+  return outerY(x, z);
 }
 const radiusOf = (o) => { const b = new THREE.Box3().setFromObject(o); return Math.max(0.05, (b.max.y - b.min.y) / 2); };
 function wheelPivots(root) {
@@ -583,7 +678,7 @@ function setAuto(on) {
   autoOn = on; if (op) { op.on = on; if (on) { op.seg = -1; op.segT = 0; } }
   const b = document.getElementById('bAuto'); b.textContent = `Auto dig: ${on ? 'on' : 'off'}`; b.classList.toggle('off', !on);
 }
-function reset() { shapeGround(); clods.n = 0; resetMachine(); }
+function reset() { shapeGround(); shapeYard(); clods.n = 0; testDirt = 0; resetMachine(); }
 document.getElementById('bAuto').onclick = () => setAuto(!autoOn);
 document.getElementById('bReset').onclick = () => reset();
 
@@ -602,11 +697,11 @@ function simStep(dt) {
   bucketStep(bucket, grid, clods, dt, prevLip);
   prevLip = bucket.lipWorld(bucket.basis());
   if (truck) truck.step(dt, clods);
-  clods.step(dt, grid, truck && truck.visible ? beds : []);
+  clods.step(dt, grounds, truck && truck.visible ? beds : []);
   trackDist[0] += ex.trackV[0] * dt; trackDist[1] += ex.trackV[1] * dt;
-  grid.slide(3);
+  grid.slide(3); yard.slide(3);
   simTime += dt;
-  if (((simTime / dt) | 0) % 60 === 0) grid.dry(0.5);
+  if (((simTime / dt) | 0) % 60 === 0) { grid.dry(0.5); yard.dry(0.5); }
 }
 function handleEvents() {
   for (const ev of input.events.splice(0)) {
@@ -628,8 +723,8 @@ function hud() {
   if (!ex) return;
   const tot = grid.totals();
   const inBucket = bucket.fill / SOIL.swell, inAir = clods.looseVol() / SOIL.swell;
-  const inTruck = truck ? truck.bed.totals().looseBank + truck.hauled : 0;
-  const kept = tot.looseBank + inBucket + inAir + tot.raised + inTruck;
+  const inTruck = truck ? truck.bed.totals().looseBank + truck.hauled : 0, yt = yard.totals();
+  const kept = tot.looseBank + inBucket + inAir + tot.raised + inTruck + yt.looseBank + yt.raised - yt.dug - testDirt;
   const lost = tot.dug > 0.001 ? (tot.dug - kept) / tot.dug * 100 : 0, okLost = Math.abs(lost) < 1;
   const dh = (ex.heading + DUMP_HEADING) * Math.PI / 180;
   pile = measurePile(grid, ex.pos[0] + Math.cos(dh) * 5.8, ex.pos[2] - Math.sin(dh) * 5.8, 3.4);
@@ -662,8 +757,16 @@ function followCamera() {
   const d = camT.clone().sub(controls.target);
   controls.target.add(d); camera.position.add(d);
 }
+const sunOff = sun.position.clone(), shadowAt = new THREE.Vector3();
+function placeSun() {   // the shadow map covers 36 m: keep it centred where the camera looks (moved in steps, so edges don't shimmer)
+  const t = controls.target;
+  if (Math.hypot(t.x - shadowAt.x, t.z - shadowAt.z) < 8) return;
+  shadowAt.set(Math.round(t.x / 4) * 4, 0, Math.round(t.z / 4) * 4);
+  if (Math.hypot(shadowAt.x, shadowAt.z) < 8) shadowAt.set(0, 0, 0);
+  sun.target.position.copy(shadowAt); sun.position.copy(shadowAt).add(sunOff);
+}
 function render() {
-  driveModel(); driveTruck(); drawLoad(); drawClods(); updateGround(); followCamera();
+  placeSun(); driveModel(); driveTruck(); drawLoad(); drawClods(); updateGround(); followCamera();
   if (truck && truck.bump) { truck.bump = 0; sounds.bang(); shake = 0.5; }
   const msg = document.getElementById('msg');
   const text = honkFlash > 0 ? 'HONK' : truck && truck.msgT > 0 ? truck.msg : '';
@@ -699,9 +802,19 @@ window.sim = {
   dig(x, z, r, depth) { const c0 = grid.cellX(x - r), c1 = grid.cellX(x + r), d0 = grid.cellZ(z - r), d1 = grid.cellZ(z + r); for (let cz = Math.max(0, d0); cz <= Math.min(N - 1, d1); cz++) for (let cx = Math.max(0, c0); cx <= Math.min(N - 1, c1); cx++) { const i = grid.idx(cx, cz); grid.bank[i] -= depth; grid.touch(cx, cz); } render(); },
   bucketInfo() { return { P: bucket.P, lip: bucket.lipWorld(bucket.basis()), yaw: bucket.yaw, curl: bucket.curl, fill: bucket.fill, phase: op.phase, pass: op.pass }; },
   fov(f) { camera.fov = f; camera.updateProjectionMatrix(); },
-  pile(x, z, vol) { grid.deposit(x, z, vol, 0, 0.5); for (let k = 0; k < 400; k++) grid.slide(3); render(); },
+  pile(x, z, vol) { testDirt += vol / SOIL.swell; grid.deposit(x, z, vol, 0, 0.5); for (let k = 0; k < 400; k++) grid.slide(3); render(); },
   look(px, py, pz, tx, ty, tz) { setCab(false); follow = false; camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); controls.update(); render(); },
   debug() { return { stick: ex.q.stick, boom: ex.q.boom, swing: ex.q.swing, x: ex.pos[0], z: ex.pos[2], heading: ex.heading, fps }; },
+  // drop loose dirt (m3) as falling clods over a spot, like a pour: proves clods land on whichever ground they are over
+  pour(x, z, vol, h = 3, R = 0.35, n = 1500) {   // a falling stream: clods strung out over 5 m of height, so they land one after another
+    const top = groundAt(x, z) + h; testDirt += vol / SOIL.swell;
+    for (let k = 0; k < n; k++) { const a = rand() * 6.283, r = R * Math.sqrt(rand()); clods.spawn(x + r * Math.cos(a), top + rand() * 5, z + r * Math.sin(a), (rand() - 0.5) * 0.3, -2 - rand(), (rand() - 0.5) * 0.3, vol / n, 0); }
+  },
+  yardInfo(x, z, R = 4) {
+    const t = yard.totals();
+    return { looseM3: t.looseBank * SOIL.swell, raised: t.raised, dug: t.dug, pile: measurePile(yard, x, z, R), padLooseM3: grid.totals().looseBank * SOIL.swell, inAirM3: clods.looseVol() };
+  },
+  groundAt(x, z) { return groundAt(x, z); },
   state() {
     const tot = grid.totals();
     return { t: simTime, pass: op.pass, phase: op.phase, fill: bucket.fill, cap: bucket.cap, dug: tot.dug, loose: tot.looseBank,
