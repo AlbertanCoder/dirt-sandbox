@@ -68,7 +68,8 @@ export class AutoDig {
     return [
       ['open over the cut', () => { const h = self.surf(xs, z); r.Tcurl = -20; r.T = pinForTip(bk, [xs, h + 0.5, z], -20); }, () => r.near(0.05, 3), 0],
       ['bite in', () => { const h = self.surf(xs, z); r.Tcurl = -10; r.T = pinForTip(bk, [xs - 0.15, h - D.bite, z], -10); }, () => r.near(0.04, 3), 0],
-      ['drag toward the machine', () => { const h = self.surf(xs, z); self.hStart = h; r.Tcurl = 40; r.T = pinForTip(bk, [xs - D.len, h - D.bite - 0.05, z], 40); }, () => r.near(0.05, 3), 0],
+      // end the drag curled to 50 deg: at 40 the bucket only holds ~0.71 m3, so cut dirt past that was pushed ahead (as operator.js)
+      ['drag toward the machine', () => { const h = self.surf(xs, z); self.hStart = h; r.Tcurl = 50; r.T = pinForTip(bk, [xs - D.len, h - D.bite - 0.05, z], 50); }, () => r.near(0.05, 3), 0],
       ['curl and break out', () => { const h = self.surf(xs - D.len, z); r.Tcurl = 92; r.T = pinForTip(bk, [xs - D.len - 0.25, Math.max(h, self.hStart) + 0.55, z], 92); }, () => r.near(0.06, 3), 0],
       ['lift', () => { r.T = [bk.P[0], P.y, bk.P[2]]; }, () => r.near(0.06, 3), 0],
       ['carry to the pile', () => { self.loadAtLift = bk.fill; r.T = [P.x, P.y, P.z]; }, () => r.near(0.06, 3), 0],

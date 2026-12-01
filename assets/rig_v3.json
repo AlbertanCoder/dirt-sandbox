@@ -1,6 +1,6 @@
 {
  "units": "metres; Blender axes in the notes, glTF is Y-up: Blender (x, y, z) = glTF (x, -z, y)",
- "aiming": "Barrels, rods and links are NOT stretched. Each turns only about its pin axis (Blender Y = glTF -Z; steering cylinders: Blender Z = glTF Y) so its local +X points at the other pin (pinB for a barrel, pinA for a rod, aims_at for a link).",
+ "aiming": "Barrels, rods and links are NOT stretched. Each turns only about its pin axis (Blender Y = glTF -Z; steering cylinders: Blender Z = glTF Y) so its local +X points at the other pin (pinB for a barrel, pinA for a rod, aims_at for a link). pin_axis BALL (truck hoist cylinders, spherical bearings, they splay outward): no single pin axis; turn the piece freely so its local +X points at the other pin (look-at).",
  "excavator": {
   "pivots": [
    {
@@ -71,7 +71,102 @@
    ],
    "guide_m": 0.628,
    "power_m": 0.6174
-  }
+  },
+  "hose_loops": [
+   {
+    "name": "EX_hose_loop_-1",
+    "radius_m": 0.02,
+    "points": [
+     {
+      "frame": "EX_BoomPivot",
+      "blender_xyz": [
+       5.1,
+       -0.27,
+       0.4294
+      ]
+     },
+     {
+      "frame": "EX_BoomPivot",
+      "blender_xyz": [
+       5.45,
+       -0.45,
+       0.3421
+      ]
+     },
+     {
+      "frame": "EX_BoomPivot",
+      "blender_xyz": [
+       5.7,
+       -0.47,
+       0.0015
+      ]
+     },
+     {
+      "frame": "EX_StickPivot",
+      "blender_xyz": [
+       0.3,
+       -0.38,
+       0.98
+      ]
+     },
+     {
+      "frame": "EX_bucketcyl_barrel",
+      "blender_xyz": [
+       0.2,
+       -0.1,
+       0.05
+      ]
+     }
+    ]
+   },
+   {
+    "name": "EX_hose_loop_1",
+    "radius_m": 0.02,
+    "points": [
+     {
+      "frame": "EX_BoomPivot",
+      "blender_xyz": [
+       5.1,
+       0.27,
+       0.4294
+      ]
+     },
+     {
+      "frame": "EX_BoomPivot",
+      "blender_xyz": [
+       5.45,
+       0.45,
+       0.3421
+      ]
+     },
+     {
+      "frame": "EX_BoomPivot",
+      "blender_xyz": [
+       5.7,
+       0.47,
+       0.0015
+      ]
+     },
+     {
+      "frame": "EX_StickPivot",
+      "blender_xyz": [
+       0.3,
+       0.38,
+       0.98
+      ]
+     },
+     {
+      "frame": "EX_bucketcyl_barrel",
+      "blender_xyz": [
+       0.2,
+       0.1,
+       0.05
+      ]
+     }
+    ]
+   }
+  ],
+  "hose_loops_note": "Flexible bucket-cylinder hoses across the boom-to-arm joint (they are NOT in the .glb). Each frame: take every point from its node (Blender coords in that node; convert with the units note), draw a smooth tube (Catmull-Rom) of radius_m through them, colour near-black rubber."
  },
  "truck": {
   "pivots": [
@@ -82,7 +177,7 @@
      -45,
      45
     ],
-    "note": "articulation; rotation_z = steer_deg"
+    "note": "articulation pins 1.209 m behind the front axle (30 t class hauler manual); rotation_z = steer_deg"
    },
    {
     "name": "TR_BodyHinge",
@@ -102,6 +197,11 @@
     "TR_WheelPivot_-5.845_L/R"
    ]
   }
+ },
+ "cab_eyes": {
+  "excavator": "EX_cab_eye",
+  "truck": "TR_cab_eye",
+  "note": "empty nodes at the seated operator's eyes, looking along the machine's +X; put the cab camera there"
  },
  "cylinders": [
   {
@@ -161,12 +261,12 @@
    "rod": "TR_hoist_R_rod",
    "pinA": "TR_hoist_R_pinA",
    "pinB": "TR_hoist_R_pinB",
-   "pin_axis": "Y",
-   "barrel_m": 2.383,
-   "rod_m": 2.12,
+   "pin_axis": "BALL",
+   "barrel_m": 2.605,
+   "rod_m": 2.33,
    "pins_m": [
-    2.492,
-    4.464
+    2.713,
+    4.895
    ]
   },
   {
@@ -175,11 +275,11 @@
    "pinA": "TR_steercyl_R_pinA",
    "pinB": "TR_steercyl_R_pinB",
    "pin_axis": "Z",
-   "barrel_m": 1.216,
-   "rod_m": 0.666,
+   "barrel_m": 1.111,
+   "rod_m": 0.952,
    "pins_m": [
-    1.308,
-    1.842
+    1.202,
+    2.022
    ]
   },
   {
@@ -187,12 +287,12 @@
    "rod": "TR_hoist_L_rod",
    "pinA": "TR_hoist_L_pinA",
    "pinB": "TR_hoist_L_pinB",
-   "pin_axis": "Y",
-   "barrel_m": 2.383,
-   "rod_m": 2.12,
+   "pin_axis": "BALL",
+   "barrel_m": 2.605,
+   "rod_m": 2.33,
    "pins_m": [
-    2.492,
-    4.464
+    2.713,
+    4.895
    ]
   },
   {
@@ -201,11 +301,11 @@
    "pinA": "TR_steercyl_L_pinA",
    "pinB": "TR_steercyl_L_pinB",
    "pin_axis": "Z",
-   "barrel_m": 1.216,
-   "rod_m": 0.666,
+   "barrel_m": 1.111,
+   "rod_m": 0.952,
    "pins_m": [
-    1.308,
-    1.842
+    1.202,
+    2.022
    ]
   }
  ],

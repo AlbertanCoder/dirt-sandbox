@@ -2,8 +2,8 @@
 
 A small excavator game in the browser where the dirt is the star. **Play it:** https://albertancoder.github.io/dirt-sandbox/
 
-Work in progress (stage 3 of 5): a 20-tonne-class excavator and a 30-tonne-class articulated rock truck, built to
-published machine dimensions, on a 24 x 24 m pad. Next: tracks that slip and rut, trench walls that cave, then the looks.
+A 20-tonne-class excavator and a 30-tonne-class articulated rock truck, built to published machine dimensions, on a 24 x 24 m pad.
+Dig the dirt, swing, and load the truck.
 
 ## The rock truck works by horn signals, like on site
 - Honk once: the waiting truck comes round and backs up toward you (listen for the reverse beeper).
@@ -14,7 +14,7 @@ published machine dimensions, on a 24 x 24 m pad. Next: tracks that slip and rut
 ## What the physics does
 - Dirt is kept exactly: everything dug out is counted (on screen: "Dirt lost or made 0.000%"). Dug dirt swells 25%.
 - Piles and hole walls slide to the real resting angle of loose dirt (about 34 degrees).
-- The bucket holds what its real shape can hold (about 1.2 m3 heaped), spills when tipped or swung hard,
+- The bucket holds what its real shape can hold (about 0.9 m3 heaped), spills when tipped or swung hard,
   and pours out as a stream of clods that melt back into the ground.
 - Digging force comes from soil maths (soil weight and stickiness at the depth of the teeth): bite too deep
   into the clay and the machine slows and stalls.
@@ -23,7 +23,8 @@ published machine dimensions, on a 24 x 24 m pad. Next: tracks that slip and rut
 - The ground has Edmonton-style layers: black topsoil over brown clay till.
 
 ## Controls
-Auto dig runs until you touch a control. ISO pattern by default, **P** switches to SAE.
+Auto dig is on when the game starts. Space starts and stops it, and so does the Auto dig button; touching a control also hands you the machine.
+ISO pattern by default, **P** switches to SAE.
 W / S arm out / in, A / D swing, I / K (or arrows) boom down / up, J / L bucket curl / dump,
 H honk the horn, Tab drive the tracks, C cab view, mouse drag to look, wheel to zoom, Space auto dig, R start over.
 A game controller works too (A = horn). On a phone: two joysticks, two track levers in the middle, and a HONK button.

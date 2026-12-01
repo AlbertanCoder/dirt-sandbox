@@ -6,6 +6,14 @@ export class Sounds {
     const start = () => this.start();
     addEventListener('keydown', start, { once: true });
     addEventListener('pointerdown', start, { once: true });
+    // tab hidden / app switched away: animation frames stop, so the last beeper level would stay on. Silence it and pause sound.
+    document.addEventListener('visibilitychange', () => {
+      if (!this.ctx) return;
+      if (document.hidden) {
+        if (this.beepGain) { this.beepGain.gain.cancelScheduledValues(0); this.beepGain.gain.value = 0; }
+        this.ctx.suspend();
+      } else this.ctx.resume();
+    });
   }
   start() {
     if (this.ctx) return;

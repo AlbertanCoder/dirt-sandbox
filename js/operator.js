@@ -5,7 +5,9 @@ const wrap = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; retur
 export class AutoOperator {
   constructor(ex, grid, bucket, opt = {}) {
     Object.assign(this, { ex, grid, bucket });
-    this.dig = opt.dig || { heading: 0, r0: 6.7, r1: 4.6, bite: 0.38 };
+    this.dig = opt.dig || { heading: 0, r0: 6.7, r1: 4.6, bite: 0.41 };
+    // a face a few buckets wide: lanes side by side (degrees of swing off the dig heading, ~a bucket width apart at the bite)
+    this.lanes = opt.lanes || [0, 9, -9]; this.lane = 0; this.digH = this.dig.heading; this.bite = this.dig.bite; this.bites = [];
     this.dump = opt.dump || { heading: 90, r: 5.8, height: 3.3 };
     this.carryCurl = opt.carryCurl ?? 95;   // how far the bucket is curled while carrying (holds best against the swing)
     this.on = true; this.pass = 0; this.seg = -1; this.segT = 0; this.t = 0; this.phase = 'start';
@@ -13,6 +15,7 @@ export class AutoOperator {
     this.log = []; this.biteAt = null; this.lastCycle = null; this.target = null;
     this.truck = opt.truck || null; this.onHonk = null; this.dest = 'pile'; this.destPose = null;
     this.called = false; this.stopHonked = false; this.goHonked = false; this.truckWas = null;
+    this.heaped = bucket.maxCapacity().heaped; this.kgPerBucket = this.heaped * 1600 * 0.95;   // what one good bucket of loose dirt weighs (this bucket's own shape)
   }
   honk() { if (this.onHonk) this.onHonk(); else if (this.truck) this.truck.honk(); }
   // world point -> swing angle and reach from this machine
@@ -23,7 +26,7 @@ export class AutoOperator {
   }
   // where this bucket goes: the truck if it's sitting ready and has room, else the spoil pile
   chooseDest() {
-    const T = this.truck, P = this.dump, kgPerBucket = 1.25 * 1600;
+    const T = this.truck, P = this.dump, kgPerBucket = this.kgPerBucket;
     if (T && T.state === 'loading' && T.loadKg() + kgPerBucket <= T.p.payload * 1.02 && !T.isFull()) {
       const W = T.lowSpot(), q = this.polar(W);
       if (q.r < 9.2) { this.dest = 'truck'; this.destPose = { swing: q.swing, r: q.r, tipY: W[1] + 1.45 }; return; }
@@ -38,7 +41,7 @@ export class AutoOperator {
     this.truckWas = T.state;
     if (T.state === 'waiting' && !this.called) { this.called = true; this.honk(); }
     if (T.state === 'backing' && !this.stopHonked && T.v < -0.3 && T.boxDistance() - T.stopDistance() <= T.p.loadAt) { this.stopHonked = true; this.honk(); }
-    if (T.state === 'loading' && !this.goHonked && this.bucket.fill < 0.02 && (T.loadKg() + 1.25 * 1600 > T.p.payload * 1.02 || T.isFull()) && this.phase !== 'dump') { this.goHonked = true; this.honk(); }
+    if (T.state === 'loading' && !this.goHonked && this.bucket.fill < 0.02 && (T.loadKg() + this.kgPerBucket > T.p.payload * 1.02 || T.isFull()) && this.phase !== 'dump') { this.goHonked = true; this.honk(); }
   }
   groundAt(r, heading) {
     const ex = this.ex, a = (ex.heading + heading) * Math.PI / 180;
@@ -52,13 +55,52 @@ export class AutoOperator {
   segments() {
     const D = this.dig, P = this.dump, me = this;
     return [
-      { name: 'swing to the cut, bucket open', tol: 4, go: () => me.aim(D.heading, D.r0, me.groundAt(D.r0, D.heading) + 0.7, -15) },
-      { name: 'bite in', tol: 1.5, cap: 0.4, go: () => { me.g0 = me.groundAt(D.r0, D.heading); me.biteStart(); return me.aim(D.heading, D.r0 - 0.15, me.g0 - D.bite, -5); } },
-      { name: 'pull the arm in', tol: 1.5, cap: 0.3, go: () => me.aim(D.heading, D.r1, me.g0 - D.bite - 0.05, 40) },
-      { name: 'curl and break out', tol: 3, cap: 0.6, go: () => me.aim(D.heading, D.r1 - 0.25, Math.max(me.groundAt(D.r1, D.heading), me.g0) + 0.45, me.carryCurl) },
+      { name: 'swing to the cut, bucket open', tol: 4, clear: -15, go: () => { me.pickLane(); return me.aim(me.digH, D.r0, me.groundAt(D.r0, me.digH) + 0.7, -15); } },
+      { name: 'bite in', tol: 1.5, cap: 0.4, go: () => { me.g0 = me.floor(me.digH); me.biteStart(); return me.aim(me.digH, D.r0 - 0.15, me.g0 - me.bite, -5); } },
+      { name: 'pull the arm in', tol: 1.5, cap: 0.3, go: () => me.aim(me.digH, D.r1, me.g0 - me.bite - 0.05, 50) },
+      { name: 'curl and break out', tol: 3, cap: 0.6, go: () => me.aim(me.digH, D.r1 - 0.25, Math.max(me.groundAt(D.r1, me.digH), me.g0) + 0.45, me.carryCurl) },
       { name: `lift and swing to the ${me.dest}`, tol: me.dest === 'truck' ? 0.6 : 4, still: me.dest === 'truck', go: () => { me.loadAtLift = me.bucket.fill; me.chooseDest(); const d = me.destPose; return me.aim(d.swing, d.r, d.tipY, me.carryCurl); } },
       { name: 'dump', tol: 3, min: 0.7, empty: true, go: () => { me.loadAtDump = me.bucket.fill; const d = me.destPose; return me.aim(d.swing, d.r + (me.dest === 'truck' ? 0.8 : 0.3), d.tipY + 0.4, -60); } },   // dirt leaves from the mouth, ~0.8 m inside the teeth
     ];
+  }
+  // the pose that keeps the teeth where they are (reach) but never lower than: where they are now, 0.5 m over the ground
+  // along the rest of the swing, 0.5 m over the truck box walls while over the box
+  clearHold(swing, curl) {
+    const ex = this.ex, bk = this.bucket, L = bk.lipWorld(bk.basis()), q = this.polar(L), s0 = ex.q.swing;
+    let y = L[1];
+    for (let k = 0; k <= 6; k++) y = Math.max(y, this.groundAt(q.r, s0 + wrap(swing - s0) * k / 6) + 0.5);
+    const Tk = this.truck;
+    if (Tk && Tk.visible) {
+      const G = Tk.bed, b = Tk.bedSpec, top = Math.max(b.wallTop, b.headTop ?? b.wallTop) + 0.5;
+      for (const W of [L, bk.P]) {
+        const B = Tk.toBox(...W), m = 0.8;
+        if (B[0] > G.wx(0) - m && B[0] < G.wx(G.nx - 1) + m && B[2] > G.wz(0) - m && B[2] < G.wz(G.nz - 1) + m) y = Math.max(y, Tk.boxToWorld(B[0], top, B[2])[1]);
+      }
+    }
+    return this.aim(swing, q.r, y, curl);
+  }
+  // switched back on after the player had the levers: carry on from what the machine is doing, not from the top
+  // (a loaded bucket goes to the truck or pile; teeth in the ground curl and break out; else swing to the cut)
+  resume() {
+    const bk = this.bucket, L = bk.lipWorld(bk.basis());
+    let s = 0;
+    if (bk.fill > 0.15) s = 4;
+    else if (L[1] < this.grid.heightAt(L[0], L[2]) - 0.02) { s = 3; this.g0 = Math.min(this.g0 ?? L[1], L[1]); }
+    this.on = true; this.seg = s; this.segT = 0;
+    this.target = this.segments()[s].go(); this.phase = this.segments()[s].name;
+  }
+  // the lane floor: the ground along the drag line, averaged (the bite is taken below this, so a lane cut before still gives
+  // a full-depth bite rather than skimming its own old floor)
+  floor(h) {
+    const D = this.dig; let s = 0;
+    for (let k = 0; k <= 6; k++) s += this.groundAt(D.r1 + (D.r0 - D.r1) * k / 6, h);
+    return s / 7;
+  }
+  // next lane: the one with the most dirt left (highest floor), taking them in turn when level, so the face comes down flat
+  pickLane() {
+    const n = this.lanes.length, f = this.lanes.map((a) => this.floor(this.dig.heading + a)), top = Math.max(...f);
+    for (let k = 1; k <= n; k++) { const i = (this.lane + k) % n; if (f[i] >= top - 0.1) { this.lane = i; break; } }
+    this.digH = this.dig.heading + this.lanes[this.lane]; this.bite = this.bites[this.lane] ?? this.bite;
   }
   biteStart() {
     if (this.biteAt !== null) this.lastCycle = this.t - this.biteAt;
@@ -70,7 +112,10 @@ export class AutoOperator {
     this.signals();
     const S = this.segments();
     if (this.seg < 0) { this.seg = 0; this.segT = 0; this.target = S[0].go(); this.phase = S[0].name; }
-    const ex = this.ex, T = this.target, q = ex.q, cur = S[this.seg];
+    const ex = this.ex, q = ex.q, cur = S[this.seg];
+    let T = this.target;
+    // swinging back to the cut: hold the bucket up clear of the truck box and the ground, lower only once lined up
+    if (cur.clear && Math.abs(wrap(T.swing - q.swing)) > 10) T = this.clearHold(T.swing, cur.clear);
     // levers: full lever when far, easing off near the target (like an operator feathering the sticks)
     const lv = this.lv;
     let worst = 0;
@@ -88,7 +133,12 @@ export class AutoOperator {
     const settled = worst < cur.tol && Math.abs(ex.swingRate) < (cur.still ? 1.5 : 6);   // over a truck: hold dead still before dumping
     const emptied = !cur.empty || this.bucket.fill < 0.02;
     if ((settled && emptied && this.segT >= (cur.min || 0)) || this.segT > 15) {
-      if (cur.name === 'dump') this.log.push({ pass: this.pass + 1, loadAtLift: this.loadAtLift, loadAtDump: this.loadAtDump, t: this.t, cycle: this.lastCycle, dest: this.dest });
+      if (cur.name === 'dump') {
+        this.log.push({ pass: this.pass + 1, loadAtLift: this.loadAtLift, loadAtDump: this.loadAtDump, t: this.t, cycle: this.lastCycle, dest: this.dest, lane: this.lane });
+        // thin bucket: bite deeper in this lane next time; overfull (loose dirt fell in): shallower (each lane learns its own)
+        const want = this.heaped * 0.97;
+        this.bite = this.bites[this.lane] = Math.max(0.25, Math.min(0.65, this.bite * want / Math.max(0.4, this.loadAtLift)));
+      }
       this.seg++;
       if (this.seg >= S.length) { this.seg = 0; this.pass++; }
       this.segT = 0;

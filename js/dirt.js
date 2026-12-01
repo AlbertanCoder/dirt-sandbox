@@ -13,6 +13,8 @@ export const SOIL = {
   bankDeg: 60,          // undisturbed clay till cut face: steeper than this and it caves
   heapDeg: 45,          // damp clay heaped in a bucket: the 1:1 heap buckets are rated with (SAE J296)
   holdDeg: 75,          // once loaded, damp clay's stickiness holds a face this steep (a 0.3 m heap stands ~vertical)
+  heapHoldDeg: 75,      // the heap above the mouth has no steel under it: fix list 12.2 wants ~50 here, but on its own that throws
+                        // ~0.3 m3 off every hard swing (dev/audit_1dec/probe_heap_hold.mjs); lower it once the swing cushions (3.2) land
   bankDensity: 2000,    // kg per bank m3 (clay till ~1.9-2.1 t); loose = 1600 kg/m3
   topsoilDepth: 0.30,   // Edmonton: ~30 cm black topsoil over brown clay till
   cohesionTill: 40e3,   // Pa, stiff Edmonton clay till: a ~0.8 m bite bogs a 20 t machine down
@@ -48,6 +50,14 @@ export class DirtGrid {
     this.dirty = EMPTY();   // cells changed since the renderer last looked
     this.tanL = Math.tan(SOIL.looseDeg * D2R);
     this.tanB = Math.tan(SOIL.bankDeg * D2R);
+    // hold[i]: the steepest bank face cell i will stand at (tan of the angle; slide() caves bank only past it).
+    // 1e9 = fresh clay till: a cut wall stands until something lowers its hold. Loose dirt still rests at tanL.
+    // The cave-in stage (wall clock, depth, water, spoil or a machine at the edge) lowers hold[] per cell, e.g.
+    // hold[i] = tan(40 deg) on the slab cells from the face back to the crack when that wall's time is up, or
+    // tanL for a sand cell; slide() then brings them down through its proven bank-to-loose exchange, books exact.
+    // Raise it back to 1e9 for a fresh cut. Call touch(x, z) on a cell after changing its hold so its tile wakes.
+    // Truck boxes need nothing here: rigid = true already never caves.
+    this.hold = new Float32Array(n).fill(1e9);
     this.nb = [];           // 8 neighbours: [ox, oz, distance]
     for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]])
       this.nb.push([ox, oz, Math.hypot(ox, oz) * dx]);
@@ -55,6 +65,30 @@ export class DirtGrid {
     this.moved = 0;         // cells that moved in the last slide call
     this.solid = null;      // optional mask: 1 = steel wall (a truck box), dirt never flows into it
     this.rigid = false;     // true = the 'bank' is steel (a box floor), so it never caves
+    this.tiltK = 0;         // a tipped truck box: see setTilt
+    this.offX = null;
+    // settling work in 16 x 16 cell tiles (slide() checks awake tiles only): 1 = awake; flows written this pass;
+    // edge changes from the tile next door. scanned = cells slide() checked in its last call.
+    this.ntx = (nx + 15) >> 4; this.ntz = (nz + 15) >> 4;
+    this.tAwake = new Uint8Array(this.ntx * this.ntz); this.tHit = new Uint8Array(this.ntx * this.ntz);
+    this.tKick = new Float64Array(this.ntx * this.ntz);
+    this.scanned = 0; this._actOut = this.act;
+    // trench walls (see walls()): tWall[t] = 1 when tile t changed since walls() last looked; the per-cell wall arrays
+    // (cutT, crackT, crackW, crack) are made on the first walls() call, so grids with no walls never pay for them.
+    // sand: optional 0/1 mask of sand cells; wetSoil: rain, seepage or a ponded toe (both default off: none in the game yet)
+    this.tWall = new Uint8Array(this.ntx * this.ntz); this.cutT = null; this.crack = null;
+    this.sand = null; this.wetSoil = false; this.wallSeed = 7;
+  }
+  // A tipped box: the grid lives in the box's own frame (x along the floor, front = high x), so tipping the front up by
+  // angle a adds a downhill pull of tan(a) per metre toward the tail. The slide pass adds it to every height it compares,
+  // so dirt starts to run once the box is steeper than dirt's resting angle allows, and runs out the open tail.
+  setTilt(k, x0) {
+    if (Math.abs(k - this.tiltK) < 1e-6) return;
+    this.tiltK = k;
+    if (!this.offX) this.offX = new Float64Array(this.nx);
+    for (let x = 0; x < this.nx; x++) this.offX[x] = (this.wx(x) - x0) * k;
+    this.act = this._actOut = { x0: 0, x1: this.nx - 1, z0: 0, z1: this.nz - 1 };   // everything may move now
+    this.tAwake.fill(1);
   }
   idx(x, z) { return z * this.nx + x; }
   cellX(wx) { return Math.round((wx - this.x0) / this.dx); }
@@ -73,7 +107,13 @@ export class DirtGrid {
     return (s(i) * (1 - tx) + s(i + 1) * tx) * (1 - tz) + (s(i + this.nx) * (1 - tx) + s(i + this.nx + 1) * tx) * tz;
   }
 
-  touch(cx, cz) { grow(this.act, cx, cz, 1); grow(this.dirty, cx, cz, 1); }
+  // how far a world point lies outside this grid's area (0 = over it); picks which ground a falling clod lands on
+  gap(x, z) {
+    const X1 = this.x0 + (this.nx - 1) * this.dx, Z1 = this.z0 + (this.nz - 1) * this.dx;
+    return Math.hypot(Math.max(this.x0 - x, 0, x - X1), Math.max(this.z0 - z, 0, z - Z1));
+  }
+
+  touch(cx, cz) { grow(this.act, cx, cz, 1); grow(this.dirty, cx, cz, 1); this.wakeCells(cx - 1, cz - 1, cx + 1, cz + 1); }
 
   // add loose dirt (loose m3) to one cell
   addLoose(i, vol, topVol) {
@@ -105,6 +145,7 @@ export class DirtGrid {
     }
     grow(this.act, cx0, cz0, 1); grow(this.act, cx1, cz1, 1);
     grow(this.dirty, cx0, cz0, 1); grow(this.dirty, cx1, cz1, 1);
+    this.wakeCells(cx0 - 1, cz0 - 1, cx1 + 1, cz1 + 1);
   }
 
   // landing dirt rolls down the pile until the ground under it is no steeper than the resting angle, then
@@ -149,77 +190,120 @@ export class DirtGrid {
     return out;
   }
 
-  // slide pass: anything steeper than its resting angle moves downhill (loose at 34 deg; bank caves past 60 deg
+  // slide pass: anything steeper than its resting angle moves downhill (loose at 34 deg; bank caves past its hold[]
   // and comes down as loose, swelling as it goes). Jacobi style: every flow is subtracted from one cell and added
   // to another, so dirt is kept exactly.
+  // Only awake 16 x 16 cell tiles are checked (see the constructor): a tile sleeps once the biggest move in it over
+  // one pass is under SLEEP; touch()/deposit() (the bucket, a landing clod), a neighbouring tile moving dirt into it,
+  // or its neighbour's edge cells changing by SLEEP in all wake it again. act = the box around the awake tiles.
   slide(iters = 1) {
-    const { nx, nz, bank, loose, ltop, orig, wet, dL, dB, dT, nb, exL, exB, tanL, tanB, solid, rigid } = this;
-    const RELAX = 0.45, EPS = 2e-4, sw = SOIL.swell, topD = SOIL.topsoilDepth;
-    this.moved = 0;
+    const { nx, nz, bank, loose, ltop, orig, wet, dL, dB, dT, nb, exL, exB, tanL, hold, solid, rigid, ntx, ntz, tAwake, tHit, tKick } = this;
+    const RELAX = 0.45, EPS = 2e-4, sw = SOIL.swell, topD = SOIL.topsoilDepth, off = this.tiltK ? this.offX : null, SLEEP = 1e-3;
+    this.moved = 0; this.scanned = 0;
+    if (this.act !== this._actOut) {   // act was set from outside (a reset to 'all at rest'): start again from it
+      tAwake.fill(0); this.forgetWalls(); const r = this.act; this.wakeCells(r.x0, r.z0, r.x1, r.z1);
+    }
     for (let it = 0; it < iters; it++) {
-      const r = this.act;
-      if (r.x0 > r.x1) return;
-      const x0 = Math.max(0, r.x0), x1 = Math.min(nx - 1, r.x1), z0 = Math.max(0, r.z0), z1 = Math.min(nz - 1, r.z1);
-      const ex0 = Math.max(0, x0 - 1), ex1 = Math.min(nx - 1, x1 + 1), ez0 = Math.max(0, z0 - 1), ez1 = Math.min(nz - 1, z1 + 1);
-      for (let z = ez0; z <= ez1; z++) { const o = z * nx; dL.fill(0, o + ex0, o + ex1 + 1); dB.fill(0, o + ex0, o + ex1 + 1); dT.fill(0, o + ex0, o + ex1 + 1); }
-      let any = false;
+      for (let t = 0; t < tHit.length; t++) if (tHit[t]) {   // clear the last pass's flows (kept until now for probes)
+        const x0 = (t % ntx) << 4, x1 = Math.min(nx, x0 + 16), z0 = ((t / ntx) | 0) << 4, z1 = Math.min(nz, z0 + 16);
+        for (let z = z0; z < z1; z++) { const o = z * nx; dL.fill(0, o + x0, o + x1); dB.fill(0, o + x0, o + x1); dT.fill(0, o + x0, o + x1); }
+        tHit[t] = 0;
+      }
+      let any = false, awake = 0;
+      for (let t = 0; t < tAwake.length; t++) {
+        if (!tAwake[t]) continue;
+        awake++; tKick[t] = 0;
+        const x0 = (t % ntx) << 4, x1 = Math.min(nx, x0 + 16) - 1, z0 = ((t / ntx) | 0) << 4, z1 = Math.min(nz, z0 + 16) - 1;
+        this.scanned += (x1 - x0 + 1) * (z1 - z0 + 1);
       for (let z = z0; z <= z1; z++) {
         for (let x = x0; x <= x1; x++) {
-          const i = z * nx + x, bi = bank[i], li = loose[i], hi = bi + li;
+          const i = z * nx + x, li = loose[i], bi = bank[i] + (off ? off[x] : 0), hi = bi + li;
           if (solid && solid[i]) continue;
           let sumL = 0, maxL = 0, sumB = 0, maxB = 0;
           for (let k = 0; k < 8; k++) {
             const xx = x + nb[k][0], zz = z + nb[k][1];
             exL[k] = 0; exB[k] = 0;
             if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) continue;
-            const j = zz * nx + xx, hj = bank[j] + loose[j];
+            const j = zz * nx + xx, hj = bank[j] + loose[j] + (off ? off[xx] : 0);
             if (solid && solid[j]) continue;
             const eL = hi - hj - tanL * nb[k][2];
             if (eL > EPS && li > 0) { exL[k] = eL; sumL += eL; if (eL > maxL) maxL = eL; }
-            const eB = bi - hj - tanB * nb[k][2];
+            const eB = bi - hj - hold[i] * nb[k][2];
             if (eB > EPS && !rigid) { exB[k] = eB; sumB += eB; if (eB > maxB) maxB = eB; }
           }
           if (sumL > 0) {
             const amt = Math.min(li, RELAX * 0.5 * maxL), f = li > 0 ? ltop[i] / li : 0;
-            dL[i] -= amt; dT[i] -= amt * f;
+            dL[i] -= amt; dT[i] -= amt * f; tHit[t] = 1;
             for (let k = 0; k < 8; k++) if (exL[k] > 0) {
               const j = (z + nb[k][1]) * nx + x + nb[k][0], a = amt * exL[k] / sumL;
-              dL[j] += a; dT[j] += a * f;
+              dL[j] += a; dT[j] += a * f; tHit[((z + nb[k][1]) >> 4) * ntx + ((x + nb[k][0]) >> 4)] = 1;
             }
             any = true;
           }
           if (sumB > 0) {
-            const b = RELAX * 0.5 * maxB, tb = orig[i] - topD;
-            const topPart = bi > tb ? bi - Math.max(bi - b, tb) : 0;
-            dB[i] -= b; wet[i] = 1;
+            const b = RELAX * 0.5 * maxB, tb = orig[i] - topD, b0 = bank[i];
+            const topPart = b0 > tb ? b0 - Math.max(b0 - b, tb) : 0;
+            dB[i] -= b; wet[i] = 1; tHit[t] = 1;
             for (let k = 0; k < 8; k++) if (exB[k] > 0) {
               const j = (z + nb[k][1]) * nx + x + nb[k][0], w = exB[k] / sumB;
-              dL[j] += b * sw * w; dT[j] += topPart * sw * w;
+              dL[j] += b * sw * w; dT[j] += topPart * sw * w; tHit[((z + nb[k][1]) >> 4) * ntx + ((x + nb[k][0]) >> 4)] = 1;
             }
             any = true;
           }
         }
       }
+      }
       const nr = EMPTY();
       if (any) {
-        for (let z = ez0; z <= ez1; z++) {
-          for (let x = ex0; x <= ex1; x++) {
-            const i = z * nx + x;
-            if (dL[i] === 0 && dB[i] === 0) continue;
-            bank[i] += dB[i];
-            let l = loose[i] + dL[i];
-            if (l < 0) l = 0;
-            loose[i] = l;
-            let t = ltop[i] + dT[i];
-            ltop[i] = t < 0 ? 0 : (t > l ? l : t);
-            grow(nr, x, z, 1);
-            this.moved++;
+        for (let t = 0; t < tHit.length; t++) {
+          if (!tHit[t]) continue;
+          const x0 = (t % ntx) << 4, x1 = Math.min(nx, x0 + 16) - 1, z0 = ((t / ntx) | 0) << 4, z1 = Math.min(nz, z0 + 16) - 1;
+          let most = 0;
+          for (let z = z0; z <= z1; z++) {
+            for (let x = x0; x <= x1; x++) {
+              const i = z * nx + x;
+              if (dL[i] === 0 && dB[i] === 0) continue;
+              bank[i] += dB[i];
+              let l = loose[i] + dL[i];
+              if (l < 0) l = 0;
+              loose[i] = l;
+              let tt = ltop[i] + dT[i];
+              ltop[i] = tt < 0 ? 0 : (tt > l ? l : tt);
+              grow(nr, x, z, 1);
+              this.moved++;
+              const mv = Math.max(Math.abs(dL[i]), Math.abs(dB[i]));
+              if (mv > most) most = mv;
+              // an edge cell changed: count it against the tile next door, which wakes once that adds up to SLEEP
+              const bx = (x & 15) === 0 && x > 0 ? -1 : (x & 15) === 15 && x < nx - 1 ? 1 : 0;
+              const bz = (z & 15) === 0 && z > 0 ? -1 : (z & 15) === 15 && z < nz - 1 ? 1 : 0;
+              if (bx) tKick[t + bx] += mv;
+              if (bz) tKick[t + bz * ntx] += mv;
+              if (bx && bz) tKick[t + bx + bz * ntx] += mv;
+            }
           }
+          // awake tile: stays awake while something in it still moves SLEEP or more; asleep tile: dirt came in, wake it
+          tAwake[t] = tAwake[t] ? (most >= SLEEP ? 2 : 0) : 2; this.tWall[t] = 1;
         }
         grow(this.dirty, nr.x0, nr.z0); grow(this.dirty, nr.x1, nr.z1);
       }
-      this.act = nr;
+      const out = EMPTY();
+      for (let t = 0; t < tAwake.length; t++) {
+        const a = tAwake[t];
+        if (a === 1 && !tHit[t]) tAwake[t] = 0;                   // checked, nothing moved: sleep
+        else if (a === 2) tAwake[t] = 1;
+        if (tKick[t] >= SLEEP) tAwake[t] = 1;
+        if (tAwake[t]) { const x0 = (t % ntx) << 4, z0 = ((t / ntx) | 0) << 4; grow(out, x0, z0); grow(out, Math.min(nx - 1, x0 + 15), Math.min(nz - 1, z0 + 15)); }
+      }
+      this.act = this._actOut = out;
+      if (!awake) break;
     }
+  }
+
+  // wake every tile overlapping cells x0..x1, z0..z1 (clamped to the grid; an empty box wakes nothing)
+  wakeCells(x0, z0, x1, z1) {
+    x0 = Math.max(0, x0); z0 = Math.max(0, z0); x1 = Math.min(this.nx - 1, x1); z1 = Math.min(this.nz - 1, z1);
+    if (x0 > x1 || z0 > z1) return;
+    for (let tz = z0 >> 4; tz <= z1 >> 4; tz++) for (let tx = x0 >> 4; tx <= x1 >> 4; tx++) this.tAwake[tz * this.ntx + tx] = this.tWall[tz * this.ntx + tx] = 1;
   }
 
   dry(dt) { // fresh faces dry out over about a minute (looks only)
@@ -237,6 +321,189 @@ export class DirtGrid {
       loose += this.loose[i];
     }
     return { dug: dug * A, raised: raised * A, looseBank: loose * A / SOIL.swell };
+  }
+
+  // ---- trench walls: they stand, crack, then cave (fix list B1; refs soil_and_behaviour.md 'vertical cut' and stand-up
+  // table; SANITY_CHECKLIST DIRT-1..10). Clay till stands in a vertical cut because of its cohesion, but only for a while:
+  //   critical height  Hc = Hl + (Hs - Hl) * exp(-age / tau) - 2 q / gamma
+  // age = time since that face was opened; q = average weight on the ground one wall-height back from the crest (spoil
+  // at 1600 kg/m3, plus any machine footprint in `loads`). The wall lets go once its height d >= Hc. Warning signs first:
+  // about `warn` s before, a crack opens 0.5-0.75 d behind the crest (darker as the time nears) and crumbs ravel off the
+  // lip. Then hold[] drops to tan 40 deg on the slab from the face back to the crack and slide() brings it down through
+  // its exact bank-to-loose exchange. The crack line keeps its hold: it is the new scarp, a shorter wall with a new clock.
+  // TIME SCALE (a game choice): walls age 480 x faster than on a real site, 1 game second = 8 site minutes, 3 game
+  // minutes = 1 site day (reference tau: 24 h dry, 2 h wet). Dry till keeps the reference short-term height Hs 5.2 m but
+  // its long-term height is raised from the reference 1.1-1.6 m to 2.2 m: the reference stand-up times for 2 m (~2 days)
+  // and 3 m (~1 day) are only 2 x apart, so no single clock gives 'a 3-4 m wall goes within minutes' and 'a 2 m wall
+  // stands through a long session'. With no load: 6 m and 5.5 m fall as they are dug, 5 m within ~15 s, 4 m in ~1.5 min,
+  // 3 m in ~4 min, 2.5 m in ~7 min, 2.2 m and under stand for good. Spoil or a machine at the edge brings them sooner.
+  // Scatter (hidden fissures, cobbles): per 2 x 2 m block of ground, seeded (wallSeed), so screenshots repeat: tau x
+  // 0.7-1.3, Hs +/- 4 %, warning x 0.6-1.4, crack 0.5-0.75 d back. Sand cells (this.sand) have no cohesion: their hold is
+  // the loose angle, so a cut in sand runs at once. wetSoil = true uses the wet till numbers (Hs 2.7, Hl 0.4, tau 2 h).
+  // loads: [{ x, z, ux, uz, halfLen, halfWid, kPa }] rectangles on the ground (world m, (ux, uz) = unit vector along the
+  // length), e.g. the excavator's tracks at 45 kPa. clods (optional): crumbs off the lip fly as clods; without it they
+  // land straight at the toe. Call every 0.5 s of game time. Cheap: only tiles that changed or hold a crest are looked at.
+  static WALL = {
+    dry: { Hs: 5.2, Hl: 2.2, tau: 180, gamma: 20.5e3, warn: 40, slabDeg: 40 },
+    wet: { Hs: 2.7, Hl: 0.4, tau: 15, gamma: 20e3, warn: 12, slabDeg: 25 },
+    minGap: 4,       // s: even a wall far past its limit shows the crack this long before it goes
+    settle: 30,      // s after a slab lets go, its ground is ordinary standing till again (a fresh cut there stands)
+    groove: 0.015,   // m: the crack line sinks this much (dirt pushed onto its two lips, books exact)
+    ravel: 0.025,    // m off the lip per crumb
+  };
+  static OX = [1, -1, 0, 0]; static OZ = [0, 0, 1, -1];
+  static h3(a, b, c) {   // repeatable 0-1 hash of three integers
+    let t = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c + 1, 2246822519);
+    t = Math.imul(t ^ (t >>> 13), 1274126177); t ^= t >>> 16;
+    return (t >>> 0) / 4294967296;
+  }
+
+  walls(now, loads = [], clods = null) {
+    if (this.rigid) return;
+    if (!this.cutT) {
+      const n = this.n;
+      this.cutT = new Float32Array(n).fill(-1); this.crackT = new Float32Array(n).fill(-1);
+      this.crackW = new Uint16Array(n); if (!this.crack) this.crack = new Float32Array(n);
+      this.tCrest = new Array(this.tWall.length).fill(null); this.slabs = []; this.tWall.fill(1); this.wallCalls = 0;
+    }
+    const { hold, tWall, tCrest, nx } = this, W = DirtGrid.WALL, P = this.wetSoil ? W.wet : W.dry;
+    this.wallCalls++;
+    if (this.sand !== this._sandSeen) {   // sand cells: no cohesion, a cut face runs to the loose angle
+      this._sandSeen = this.sand;
+      if (this.sand) for (let i = 0; i < this.n; i++) if (this.sand[i] && hold[i] > this.tanL) { hold[i] = this.tanL; this.touch(i % nx, (i / nx) | 0); }
+    }
+    while (this.slabs.length && now - this.slabs[0].t > W.settle) {   // fallen slabs have settled: standing till again
+      const s = this.slabs.shift();
+      for (const i of s.cells) if (hold[i] === s.tS) hold[i] = 1e9;
+    }
+    // look again at tiles that changed: at most 16 a call (round the pad in turn), so a big dig never makes one slow call
+    const T = tWall.length; let budget = 16, t = this._tw || 0;
+    for (let k = 0; k < T && budget; k++, t = t + 1 === T ? 0 : t + 1) if (tWall[t]) { tWall[t] = 0; this._crests(t, now); budget--; }
+    this._tw = t;
+    const lb = this._lb = loads.map((L) => {   // each load's box on the ground, to skip it quickly
+      const ax = Math.abs(L.ux) * L.halfLen + Math.abs(L.uz) * L.halfWid, az = Math.abs(L.uz) * L.halfLen + Math.abs(L.ux) * L.halfWid;
+      return [L.x - ax, L.x + ax, L.z - az, L.z + az];
+    });
+    // each crest is checked every other call (once a second at the 0.5 s rate): half the work, timing to within 1 s
+    const par = this.wallCalls & 1;
+    for (let t = 0; t < tCrest.length; t++) {
+      const L = tCrest[t];
+      if (L) for (let k = 0; k < L.length; k++) if (((L[k] >> 2) & 1) === par) this._wall(L[k] >> 2, L[k] & 3, now, loads, clods, P, lb);
+    }
+  }
+
+  // list tile t's crest cells (i * 4 + direction): standing till with a face steeper than 60 deg down one of its four sides,
+  // and no standing face just behind it. A new crest takes its clock from the cell in front (a crumbled lip keeps its age).
+  _crests(t, now) {
+    const { nx, nz, bank, loose, hold, cutT, crackT, solid } = this, OX = DirtGrid.OX, OZ = DirtGrid.OZ, lim = this.tanB * this.dx;
+    const x0 = (t % this.ntx) << 4, x1 = Math.min(nx, x0 + 16), z0 = ((t / this.ntx) | 0) << 4, z1 = Math.min(nz, z0 + 16);
+    let list = null;
+    for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+      const i = z * nx + x, b = bank[i];
+      let best = lim, dir = -1;
+      if (hold[i] > 1e8 && !(solid && solid[i])) for (let k = 0; k < 4; k++) {
+        const xx = x + OX[k], zz = z + OZ[k];
+        if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) continue;
+        const j = zz * nx + xx, dr = b - bank[j] - loose[j];
+        if (dr > best) { best = dr; dir = k; }
+      }
+      if (dir < 0) { cutT[i] = -1; crackT[i] = -1; continue; }
+      const xb = x - OX[dir], zb = z - OZ[dir];
+      if (xb >= 0 && zb >= 0 && xb < nx && zb < nz) { const jb = zb * nx + xb; if (hold[jb] > 1e8 && bank[jb] - b - loose[i] > lim) continue; }
+      if (cutT[i] < 0) { const jf = i + OX[dir] + OZ[dir] * nx; cutT[i] = cutT[jf] >= 0 ? cutT[jf] : now; }
+      (list || (list = [])).push(i * 4 + dir);
+    }
+    this.tCrest[t] = list;
+  }
+
+  // one crest cell: how tall is its wall, what presses behind it, how long has it got; crack, crumble or let go
+  _wall(i, dir, now, loads, clods, P, lb) {
+    const { nx, nz, dx, bank, loose, hold, cutT, crackT, crackW, crack } = this, W = DirtGrid.WALL;
+    if (hold[i] < 1e8 || cutT[i] < 0) return;
+    const x = i % nx, z = (i / nx) | 0, ox = DirtGrid.OX[dir], oz = DirtGrid.OZ[dir], o = ox + oz * nx;
+    const lim = this.tanB * dx;
+    if (!this.inside(x + ox, z + oz) || bank[i] - bank[i + o] - loose[i + o] <= lim) return;   // debris has filled the toe
+    let j = i + o, xx = x + ox, zz = z + oz;           // walk down the ground until it is flatter than 45 deg: the toe
+    for (let k = 0; k < 400 && this.inside(xx + ox, zz + oz) && bank[j] - bank[j + o] > dx; k++) { j += o; xx += ox; zz += oz; }
+    // wall height: crest down to the trench floor; loose dirt against the toe props it about half as well as solid ground
+    const d = bank[i] - bank[j] - 0.5 * loose[j], m = Math.max(1, Math.round(d / dx)), st = Math.max(1, Math.round(m / 6)), rl = 9.81 * SOIL.bankDensity / SOIL.swell;
+    let near = false;                                  // any load whose box touches this crest's strip?
+    if (lb.length) {
+      const ax = this.wx(x), bxw = this.wx(x - ox * m), az = this.wz(z), bzw = this.wz(z - oz * m);
+      const sx0 = Math.min(ax, bxw), sx1 = Math.max(ax, bxw), sz0 = Math.min(az, bzw), sz1 = Math.max(az, bzw);
+      for (const B of lb) if (B[0] <= sx1 && B[1] >= sx0 && B[2] <= sz1 && B[3] >= sz0) { near = true; break; }
+    }
+    let qs = 0, ns = 0;                                // load on the strip one wall-height back from the crest
+    for (let s = 0; s <= m; s += st) {
+      const xb = x - ox * s, zb = z - oz * s;
+      if (xb < 0 || zb < 0 || xb >= nx || zb >= nz) break;
+      let q = loose[zb * nx + xb] * rl;
+      if (near) {
+        const wx = this.wx(xb), wz = this.wz(zb);
+        for (const L of loads) { const ex = wx - L.x, ez = wz - L.z; if (Math.abs(ex * L.ux + ez * L.uz) <= L.halfLen && Math.abs(ez * L.ux - ex * L.uz) <= L.halfWid) q += L.kPa * 1e3; }
+      }
+      qs += q; ns++;
+    }
+    // this 2 x 2 m block's scatter, four numbers from one seeded hash
+    const bs = Math.max(1, Math.round(2 / dx)), bx = (x / bs) | 0, bz = (z / bs) | 0, sd = this.wallSeed, H = DirtGrid.h3;
+    const u = (H(bx, bz, sd) * 4294967296) >>> 0, r0 = (u & 255) / 255, r1 = ((u >>> 8) & 255) / 255, r2 = ((u >>> 16) & 255) / 255, r3 = (u >>> 24) / 255;
+    const Hs = P.Hs * (0.96 + 0.08 * r1), tau = P.tau * (0.7 + 0.6 * r0), warn = P.warn * (0.6 + 0.8 * r2);
+    const de = d + 2 * (ns ? qs / ns : 0) / P.gamma;
+    const left = (de >= Hs ? 0 : de <= P.Hl ? Infinity : tau * Math.log((Hs - P.Hl) / (de - P.Hl))) - (now - cutT[i]);
+    if (crackT[i] < 0) {                               // no crack yet: open one once the wall is within `warn` s of going
+      if (left > warn) return;
+      let w = Math.max(2, Math.round((0.5 + 0.25 * r3) * d / dx));
+      while (w > 1 && (x - ox * w < 0 || z - oz * w < 0 || x - ox * w >= nx || z - oz * w >= nz)) w--;
+      crackT[i] = now; crackW[i] = w;
+      const c = i - o * w;
+      if (crack[c] === 0) {
+        const out = this._wo || (this._wo = {}), back = this.inside(x - ox * (w + 1), z - oz * (w + 1));
+        this.removeTop(c, W.groove, out);
+        this.addLoose(c + o, back ? out.loose / 2 : out.loose, back ? out.top / 2 : out.top);
+        if (back) this.addLoose(c - o, out.loose / 2, out.top / 2);
+      }
+    }
+    const c = i - o * crackW[i], v = 0.35 + 0.65 * Math.max(0, Math.min(1, 1 - left / warn));
+    if (v > crack[c]) { crack[c] = v; grow(this.dirty, c % nx, (c / nx) | 0); }
+    if (left > 0 || now - crackT[i] < W.minGap) {      // still standing: now and then a crumb falls off the lip
+      const jb = this.inside(x - ox, z - oz) ? i - o : i;
+      if (H(i, this.wallCalls, sd + 4) < 0.01 + 0.05 * v * v && bank[i] > bank[jb] - 0.05) {
+        const out = this._wo || (this._wo = {});
+        this.removeTop(i, W.ravel, out);
+        if (!clods || !clods.spawn(this.wx(x) + ox * dx * 0.6, bank[i] + loose[i] + 0.03, this.wz(z) + oz * dx * 0.6, ox * 0.5, 0, oz * 0.5, out.loose, out.top))
+          this.addLoose(j, out.loose, out.top);
+      }
+      return;
+    }
+    // time is up: the slab lets go, and with it the whole cracked stretch of this wall in the same 2 x 2 m block
+    const tS = Math.fround(Math.tan(P.slabDeg * D2R)), cells = [], px = oz ? 1 : 0, pz = ox ? 1 : 0;
+    this._letGo(i, o, cells, tS);
+    for (const sg of [1, -1]) for (let s = 1; ; s++) {
+      const x3 = x + sg * px * s, z3 = z + sg * pz * s, p = z3 * nx + x3;
+      if (!this.inside(x3, z3) || ((x3 / bs) | 0) !== bx || ((z3 / bs) | 0) !== bz || hold[p] < 1e8 || crackT[p] < 0) break;
+      if (!this.inside(x3 + ox, z3 + oz) || bank[p] - bank[p + o] - loose[p + o] <= lim) break;
+      this._letGo(p, o, cells, tS);
+    }
+    this.slabs.push({ t: now, tS, cells });
+  }
+  // the slab from crest p back to its crack: its hold drops and slide() brings it down; the crack line is the new scarp
+  _letGo(p, o, cells, tS) {
+    const { nx, hold, cutT, crackT, crack } = this, w = this.crackW[p];
+    for (let s = 0; s < w; s++) {
+      const k = p - o * s;
+      if (hold[k] > tS) { hold[k] = tS; cutT[k] = -1; crackT[k] = -1; cells.push(k); }
+    }
+    const c = p - o * w, xa = p % nx, za = (p / nx) | 0, xc = c % nx, zc = (c / nx) | 0;   // wake the strip once
+    crack[c] = 0;
+    for (const r of [this.act, this.dirty]) { grow(r, xa, za, 1); grow(r, xc, zc, 1); }
+    this.wakeCells(Math.min(xa, xc) - 1, Math.min(za, zc) - 1, Math.max(xa, xc) + 1, Math.max(za, zc) + 1);
+  }
+
+  forgetWalls() {   // a reset (slide() calls this when act is set from outside): every wall is fresh, no cracks
+    if (!this.cutT) return;
+    this.hold.fill(1e9); this.cutT.fill(-1); this.crackT.fill(-1); this.crack.fill(0);
+    this.tCrest.fill(null); this.slabs.length = 0; this.tWall.fill(1); this._sandSeen = null;
+    this.dirty = { x0: 0, x1: this.nx - 1, z0: 0, z1: this.nz - 1 };   // redraw: no crack line may stay drawn on fresh ground
   }
 }
 
@@ -264,9 +531,11 @@ export class Clods {
     if (k === l) return;
     for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.bounced, this.seed]) a[k] = a[l];
   }
-  // grids: list of {grid, toLocal(x,y,z)->[lx,ly,lz] or null}. Stage 1 has just the ground.
-  step(dt, grid, beds = []) {
-    const g = 9.81, drag = 0.02;
+  // ground: one DirtGrid, or a list of them (the pad, the dump yard): each clod lands on the one it is over
+  // (or the nearest). beds: list of {grid, toLocal(x,y,z)->[lx,ly,lz]} (truck boxes), checked first.
+  step(dt, ground, beds = []) {
+    const g = 9.81, drag = 0.02, grids = Array.isArray(ground) ? ground : null;
+    let grid = grids ? grids[0] : ground;
     for (let k = this.n - 1; k >= 0; k--) {
       this.vy[k] -= g * dt;
       this.vx[k] *= 1 - drag * dt; this.vz[k] *= 1 - drag * dt;
@@ -281,6 +550,11 @@ export class Clods {
         break;
       }
       if (landed) continue;
+      if (grids) {
+        grid = grids[0];
+        let best = grid.gap(this.px[k], this.pz[k]);
+        for (let j = 1; j < grids.length && best > 0; j++) { const d = grids[j].gap(this.px[k], this.pz[k]); if (d < best) { best = d; grid = grids[j]; } }
+      }
       const h = grid.heightAt(this.px[k], this.pz[k]);
       if (this.py[k] - 0.5 * r <= h) {
         const sp = Math.hypot(this.vx[k], this.vy[k], this.vz[k]);
@@ -348,7 +622,13 @@ function insidePoly(poly, x, y) {   // convex, counter-clockwise
   return true;
 }
 
-export function bucketProfile() {
+// bi: the machines session's game data bucket_interior (inside and outside lines, tooth tip, widths); none = the v1 shape
+export function bucketProfile(bi = null) {
+  if (bi && bi.inside_profile) {
+    const inner = bi.inside_profile.map((p) => p.slice());
+    const outer = bi.outside_profile ? bi.outside_profile.map((p) => p.slice()) : offsetLine(inner, 0.05);
+    return { outer, inner, teeth: [[1.2, -0.02], (bi.tooth_tip || [1.528, 0.04]).slice(), [1.2, 0.12]], width: 2 * bi.half_width, sideWidth: bi.width_over_side_cutters || 2 * bi.half_width + 0.14 };
+  }
   const KB = 1.528 / 1.47;
   const outer = chaikin([[-0.1, 0.22], [-0.06, 0.66], [0.15, 0.97], [0.55, 1.03], [0.95, 0.72], [1.22, 0.08]], 3).map(([x, z]) => [x * KB, z * KB]);
   const inner = offsetLine(outer, -0.05);
@@ -395,6 +675,7 @@ export class Bucket {
     this.gEff = [0, -9.81, 0];
     this.vPrev = null; this.aSmooth = [0, 0, 0]; this.Pprev = null;
     this.spillCarry = 0;
+    this.sideLost = 0; this.sideDown = 1;                    // heap pushed over a side plate by a hard swing (see _hold)
     this.heapRatio = null;
   }
 
@@ -445,15 +726,19 @@ export class Bucket {
     const B = this.basis(), g = this.gEff, gl = Math.hypot(g[0], g[1], g[2]) || 1;
     const up = [-g[0] / gl, -g[1] / gl, -g[2] / gl];
     let wx = up[0] * B.ex[0] + up[1] * B.ex[1] + up[2] * B.ex[2], wy = up[0] * B.ey[0] + up[1] * B.ey[1] + up[2] * B.ey[2];
-    const wl = Math.hypot(wx, wy) || 1; wx /= wl; wy /= wl;           // "up" inside the profile plane
+    // swinging hard pushes the load across the bucket: "up" leans sideways out of the profile plane by `tilt`
+    const side = up[0] * B.ez[0] + up[1] * B.ez[1] + up[2] * B.ez[2];
+    const wl = Math.hypot(wx, wy) || 1, tilt = Math.atan2(Math.abs(side), wl); wx /= wl; wy /= wl;   // "up" inside the profile plane
     const ux = wy, uy = -wx;                                           // across, inside the profile plane
     const u1 = this.E1[0] * ux + this.E1[1] * uy, w1 = this.E1[0] * wx + this.E1[1] * wy;
     const u2 = this.E2[0] * ux + this.E2[1] * uy, w2 = this.E2[0] * wx + this.E2[1] * wy;
     const mouthUp = this.nOut[0] * wx + this.nOut[1] * wy;
     const uLo = Math.min(u1, u2), uHi = Math.max(u1, u2), du = (u2 - u1) || 1e-9;
+    let tanP = tanH;   // faces of the heap above the mouth: no steel under them, so no sticky hold (fix list 12.2)
     if (!keep) {   // stickiness only helps while the mouth faces up; tipped further, the load slides out on the steel
       const t0 = Math.tan(SOIL.heapDeg * D2R), k = Math.max(0, Math.min(1, (mouthUp - 0.1) / 0.4));
       tanH = t0 + (tanH - t0) * k;
+      tanP = t0 + (Math.tan(SOIL.heapHoldDeg * D2R) - t0) * k;
     }
     if (keep) { this.wAxis = [wx, wy]; this.uAxis = [ux, uy]; this.edges = { u1, w1, u2, w2, uLo, uHi, mouthUp, tanH }; }
     const { samp, ns, sw, su, hist, NB } = this;
@@ -461,11 +746,17 @@ export class Bucket {
     const W0 = -1.8, BIN = 0.009;
     this.hW0 = W0; this.hBin = BIN;
     const a = this.sampA, W = this.W;
+    // the heap's two side faces (over the side plates) lean with the sideways tilt: the downhill face can only stand at
+    // (heap angle - tilt), the uphill one at (heap angle + tilt). kD, kU: metres of width each face gives up per metre of heap.
+    const aH = Math.atan(tanP), k0 = 2 / tanP;
+    const kD = tilt === 0 ? 1 / tanP : aH - tilt > 0.01 ? 1 / Math.tan(aH - tilt) : 1e9;
+    const kU = tilt === 0 ? 1 / tanP : aH + tilt < Math.PI / 2 - 1e-6 ? 1 / Math.tan(aH + tilt) : 0;
+    let sideLost = 0;
     for (let k = 0; k < ns; k++) {
       const x = samp[3 * k], y = samp[3 * k + 1], out = samp[3 * k + 2];
       const u = x * ux + y * uy, w = x * wx + y * wy;
       if (keep) { su[k] = u; sw[k] = w; }
-      const H = Math.min(w1 + tanH * Math.abs(u - u1), w2 + tanH * Math.abs(u - u2));
+      const tS = out === 0 ? tanH : tanP, H = Math.min(w1 + tS * Math.abs(u - u1), w2 + tS * Math.abs(u - u2));
       if (w > H) continue;
       let wt;
       if (out === 0) {
@@ -474,7 +765,10 @@ export class Bucket {
         wt = a * W;
       } else {
         if (mouthUp < 0.05 || u < uLo || u > uHi) continue;
-        wt = a * Math.max(0, W - 2 * out / tanH);
+        const still = Math.max(0, W - out * k0);   // what this slice holds with no sideways push
+        wt = Math.max(0, W - out * (kD + kU));
+        if (wt < still) sideLost += a * (still - wt);
+        wt *= a;
         if (wt <= 0) continue;
       }
       let b = Math.floor((w - W0) / BIN); if (b < 0) b = 0; if (b >= NB) b = NB - 1;
@@ -483,7 +777,7 @@ export class Bucket {
     const cum = this.cum; cum[0] = 0;
     for (let b = 0; b < NB; b++) cum[b + 1] = cum[b] + hist[b];
     const cap = cum[NB];
-    if (!keep) return cap;
+    if (!keep) { this.sideLost = sideLost; this.sideDown = side > 0 ? -1 : 1; return cap; }   // for spill(): how much went over a side plate, and which
     this.cap = cap;
     // fill level for the current load
     if (this.fill <= 0) this.level = -9;
@@ -620,7 +914,7 @@ export function bucketStep(bk, grid, clods, dt, prev) {
 
   // spill whatever the bucket can't hold (limited by how fast dirt can pour out of the mouth)
   bk.updateHold();
-  const QMAX = 0.9;   // loose m3 per second through a 1.2 m mouth
+  const QMAX = 0.75 * bk.W;   // loose m3 per second out of the mouth (0.9 through a 1.2 m mouth)
   bk.contact = contact;
   if (!contact && bk.fill > bk.capHold + 1e-9) {
     // dirt doesn't leave all at once: the more it's over, the faster it slides off (damp clay hangs on a moment)
@@ -638,6 +932,8 @@ function spill(bk, clods, vol, B, vl) {
   const pour = e.mouthUp < -0.3;
   // pin velocity for the clods' starting speed
   const vp = bk.vPrev || [0, 0, 0];
+  // share of this spill that a hard swing pushed off the heap over the downhill side plate (0 when swinging gently)
+  const over = bk.fill - bk.capHold, sideShare = !pour && bk.sideLost > 1e-6 && over > 1e-9 ? Math.min(1, bk.sideLost / over) : 0;
   let guard = 0;
   while (bk.spillCarry > 0 && guard++ < 400) {
     const r = 0.045 + rand() * 0.06;
@@ -655,7 +951,11 @@ function spill(bk, clods, vol, B, vl) {
     const p = bk.toWorld(lx + bk.nOut[0] * off, ly + bk.nOut[1] * off, lz, B);
     const no = bk.vecToWorld(bk.nOut[0], bk.nOut[1], B);
     const jit = () => (rand() - 0.5) * 0.25;
-    if (!clods.spawn(p[0], p[1], p[2], vp[0] + no[0] * 0.4 + jit(), vp[1] + no[1] * 0.4 + jit(), vp[2] + no[2] * 0.4 + jit(), v, v * f)) break;
+    if (sideShare > 0 && rand() < sideShare) {   // off the top of the heap, over the downhill side plate, flung sideways
+      const t = rand(), s = bk.sideDown, h = 0.08 + rand() * 0.2, ez = B.ez;
+      const q = bk.toWorld(bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t + bk.nOut[0] * h, bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t + bk.nOut[1] * h, s * (bk.halfSide + r), B);
+      if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * 0.6 + jit(), vp[1] + jit(), vp[2] + ez[2] * s * 0.6 + jit(), v, v * f)) break;
+    } else if (!clods.spawn(p[0], p[1], p[2], vp[0] + no[0] * 0.4 + jit(), vp[1] + no[1] * 0.4 + jit(), vp[2] + no[2] * 0.4 + jit(), v, v * f)) break;
     bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f);
     bk.spillCarry -= v;
   }

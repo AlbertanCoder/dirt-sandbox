@@ -1,0 +1,1443 @@
+{
+ "about": "Physics geometry from the v3 models (tools/game_data.py). glTF axes: (x forward, y up, z = -Blender y); metres. Written by the machines session.",
+ "bucket_interior": {
+  "frame": "EX_BucketPivot (bucket pin at the origin). 2D points are (x, y) in that frame; the bucket is 2*half_width wide across z.",
+  "inside_profile": [
+   [
+    0.0924,
+    0.1346
+   ],
+   [
+    0.0925,
+    0.1432
+   ],
+   [
+    0.0928,
+    0.1604
+   ],
+   [
+    0.0933,
+    0.1862
+   ],
+   [
+    0.094,
+    0.2206
+   ],
+   [
+    0.0948,
+    0.2637
+   ],
+   [
+    0.0958,
+    0.3153
+   ],
+   [
+    0.0969,
+    0.3756
+   ],
+   [
+    0.0982,
+    0.4439
+   ],
+   [
+    0.102,
+    0.5079
+   ],
+   [
+    0.1084,
+    0.5682
+   ],
+   [
+    0.1172,
+    0.6247
+   ],
+   [
+    0.1285,
+    0.6776
+   ],
+   [
+    0.1423,
+    0.7267
+   ],
+   [
+    0.1584,
+    0.7721
+   ],
+   [
+    0.177,
+    0.8137
+   ],
+   [
+    0.1977,
+    0.8515
+   ],
+   [
+    0.221,
+    0.885
+   ],
+   [
+    0.2469,
+    0.9146
+   ],
+   [
+    0.2756,
+    0.9403
+   ],
+   [
+    0.307,
+    0.9622
+   ],
+   [
+    0.3414,
+    0.9805
+   ],
+   [
+    0.3789,
+    0.9952
+   ],
+   [
+    0.4196,
+    1.0062
+   ],
+   [
+    0.463,
+    1.0135
+   ],
+   [
+    0.5061,
+    1.0152
+   ],
+   [
+    0.5495,
+    1.0113
+   ],
+   [
+    0.5932,
+    1.0018
+   ],
+   [
+    0.6374,
+    0.9866
+   ],
+   [
+    0.6822,
+    0.9657
+   ],
+   [
+    0.7276,
+    0.9388
+   ],
+   [
+    0.7735,
+    0.906
+   ],
+   [
+    0.8198,
+    0.8672
+   ],
+   [
+    0.8642,
+    0.8233
+   ],
+   [
+    0.9069,
+    0.7739
+   ],
+   [
+    0.9479,
+    0.7192
+   ],
+   [
+    0.9872,
+    0.659
+   ],
+   [
+    1.0247,
+    0.5934
+   ],
+   [
+    1.0604,
+    0.5224
+   ],
+   [
+    1.0943,
+    0.4458
+   ],
+   [
+    1.1265,
+    0.3633
+   ],
+   [
+    1.1549,
+    0.2905
+   ],
+   [
+    1.1793,
+    0.2282
+   ],
+   [
+    1.1996,
+    0.1762
+   ],
+   [
+    1.2158,
+    0.1346
+   ],
+   [
+    1.228,
+    0.1034
+   ],
+   [
+    1.2361,
+    0.0826
+   ],
+   [
+    1.2402,
+    0.0722
+   ]
+  ],
+  "outside_profile": [
+   [
+    0.0624,
+    0.1351
+   ],
+   [
+    0.0625,
+    0.1437
+   ],
+   [
+    0.0629,
+    0.161
+   ],
+   [
+    0.0633,
+    0.1868
+   ],
+   [
+    0.064,
+    0.2212
+   ],
+   [
+    0.0648,
+    0.2642
+   ],
+   [
+    0.0658,
+    0.3159
+   ],
+   [
+    0.0669,
+    0.3762
+   ],
+   [
+    0.0682,
+    0.445
+   ],
+   [
+    0.0721,
+    0.5103
+   ],
+   [
+    0.0786,
+    0.572
+   ],
+   [
+    0.0877,
+    0.6302
+   ],
+   [
+    0.0994,
+    0.6847
+   ],
+   [
+    0.1137,
+    0.7357
+   ],
+   [
+    0.1306,
+    0.7832
+   ],
+   [
+    0.1501,
+    0.827
+   ],
+   [
+    0.1722,
+    0.8673
+   ],
+   [
+    0.1973,
+    0.9035
+   ],
+   [
+    0.2256,
+    0.9357
+   ],
+   [
+    0.2569,
+    0.9638
+   ],
+   [
+    0.2914,
+    0.9878
+   ],
+   [
+    0.3289,
+    1.0078
+   ],
+   [
+    0.3695,
+    1.0237
+   ],
+   [
+    0.4132,
+    1.0356
+   ],
+   [
+    0.46,
+    1.0434
+   ],
+   [
+    0.5069,
+    1.0451
+   ],
+   [
+    0.554,
+    1.0409
+   ],
+   [
+    0.6013,
+    1.0307
+   ],
+   [
+    0.6487,
+    1.0144
+   ],
+   [
+    0.6963,
+    0.9922
+   ],
+   [
+    0.744,
+    0.9639
+   ],
+   [
+    0.7919,
+    0.9297
+   ],
+   [
+    0.84,
+    0.8894
+   ],
+   [
+    0.8861,
+    0.8437
+   ],
+   [
+    0.9303,
+    0.7927
+   ],
+   [
+    0.9725,
+    0.7364
+   ],
+   [
+    1.0128,
+    0.6747
+   ],
+   [
+    1.0511,
+    0.6076
+   ],
+   [
+    1.0875,
+    0.5352
+   ],
+   [
+    1.122,
+    0.4574
+   ],
+   [
+    1.1544,
+    0.3742
+   ],
+   [
+    1.1829,
+    0.3014
+   ],
+   [
+    1.2072,
+    0.2391
+   ],
+   [
+    1.2275,
+    0.1871
+   ],
+   [
+    1.2438,
+    0.1455
+   ],
+   [
+    1.256,
+    0.1143
+   ],
+   [
+    1.2641,
+    0.0936
+   ],
+   [
+    1.2681,
+    0.0832
+   ]
+  ],
+  "outside_profile_note": "outer skin of the bucket shell (3 cm steel outside the inside line), same order; use it as the cutting shape",
+  "inside_profile_note": "runs from the top of the back plate (rear end of the strike plane) round the inside to the cutting edge lip",
+  "strike_plane": [
+   [
+    0.0924,
+    0.1346
+   ],
+   [
+    1.2402,
+    0.0722
+   ]
+  ],
+  "cutting_edge_lip": [
+   1.2473,
+   0.1
+  ],
+  "tooth_tip": [
+   1.528,
+   0.04
+  ],
+  "tooth_tip_radius": 1.528,
+  "half_width": 0.455,
+  "link_pin_on_bucket": [
+   -0.03,
+   0.425
+  ],
+  "struck_m3": 0.712,
+  "heaped_1to1_m3_ISO7451": 0.887,
+  "published_heaped_m3": 0.92,
+  "width_over_side_cutters": 1.05,
+  "teeth": 4,
+  "methods": "struck_m3 and heaped_1to1_m3_ISO7451 here: computed from inside_profile x 2*half_width with a 1:1 heap on the strike line (0.887). The Blender model measures 0.923 heaped (strike length from the shell ends, 1:1 heap, ISO 7451); published 0.92. The two differ only in where the strike line ends.",
+  "note": "Round 2: real 0.92 m3 GP bucket, 1.05 m over the side cutters, 0.91 m inside, 4 teeth. The Blender model measures 0.923 m3 heaped (ISO 7451)."
+ },
+ "track_contact": {
+  "frame": "EX_Root (ground at y = 0, machine centre at the origin, x forward). Left track at negative z.",
+  "pitch_m": 0.1914,
+  "links_per_track": 49,
+  "shoe_width_m": 0.6,
+  "grouser_height_m": 0.022,
+  "shoe_total_height_m": 0.035,
+  "shoes_side_view": [
+   {
+    "centre": [
+     -2.2145,
+     0.2139
+    ],
+    "angle_deg": -61.17
+   },
+   {
+    "centre": [
+     -2.05,
+     0.0526
+    ],
+    "angle_deg": -27.11
+   },
+   {
+    "centre": [
+     -1.8363,
+     0.0017
+    ],
+    "angle_deg": -4.42
+   },
+   {
+    "centre": [
+     -1.6393,
+     0
+    ],
+    "angle_deg": -0.13
+   },
+   {
+    "centre": [
+     -1.4477,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     -1.2562,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     -1.0648,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     -0.8734,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     -0.6819,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     -0.4905,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     -0.2991,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     -0.1076,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     0.0838,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     0.2753,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     0.4667,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     0.6581,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     0.8496,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     1.041,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     1.2324,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     1.4239,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     1.6153,
+     0
+    ],
+    "angle_deg": 0
+   },
+   {
+    "centre": [
+     1.8103,
+     0.0004
+    ],
+    "angle_deg": 2.7
+   },
+   {
+    "centre": [
+     2.0264,
+     0.0677
+    ],
+    "angle_deg": 33.7
+   },
+   {
+    "centre": [
+     2.1698,
+     0.2481
+    ],
+    "angle_deg": 69.94
+   },
+   {
+    "centre": [
+     2.1907,
+     0.4703
+    ],
+    "angle_deg": 97.84
+   },
+   {
+    "centre": [
+     2.0977,
+     0.6805
+    ],
+    "angle_deg": 133.48
+   },
+   {
+    "centre": [
+     1.8952,
+     0.792
+    ],
+    "angle_deg": 167.97
+   },
+   {
+    "centre": [
+     1.6895,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     1.4981,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     1.3066,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     1.1152,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     0.9238,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     0.7323,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     0.5409,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     0.3494,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     0.158,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -0.0334,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -0.2249,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -0.4163,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -0.6077,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -0.7992,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -0.9906,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -1.1821,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -1.3735,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -1.5649,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -1.7564,
+     0.804
+    ],
+    "angle_deg": 180
+   },
+   {
+    "centre": [
+     -1.9688,
+     0.7832
+    ],
+    "angle_deg": -160.95
+   },
+   {
+    "centre": [
+     -2.1529,
+     0.6481
+    ],
+    "angle_deg": -128.96
+   },
+   {
+    "centre": [
+     -2.2469,
+     0.4448
+    ],
+    "angle_deg": -99.83
+   }
+  ],
+  "shoes_note": "centre = middle of the grouser tips; angle = direction of travel round the loop (0 on the bottom run, 180 on top). Same for both tracks.",
+  "chain_pin_line": [
+   [
+    -2.1792,
+    0.3369
+   ],
+   [
+    -2.0899,
+    0.1747
+   ],
+   [
+    -1.9247,
+    0.0901
+   ],
+   [
+    -1.7348,
+    0.0754
+   ],
+   [
+    -1.5434,
+    0.075
+   ],
+   [
+    -1.352,
+    0.075
+   ],
+   [
+    -1.1605,
+    0.075
+   ],
+   [
+    -0.9691,
+    0.075
+   ],
+   [
+    -0.7776,
+    0.075
+   ],
+   [
+    -0.5862,
+    0.075
+   ],
+   [
+    -0.3948,
+    0.075
+   ],
+   [
+    -0.2033,
+    0.075
+   ],
+   [
+    -0.0119,
+    0.075
+   ],
+   [
+    0.1795,
+    0.075
+   ],
+   [
+    0.371,
+    0.075
+   ],
+   [
+    0.5624,
+    0.075
+   ],
+   [
+    0.7539,
+    0.075
+   ],
+   [
+    0.9453,
+    0.075
+   ],
+   [
+    1.1367,
+    0.075
+   ],
+   [
+    1.3282,
+    0.075
+   ],
+   [
+    1.5196,
+    0.075
+   ],
+   [
+    1.711,
+    0.075
+   ],
+   [
+    1.9021,
+    0.084
+   ],
+   [
+    2.0597,
+    0.1891
+   ],
+   [
+    2.1243,
+    0.366
+   ],
+   [
+    2.0984,
+    0.5541
+   ],
+   [
+    1.9698,
+    0.6897
+   ],
+   [
+    1.7852,
+    0.729
+   ],
+   [
+    1.5938,
+    0.729
+   ],
+   [
+    1.4024,
+    0.729
+   ],
+   [
+    1.2109,
+    0.729
+   ],
+   [
+    1.0195,
+    0.729
+   ],
+   [
+    0.828,
+    0.729
+   ],
+   [
+    0.6366,
+    0.729
+   ],
+   [
+    0.4452,
+    0.729
+   ],
+   [
+    0.2537,
+    0.729
+   ],
+   [
+    0.0623,
+    0.729
+   ],
+   [
+    -0.1291,
+    0.729
+   ],
+   [
+    -0.3206,
+    0.729
+   ],
+   [
+    -0.512,
+    0.729
+   ],
+   [
+    -0.7035,
+    0.729
+   ],
+   [
+    -0.8949,
+    0.729
+   ],
+   [
+    -1.0863,
+    0.729
+   ],
+   [
+    -1.2778,
+    0.729
+   ],
+   [
+    -1.4692,
+    0.729
+   ],
+   [
+    -1.6607,
+    0.729
+   ],
+   [
+    -1.8521,
+    0.729
+   ],
+   [
+    -2.0284,
+    0.6681
+   ],
+   [
+    -2.1473,
+    0.5211
+   ]
+  ],
+  "ground_contact": {
+   "shoes_on_ground_per_track": 18,
+   "length_m": 3.439,
+   "area_both_tracks_m2": 4.126,
+   "published_ground_pressure_kPa": 45.1,
+   "published_operating_weight_kg": 21740,
+   "length_for_published_pressure_m": 3.941,
+   "note": "length_m counts only shoes lying flat on hard ground (gives about 52 kPa). The published 45.1 kPa uses the standard nominal contact length (longer: on soft ground the shoes curving up round the sprocket and idler also bear). Use the nominal length for sinkage on soft ground."
+  },
+  "sides": {
+   "L": {
+    "centre_z": -1.195,
+    "ground_shoes": [
+     {
+      "x0": -1.7313,
+      "x1": -1.5473,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -1.5397,
+      "x1": -1.3557,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -1.3482,
+      "x1": -1.1642,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -1.1568,
+      "x1": -0.9728,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -0.9654,
+      "x1": -0.7814,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -0.7739,
+      "x1": -0.5899,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -0.5825,
+      "x1": -0.3985,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -0.3911,
+      "x1": -0.2071,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -0.1996,
+      "x1": -0.0156,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": -0.0082,
+      "x1": 0.1758,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 0.1833,
+      "x1": 0.3673,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 0.3747,
+      "x1": 0.5587,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 0.5661,
+      "x1": 0.7501,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 0.7576,
+      "x1": 0.9416,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 0.949,
+      "x1": 1.133,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 1.1404,
+      "x1": 1.3244,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 1.3319,
+      "x1": 1.5159,
+      "z0": -1.495,
+      "z1": -0.895
+     },
+     {
+      "x0": 1.5233,
+      "x1": 1.7073,
+      "z0": -1.495,
+      "z1": -0.895
+     }
+    ]
+   },
+   "R": {
+    "centre_z": 1.195,
+    "ground_shoes": [
+     {
+      "x0": -1.7313,
+      "x1": -1.5473,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -1.5397,
+      "x1": -1.3557,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -1.3482,
+      "x1": -1.1642,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -1.1568,
+      "x1": -0.9728,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -0.9654,
+      "x1": -0.7814,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -0.7739,
+      "x1": -0.5899,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -0.5825,
+      "x1": -0.3985,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -0.3911,
+      "x1": -0.2071,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -0.1996,
+      "x1": -0.0156,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": -0.0082,
+      "x1": 0.1758,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 0.1833,
+      "x1": 0.3673,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 0.3747,
+      "x1": 0.5587,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 0.5661,
+      "x1": 0.7501,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 0.7576,
+      "x1": 0.9416,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 0.949,
+      "x1": 1.133,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 1.1404,
+      "x1": 1.3244,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 1.3319,
+      "x1": 1.5159,
+      "z0": 0.895,
+      "z1": 1.495
+     },
+     {
+      "x0": 1.5233,
+      "x1": 1.7073,
+      "z0": 0.895,
+      "z1": 1.495
+     }
+    ]
+   }
+  },
+  "sprocket": {
+   "centre": [
+    -1.855,
+    0.393
+   ],
+   "pitch_radius": 0.326,
+   "note": "drive, at the rear"
+  },
+  "idler": {
+   "centre": [
+    1.805,
+    0.391
+   ],
+   "tread_radius": 0.258,
+   "note": "front, spring-tensioned"
+  },
+  "bottom_rollers": {
+   "x": [
+    1.322,
+    1.04,
+    0.622,
+    0.205,
+    -0.224,
+    -0.646,
+    -1.059,
+    -1.354
+   ],
+   "y": 0.206,
+   "tread_radius": 0.095
+  },
+  "carrier_rollers": {
+   "x": [
+    0.512,
+    -0.534
+   ],
+   "y": 0.608,
+   "tread_radius": 0.081
+  }
+ },
+ "box_interior": {
+  "frame": "TR_RearPivot with the box down (tip 0). x forward, y up (glTF); widths are half widths across z.",
+  "cross_sections": [
+   {
+    "x": -1.261,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -1.591,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -2.191,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -2.791,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -3.391,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -3.991,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -4.591,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -4.791,
+    "floor_y": 0.48,
+    "floor_half_width": 0.565,
+    "fold_y": 1.26,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -4.981,
+    "floor_y": 0.5571,
+    "floor_half_width": 0.6413,
+    "fold_y": 1.2609,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -5.171,
+    "floor_y": 0.6342,
+    "floor_half_width": 0.7175,
+    "fold_y": 1.2618,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -5.361,
+    "floor_y": 0.7114,
+    "floor_half_width": 0.7938,
+    "fold_y": 1.2626,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -5.551,
+    "floor_y": 0.7885,
+    "floor_half_width": 0.87,
+    "fold_y": 1.2635,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -5.741,
+    "floor_y": 0.8656,
+    "floor_half_width": 0.9463,
+    "fold_y": 1.2644,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -5.931,
+    "floor_y": 0.9428,
+    "floor_half_width": 1.0225,
+    "fold_y": 1.2652,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.766,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -6.121,
+    "floor_y": 1.0199,
+    "floor_half_width": 1.0987,
+    "fold_y": 1.2661,
+    "fold_half_width": 1.345,
+    "side_top_y": 1.4822,
+    "top_half_width": 1.345
+   },
+   {
+    "x": -6.311,
+    "floor_y": 1.097,
+    "floor_half_width": 1.175,
+    "fold_y": 1.097,
+    "fold_half_width": 1.175,
+    "side_top_y": 1.097,
+    "top_half_width": 1.175
+   }
+  ],
+  "cross_sections_note": "Inside surface at each station x: flat floor (floor_y, +-floor_half_width), straight 45 deg slope out to the fold (fold_y, +-fold_half_width), upright side to side_top_y. From x = -6.0 (truck) back, the floor sweeps up and fans out into the open tail chute.",
+  "front_wall_inside": [
+   [
+    -1.261,
+    0.48
+   ],
+   [
+    -1.071,
+    1.766
+   ]
+  ],
+  "front_plate": [
+   [
+    -1.071,
+    1.766
+   ],
+   [
+    -0.531,
+    2.225
+   ]
+  ],
+  "wall_top_height": 1.766,
+  "tail_lip": [
+   -6.311,
+   1.097
+  ],
+  "inner_half_width_top": 1.345,
+  "body_hinge": [
+   -5.245,
+   0.52
+  ],
+  "struck_m3": 14,
+  "heaped_2to1_m3": 17.93,
+  "methods": "struck_m3 / heaped_2to1_m3 are measured on the Blender mesh (rays down from the side-top plane over the whole opening, plus the 2:1 heap). Integrating cross_sections by trapezoids gives about 13.4-13.65 because the stations are coarse at the front wall and the tail chute; use the table for shape, these numbers for volume.",
+  "published": {
+   "struck_m3": 13.9,
+   "heaped_2to1_m3": 17.8,
+   "payload_kg": 29000
+  },
+  "note": "Lowest point of the rim is the tail lip: an overfull load spills there first, then over the dropping side tops at the tail."
+ }
+}
