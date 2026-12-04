@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=07d0aa854c';
-import { DemoCam } from './democam.js?b=07d0aa854c';
-import { Lesson } from './lesson.js?b=07d0aa854c';
-import { JOBS, RATES } from './job.js?b=07d0aa854c';
+import { SOIL } from './dirt.js?b=986f9a564b';
+import { DemoCam } from './democam.js?b=986f9a564b';
+import { Lesson } from './lesson.js?b=986f9a564b';
+import { JOBS, RATES } from './job.js?b=986f9a564b';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
@@ -363,10 +363,10 @@ export class Menu {
     const names = keys ? ['Left hand', 'Right hand'] : dev === 'pad' ? ['Left stick', 'Right stick'] : ['Left stick (on screen)', 'Right stick (on screen)'];
     const pic = stick(names[0], keys && ['W', 'A', 'S', 'D'], L, ['swing left', 'swing right']) + stick(names[1], keys && ['I', 'J', 'K', 'L'], R, ['curl in', 'dump']);
     const more = keys
-      ? ['<kbd>Tab</kbd> switch to driving the tracks (W / S drive, A / D turn)', '<kbd>T</kbd> travel speed: fast or slow', '<kbd>H</kbd> horn', '<kbd>Shift</kbd> held: slow, fine moves', '<kbd>C</kbd> cab view', '<kbd>P</kbd> other lever pattern', '<kbd>Esc</kbd> pause', 'Right mouse button: look around · wheel: zoom']
+      ? ['<kbd>Tab</kbd> switch to driving the tracks (W / S drive, A / D turn)', '<kbd>T</kbd> travel speed: fast or slow', '<kbd>H</kbd> horn', '<kbd>Shift</kbd> held: slow, fine moves', '<kbd>C</kbd> cab view, again: bucket view', '<kbd>P</kbd> other lever pattern', '<kbd>Esc</kbd> pause', 'Right mouse button: look around · wheel: zoom']
       : dev === 'pad'
-        ? ['<kbd>Y</kbd> switch to driving the tracks', '<kbd>X</kbd> travel speed: fast or slow', '<kbd>A</kbd> horn', 'Either trigger held: slow, fine moves', '<kbd>B</kbd> cab view', '<kbd>Back</kbd> other lever pattern (hold it to start over)', '<kbd>Start</kbd> pause', 'Shoulder buttons: zoom']
-        : ['The two tall levers in the middle drive the tracks: push up to go forward', 'Red <kbd>HONK</kbd> button: the horn', 'Round <kbd>Fast</kbd> / <kbd>Slow</kbd> button left of the track levers: travel speed', '<kbd>Cab view</kbd> and <kbd>Layout</kbd> buttons at the top', '<kbd>Pause</kbd> button at the top', 'One finger on the picture: look around'];
+        ? ['<kbd>Y</kbd> switch to driving the tracks', '<kbd>X</kbd> travel speed: fast or slow', '<kbd>A</kbd> horn', 'Either trigger held: slow, fine moves', '<kbd>B</kbd> cab view, again: bucket view', '<kbd>Back</kbd> other lever pattern (hold it to start over)', '<kbd>Start</kbd> pause', 'Shoulder buttons: zoom']
+        : ['The two tall levers in the middle drive the tracks: push up to go forward', 'Red <kbd>HONK</kbd> button: the horn', 'Round <kbd>Fast</kbd> / <kbd>Slow</kbd> button left of the track levers: travel speed', '<kbd>Cab view</kbd> (tap again: bucket view) and <kbd>Layout</kbd> buttons at the top', '<kbd>Pause</kbd> button at the top', 'One finger on the picture: look around'];
     const horn = keys ? 'H' : dev === 'pad' ? 'A' : 'HONK';
     const tab = (d, label) => `<button class="opt${dev === d ? ' on' : ''}" data-act="dev:${d}">${label}</button>`;
     return `<div class="col wide"><h3>How to play</h3>
