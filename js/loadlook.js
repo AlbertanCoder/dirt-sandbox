@@ -66,6 +66,9 @@ export function makeLoadLook(opt = {}) {
     S: new Float32Array(NU * NW),            // each point's height over the mouth line (minus: inside the bowl)
     clod: new Float32Array(NCLOD * 5),       // per lump: x, y, z (bucket frame), size (0 = not shown), shape seed
     index: [], fill: -1, sand: 0, level: 0, beta: 1,   // beta: 1 = the filling shape, 0 = the emptying shape
+    // going out (the fill falling): the load as it was, cut back by gravity (see update); grav 1 while it goes, easing
+    // back to the shapes above once dirt comes in again
+    grav: 0, G: new Float32Array(NU * NW), G0: new Float32Array(NU * NW), gV0: 0, gF0: 0, lumpS: new Float32Array(NCLOD), gL0: new Float32Array(NCLOD), gG0: new Float32Array(NCLOD),
   };
   // the mesh's triangles, each cell split along a diagonal picked by hash (no even grain of diagonals)
   for (let a = 0; a < NU - 1; a++) for (let b = 0; b < NW - 1; b++) {
@@ -75,7 +78,7 @@ export function makeLoadLook(opt = {}) {
   }
 
   L.prepare = (bk) => {
-    L.bucket = bk; L.fill = -1; L.sand = -1; L.beta = 1;
+    L.bucket = bk; L.fill = -1; L.sand = -1; L.beta = 1; L.grav = 0;
     const E1 = bk.E1, n = bk.nOut, mx = bk.E2[0] - E1[0], my = bk.E2[1] - E1[1], Lc = Math.hypot(mx, my);
     const halfW = bk.W / 2 - 0.02;
     Object.assign(L, { E1, n, mx, my, Lc, halfW });
@@ -154,10 +157,20 @@ export function makeLoadLook(opt = {}) {
     }
   };
 
-  // the drawn shape for this fill: returns true if anything moved
-  L.update = (bk) => {
+  // the drawn shape for this fill: returns true if anything moved. now: the page's sim clock (s); with it, dirt going out
+  // is drawn following the physics' fill OUT_TAU behind (closing that share of the gap a second) and at most OUT_RATE m3
+  // a second: the physics lets a load go in bursts (a big chunk and its fines, 60 litres in a 60th of a second at the end
+  // of a dump), which took the face down 16 cm in one frame; the drawing spreads a burst over a few frames (the tests,
+  // giving no clock, see the fill at once)
+  const OUT_RATE = opt.outRate ?? 1.6, OUT_TAU = opt.outTau ?? 0.06;
+  L.update = (bk, now) => {
     if (L.bucket !== bk) L.prepare(bk);
-    const fill = bk.fill > 0 ? bk.fill : 0, fs = fill > 0 ? Math.max(0, Math.min(1, (bk.fillSand || 0) / fill)) : 0;
+    let dt = 0;
+    if (now !== undefined) { dt = L.gT !== undefined ? Math.max(0, Math.min(0.1, now - L.gT)) : 0; L.gT = now; }
+    const fP = bk.fill > 0 ? bk.fill : 0;
+    // (the last 2 litres of a gap close at once: no long tail)
+    const gap = L.fill - fP, fill = now !== undefined && gap > 0.002 && L.fill > 1e-4 ? L.fill - Math.min(OUT_RATE * dt, gap * (1 - Math.exp(-dt / OUT_TAU))) : fP;
+    const fs = fP > 0 ? Math.max(0, Math.min(1, (bk.fillSand || 0) / fP)) : fill > 0 ? Math.max(0, L.sand) : 0;
     const lv = L.levelOf(fill);
     // which way it is going: a bucket that was full empties level; once (nearly) empty again, the last few litres (what
     // sticks after a dump) slide over to the filling shape a little each frame (under a second), so it next
@@ -166,7 +179,23 @@ export function makeLoadLook(opt = {}) {
     if (fill <= 1e-4) beta = 1;   // empty: nothing is drawn, so the next bite starts filling from the lip
     else if (lv >= HB) beta = 0;
     else if (fill <= 0.03 * L.vCav) beta = Math.min(1, beta + 0.02);
-    if (fill === L.fill && fs === L.sand && beta === L.beta) return false;
+    // going out: dirt leaves by gravity, so the load is not drawn sinking as a level (the owner, 4 Dec, 7-8: "like a glass of
+    // water ... you're drinking it with a straw ... it should fall how gravity would affect it ... some come through the
+    // teeth, some roll from the top"). What is left is the load as it was, cut back by a face at the heap's angle to
+    // the real (swung) gravity rising from the edge it spills over into the bucket: the top on the high side and the
+    // front by the teeth go first, the rest keeps its broken top. The face sits where the drawn dirt left matches the fill.
+    const going = has0(L.fill) && fill > 1e-4 && fill < L.fill - 1e-7, easing = L.grav > 0 && L.grav < 1;
+    if (fill === L.fill && fs === L.sand && beta === L.beta && !easing) return false;
+    if (going && L.grav < 1) {   // starting to go: from exactly what is drawn now
+      L.G.set(L.S); L.G0.set(L.S); L.gF0 = L.fill; L.gL0.set(L.lumpS);
+      let v = 0; for (let i = 0; i < NU * NW; i++) v += Math.max(0, L.G[i] - L.F[i]);
+      L.gV0 = v;
+      for (let k = 0; k < L.spots.length; k++) L.gG0[k] = gridAt(L.G, L.spots[k].t, L.spots[k].y);
+    }
+    if (going) { L.grav = 1; cutBack(bk, fill, fs); }
+    else if (L.grav > 0 && fill > L.fill + 1e-7 || easing) L.grav = Math.max(0, L.grav - 0.08);   // dirt coming in: back to the usual shapes over 12 frames
+    if (fill <= 1e-4) L.grav = 0;
+    const gw = L.grav;
     L.fill = fill; L.sand = fs; L.beta = beta; L.level = lv;
     // filling: the slope from the bowl out to a cap HB high (higher once the heap passes it); emptying: level, then heaped
     const front = lv < 0, c = front ? L.frontOf(fill) : 0, Lc = L.Lc, HF = Math.max(HB, lv), HE = Math.max(0, lv);
@@ -197,6 +226,7 @@ export function makeLoadLook(opt = {}) {
       const t = T[i], b = i % NW, a = (i - b) / NW, ring = a === 0 || a === NU - 1 || b === 0 || b === NW - 1;
       if (ring) s = Math.min(s, -0.005);   // the outer ring sits just under the rim, against the steel all round: closed
       s = Math.min(s, F[i] - 0.012 + 10 * fill);   // the first litres come in as a thin layer
+      if (gw > 0) s = Math.min(gw * L.G[i] + (1 - gw) * s, F[i] - 0.012 + 10 * fill);   // (the last litres a thin layer too)
       const seen = has && s > F[i] + 0.003;
       if (!has) s = F[i] - 0.012;
       else s = Math.max(s, F[i] - 0.012);   // under the steel's inside face: hidden, and never out through the plate (3 cm)
@@ -214,12 +244,63 @@ export function makeLoadLook(opt = {}) {
       let s = base(sp.t, sp.d, sp.fw);
       s += sp.rel * smooth(0.0, 0.07, s - sp.fMax) * ra;
       s = Math.min(s, sp.fMax - 0.012 + 5 * fill);   // lumps come in slower still (a big one grows over 13 litres or more)
+      if (gw > 0) s = Math.min(gw * (L.gL0[k] + Math.min(0, gridAt(L.G, sp.t, sp.y) - L.gG0[k])) + (1 - gw) * s, sp.fMax - 0.012 + 5 * fill);   // going: sinks with the dirt under it
+      L.lumpS[k] = s;
       const kk = has ? smooth(0.4 * sp.r, 1.4 * sp.r, s - sp.fMax) * lf * lumpIn : 0, r = sp.r * kk;   // its bottom (1.15 r down) stays clear of the steel
       const sc = s - 0.15 * r;   // set into the dirt, standing well out of it
       C[5 * k] = E1[0] + mx * sp.t + n[0] * sc; C[5 * k + 1] = E1[1] + my * sp.t + n[1] * sc; C[5 * k + 2] = sp.y;
       C[5 * k + 3] = r; C[5 * k + 4] = sp.seed;
     }
     return true;
+  };
+  const has0 = (f) => f > 1e-4;
+  // a grid's value at (t, y), blended from the four nearest points
+  const gridAt = (A, t, y) => {
+    const fa = Math.max(0, Math.min(NU - 1.001, (t - 0.003) / 0.994 * (NU - 1))), fb = Math.max(0, Math.min(NW - 1.001, (y + L.halfW) / (2 * L.halfW) * (NW - 1)));
+    const a = Math.floor(fa), b = Math.floor(fb), u = fa - a, v = fb - b, i = a * NW + b;
+    return (1 - u) * (1 - v) * A[i] + (1 - u) * v * A[i + 1] + u * (1 - v) * A[i + NW] + u * v * A[i + NW + 1];
+  };
+  // cut the going load (L.G) back to the fill: the face is a plane at the heap's angle to gravity (normal m, in the
+  // profile), rising from the edge the dirt goes over into the bucket; c sets where it sits (bisection on the drawn volume,
+  // which only falls as c falls). The cut face is broken too (the same plates as the top, deeper).
+  // (the face meets the top in a rounded break 6 cm wide, not a crease: the first litres off a heap take its crown, not
+  // one point)
+  // the cut face's broken plates, against the top's: the same where it first meets the top (no step there), up to CUT_REL
+  // times once it is 12 cm in (fresh breaks stand out more)
+  const CUT_REL = opt.cutRel ?? 1.6;
+  const relAt = (i, ra) => (1 + (CUT_REL - 1) * smooth(0.02, 0.12, L.G0[i] - L.G[i])) * L.R[i] * ra;
+  const smin = (a, b) => { const h = Math.max(0.06 - Math.abs(a - b), 0) / 0.06; return Math.min(a, b) - h * h * 0.015; };
+  const cutBack = (bk, fill, fs) => {
+    const e = bk.edges, wA = bk.wAxis, uA = bk.uAxis;
+    if (!e || !wA || !(L.gF0 > 0)) return;
+    const n = L.n, nu = n[0] * uA[0] + n[1] * uA[1];
+    const lowU = e.w1 < e.w2 ? e.u1 : e.u2, highU = e.w1 < e.w2 ? e.u2 : e.u1;
+    const hd = (highU - lowU) - nu, sg = hd > 1e-6 ? 1 : hd < -1e-6 ? -1 : 0;   // which way "into the bucket" is, across
+    const tanH = e.tanH > 0 ? e.tanH : 1, co = 1 / Math.hypot(1, tanH), si = tanH * co;
+    const m0 = co * wA[0] - si * sg * uA[0], m1 = co * wA[1] - si * sg * uA[1];
+    const nm = Math.max(0.15, n[0] * m0 + n[1] * m1);
+    const { T, F, R, G, E1, mx, my } = L, N = NU * NW, ra = 1 - 0.7 * smooth(0.2, 0.7, fs);
+    const want = L.gV0 * fill / L.gF0, rl = L.rl || (L.rl = new Float32Array(N));
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i < N; i++) {
+      const kc = (E1[0] + mx * T[i]) * m0 + (E1[1] + my * T[i]) * m1, rel = rl[i] = relAt(i, ra);
+      lo = Math.min(lo, kc + (F[i] - 0.02 - rel) * nm); hi = Math.max(hi, kc + (G[i] + 0.05 - rel) * nm);
+    }
+    const vol = (c) => {
+      let v = 0;
+      for (let i = 0; i < N; i++) {
+        const kc = (E1[0] + mx * T[i]) * m0 + (E1[1] + my * T[i]) * m1, s = smin(G[i], (c - kc) / nm + rl[i]);
+        if (s > F[i]) v += s - F[i];
+      }
+      return v;
+    };
+    if (vol(hi) <= want) return;
+    for (let it = 0; it < 40; it++) { const c = 0.5 * (lo + hi); if (vol(c) > want) hi = c; else lo = c; }
+    const c = 0.5 * (lo + hi);
+    for (let i = 0; i < N; i++) {
+      const kc = (E1[0] + mx * T[i]) * m0 + (E1[1] + my * T[i]) * m1;
+      G[i] = Math.max(F[i] - 0.012, smin(G[i], (c - kc) / nm + rl[i]));
+    }
   };
   // the drawn top at mouth fraction t (0 the back top edge, 1 the lip) and across y: out[0] its height over the mouth line
   // (minus: inside), out[1] the steel floor's there, each blended from the four nearest points; true where dirt shows

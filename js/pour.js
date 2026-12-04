@@ -4,7 +4,7 @@
 // travel) and turned to face the camera across its fall. Many overlapping streaks read as one sheet with a ragged edge
 // and holes where the flow is thin; a few clods alone read as a few falling crumbs. The clods themselves still fly and
 // land as before: this is drawing only, the books never see it.
-// makeStreaks(THREE, max, opt) -> { mesh, draw(clods, camera, colour(k, out)) }
+// makeStreaks(THREE, max, opt) -> { mesh, draw(clods, camera, colour(k, out), keep(k)) } (keep: optional, which clods get one)
 //   opt.width (times the clod's radius across the fall, default 3.2), opt.blur (seconds of travel shown, default 0.05),
 //   opt.minLen (times the radius along the fall, default 3), opt.tex (canvas size for the grain picture, default 64).
 
@@ -82,12 +82,12 @@ export function makeStreaks(THREE, max, opt = {}) {
   // boom's shade must darken (taking none, it glowed tan inside the box's shadow; checker 41), its own shade must not
   mesh.receiveShadow = BLEND || !!opt.selfShade;
   const M = new THREE.Matrix4(), A = new THREE.Vector3(), V = new THREE.Vector3(), S = new THREE.Vector3(), N = new THREE.Vector3(), C = new THREE.Color();
-  const draw = (clods, camera, colour) => {
+  const draw = (clods, camera, colour, keep = null) => {
     const n = Math.min(clods.n, max), eye = camera.position;
     let c = 0;
     for (let k = 0; k < n; k++) {
       const r = clods.r[k], vx = clods.vx[k], vy = clods.vy[k], vz = clods.vz[k], sp = Math.hypot(vx, vy, vz);
-      if (sp < 0.3) continue;   // resting in a heap, not falling
+      if (sp < 0.3 || (keep && !keep(k))) continue;   // resting in a heap, not falling (or not one of the kept)
       A.set(vx / sp, vy / sp, vz / sp);
       V.set(eye.x - clods.px[k], eye.y - clods.py[k], eye.z - clods.pz[k]);
       S.crossVectors(A, V); const sl = S.length(); if (sl < 1e-6) continue;   // seen end-on: no sheet to see

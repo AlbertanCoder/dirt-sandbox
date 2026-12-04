@@ -724,6 +724,7 @@ export class Clods {
     this.px = F(); this.py = F(); this.pz = F(); this.vx = F(); this.vy = F(); this.vz = F();
     this.r = F(); this.vol = new Float64Array(max); this.top = new Float64Array(max); this.sand = new Float64Array(max);   // loose m3, of it topsoil, of it sand
     this.bounced = new Uint8Array(max); this.seed = new Uint32Array(max);
+    this.tag = new Uint8Array(max);   // drawing only: who threw it (0 anything, 1 a truck's pour; set by the page)
     this.serial = 0;
     this.landedVol = 0;
     this.onLand = null;   // optional (k, grid, x, z): a clod about to melt in at (x, z) of grid (a bed grid in its own frame); for drawing only
@@ -733,13 +734,13 @@ export class Clods {
     const k = this.n++;
     this.px[k] = x; this.py[k] = y; this.pz[k] = z; this.vx[k] = vx; this.vy[k] = vy; this.vz[k] = vz;
     this.vol[k] = vol; this.top[k] = topVol; this.sand[k] = sandVol; this.r[k] = Math.cbrt(vol * 3 / (4 * Math.PI));
-    this.bounced[k] = 0; this.seed[k] = (this.serial++ * 2654435761) >>> 0;
+    this.bounced[k] = 0; this.seed[k] = (this.serial++ * 2654435761) >>> 0; this.tag[k] = 0;
     return true;
   }
   kill(k) {
     const l = --this.n;
     if (k === l) return;
-    for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.sand, this.bounced, this.seed]) a[k] = a[l];
+    for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.sand, this.bounced, this.seed, this.tag]) a[k] = a[l];
   }
   // ground: one DirtGrid, or a list of them (the pad, the dump yard): each clod lands on the one it is over
   // (or the nearest). beds: list of {grid, toLocal(x,y,z)->[lx,ly,lz]} (truck boxes), checked first.
@@ -1117,8 +1118,10 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   bk.contact = contact;
   if (!contact && bk.fill > bk.capHold + 1e-9) {
     // dirt doesn't leave all at once: the more it's over, the faster it slides off (damp clay hangs on a moment)
-    const over = bk.fill - bk.capHold, rate = Math.min(QMAX, over * 4 + (bk.edges.mouthUp < -0.3 ? QMAX : 0));
-    const out = Math.min(over, rate * dt);
+    // tipped right over it lets go as one body: up to 1.25 QMAX (the real load goes in about 0.7 s once it slumps;
+    // ours ran out over 1.25 s; the owner, 4 Dec, the dump)
+    const tip = bk.edges.mouthUp < -0.3, over = bk.fill - bk.capHold, rate = Math.min(tip ? 1.25 * QMAX : QMAX, over * 4 + (tip ? 1.25 * QMAX : 0));
+    const out = Math.min(Math.max(0, over - bk.spillCarry), rate * dt);   // (less what is already on its way: a big chunk gathering)
     spill(bk, clods, out, B, vl);
   }
   // crumbs off the side plates: a load heaped above them sheds a few while the bucket curls and swings (see shed)
@@ -1362,6 +1365,7 @@ function openNear(grid, mask, cx, cz, R) {
   return best;
 }
 
+const BIG_N = 24;
 function spill(bk, clods, vol, B, vl) {
   if (vol <= 0) return;
   bk.spillCarry += vol;
@@ -1373,9 +1377,17 @@ function spill(bk, clods, vol, B, vl) {
   const over = bk.fill - bk.capHold, sideShare = !pour && bk.sideLost > 1e-6 && over > 1e-9 ? Math.min(1, bk.sideLost / over) : 0;
   let guard = 0;
   while (bk.spillCarry > 0 && guard++ < 400) {
-    const r = 0.045 + rand() * 0.06;
+    // tipped out over the truck the load comes away as it broke in the bowl: about one piece in BIG_N (24) a big chunk (25 to
+    // 45 cm) among pieces of 7 to 20 cm (the owner, 4 Dec: the dump 6 or 7; the real one drops a few big chunks in its
+    // fines). Each piece waits until enough has come over the lip for it (the pour is only so fast a step: no leftover
+    // crumbs at the end of each step)
+    if (!(bk.nextR > 0)) bk.nextR = pour ? (rand() < 1 / BIG_N ? 0.125 + 0.1 * rand() : 0.035 + 0.065 * rand()) : 0.045 + rand() * 0.06;
+    const r = bk.nextR;
     let v = (4 / 3) * Math.PI * r * r * r;
-    if (v > bk.spillCarry) v = bk.spillCarry;
+    if (v > bk.spillCarry) {
+      if (bk.fill > bk.spillCarry + 1e-6) break;   // gathering: it leaves whole a step or two later (any spill: no crumbs)
+      v = bk.spillCarry;
+    }
     if (bk.fill <= 0) break;
     v = Math.min(v, bk.fill);
     const f = bk.fill > 0 ? bk.fillTop / bk.fill : 0, fs = bk.fill > 0 ? Math.min(1, (bk.fillSand || 0) / bk.fill) : 0;
@@ -1394,7 +1406,7 @@ function spill(bk, clods, vol, B, vl) {
       if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * 0.6 + jit(), vp[1] + jit(), vp[2] + ez[2] * s * 0.6 + jit(), v, v * f, v * fs)) break;
     } else if (!clods.spawn(p[0], p[1], p[2], vp[0] + no[0] * 0.4 + jit(), vp[1] + no[1] * 0.4 + jit(), vp[2] + no[2] * 0.4 + jit(), v, v * f, v * fs)) break;
     bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f); if (fs > 0) bk.fillSand = Math.max(0, bk.fillSand - v * fs);
-    bk.spillCarry -= v;
+    bk.spillCarry -= v; bk.nextR = 0;
   }
   if (bk.fill < 1e-12) { bk.fill = 0; bk.fillTop = 0; bk.fillSand = 0; }
   if (bk.spillCarry < 0) bk.spillCarry = 0;
