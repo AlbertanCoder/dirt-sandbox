@@ -49,7 +49,7 @@
   /* phones and tablets */
   body.touch #help { display: none; }
   body.touch #hud { font-size: 11px; min-width: 0; max-width: 240px; padding: 7px 9px; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); cursor: pointer; }
-  body.touch #hud { max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); overflow: auto; }   /* the open panel stays above the sticks and track levers */
+  body.touch #hud { max-height: calc(100vh - 256px); max-height: calc(100dvh - 256px); overflow: auto; }   /* the open panel stays above the sticks, the track levers and the Fast/Slow button */
   body.touch #hud .row span:last-child { text-align: right; }   /* long truck hints wrap instead of running off the panel */
   body.touch #hud h1 { font-size: 12px; }
   body.hudmin #hud .row:not(.key), body.hudmin #hud .bar { display: none; }
@@ -77,6 +77,10 @@
   body.touch #msg { top: 64px; max-width: 58vw; }
   @media (max-width: 800px) { body.touch #msg { top: 124px; max-width: 80vw; } }
   #honkBtn { position: absolute; right: calc(186px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); width: 64px; height: 64px; border-radius: 50%; background: rgba(200, 60, 40, 0.9); color: #fff; font: 800 13px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; pointer-events: auto; touch-action: none; box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.6); }
+  #travelBtn { position: absolute; left: calc(50% - 69px); bottom: calc(192px + env(safe-area-inset-bottom)); width: 58px; height: 58px; border-radius: 50%; background: rgba(40, 34, 28, 0.85); color: #fff; font: 700 12px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; pointer-events: auto; touch-action: none; box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.6); }
+  /* the Fast/Slow button sits right above the left track lever, clear of its travel at any screen width (the owner, 3 Dec: it
+     covered the top of the left lever); the levers are 58 px wide, 22 px apart, centred, 150 px tall, 16 px up */
+  #travelBtn span:first-child { font-size: 18px; line-height: 1; } #travelBtn.slow { background: rgba(60, 110, 70, 0.9); }
   #rotate { display: none; position: fixed; inset: 0; height: 100vh; height: 100dvh; min-height: -webkit-fill-available; box-sizing: border-box; z-index: 9; background: #2a2118; color: #f3ede4; font: 600 18px system-ui, sans-serif; align-items: center; justify-content: center; text-align: center; padding: 24px 24px calc(24px + env(safe-area-inset-bottom)); }
   @media (orientation: portrait) { body.touch #rotate { display: flex; } }
   /* game states (js/menu.js sets body[data-mode]): the menu hides the player's panels; cards stop the sim and sit over a dimmed picture */
@@ -109,6 +113,21 @@
   #ov button.opt { background: #5a5045; color: var(--text); } #ov button.opt.on { background: #e0a040; color: #1d160e; }
   #ov button.opt.sel { outline: 3px solid #fff; }
   #ov .set { margin: 10px 0 14px; } #ov .note { font-size: 13px; }
+  /* jobs: the GPS grade screen (top right, under the buttons) and the job list and statement */
+  #gps { top: 62px; right: 12px; width: 220px; padding: 6px 8px; font-size: 12px; }
+  #gps .gpsTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--dim); }
+  #gps b { font-size: 20px; color: var(--text); } #gps b.on { color: #7fe07f; } #gps b.deep { color: #ff5a4a; }
+  #gps canvas { width: 100%; height: 84px; display: block; margin-top: 4px; border-radius: 4px; background: rgba(150,190,225,0.14); }
+  body.touch #gps { top: calc(60px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); width: 160px; padding: 5px 6px; }
+  body.touch #gps b { font-size: 16px; } body.touch #gps canvas { height: 58px; }
+  body[data-mode=menu] #gps, body[data-mode=paused] #gps, body[data-mode=ended] #gps, body[data-mode=demo] #gps, body.shot #gps { display: none !important; }
+  #ov .job { border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 8px 10px; margin: 10px 0; }
+  #ov .job > b { font-size: 16px; } #ov .job button { margin-top: 8px; }
+  #ov .stars { font-size: 24px; color: #ffcc33; letter-spacing: 3px; margin: 2px 0 4px; }
+  #ov .kv .stars { font-size: 16px; letter-spacing: 1px; margin: 0; }
+  #ov .stmt .kv span small { display: block; color: var(--dim); opacity: 0.8; font-size: 11px; }
+  #ov .neg { color: #ff8a7a; } #ov .pos { color: var(--ok); }
+  #ov .kv.total { border-top: 1px solid rgba(255,255,255,0.35); font-size: 16px; }
   #ov .kv { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.1); } #ov .kv span { color: var(--dim); }
   #ov .why { color: #ffd27a; font-weight: 600; }
   #ov kbd { display: inline-block; min-width: 1.4em; padding: 1px 6px; border-radius: 4px; background: #f3ede4; color: #1d160e; font: 700 13px system-ui, sans-serif; text-align: center; }
@@ -193,6 +212,6 @@
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
 </script>
-<script type="module" src="./js/main.js?b=505fb6ba4c"></script>
+<script type="module" src="./js/main.js?b=71e69e1bf4"></script>
 </body>
 </html>

@@ -1,0 +1,209 @@
+// The bite (drawing only: the dirt grids and their books are untouched). The grid takes the firm ground the bucket cuts
+// straight into its load, so a drag just slices the ground away and the bowl fills as if by magic (the owner, 4 Dec, 7-8). A
+// real one (autopilot/research/item2_scoop.md) heaves the ground up ahead of and over the mouth and breaks it into slabs
+// that tumble over into the bowl. So for every few litres of firm ground that goes into the bucket, a broken slab (6 to
+// 20 cm long) comes up out of the uncut face just ahead of the mouth, rides on it a moment, rolls over into the bowl and
+// lies on the drawn load (opt.surf) for a second or two, then sinks into it as the load grows.
+// makeBite(THREE, opt): opt.geos (slab shapes), opt.mat, opt.max (slabs at once, default 120), opt.vol (m3 of firm ground
+//   per slab, default 0.005), opt.height(x, z) (the drawn ground), opt.colour(x, y, z, out, mix) (a slab's colour; mix:
+//   the load's topsoil and sand shares, { top, sand }, which the slab joins), opt.geosTop (optional: the same shapes
+//   marked as topsoil, worn when the load is mostly topsoil), opt.surf(t, y, out) (the drawn load: js/loadlook.js surfAt;
+//   null from it, or no surf, and the slabs shrink away as they land).
+//   Returns { meshes, live, cut(bucket, time) after each bucketStep (bucket.biteCut: m3 of firm ground cut that step),
+//   draw(bucket, time) each frame, count(), clear(), pose(slab, bucket, time) (where a slab is: the tests) }.
+export function makeBite(THREE, opt) {
+  const MAX = opt.max || 120, VOL = opt.vol || 0.005, NS = opt.geos.length, surf = opt.surf || null;
+  const GEOS = opt.geosTop ? opt.geos.concat(opt.geosTop) : opt.geos;
+  const meshes = GEOS.map((geo) => {
+    const m = new THREE.InstancedMesh(geo, opt.mat, MAX);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
+    return m;
+  });
+  const live = [];
+  let carry = 0, seed = 0x2f6b1, prevFill = 0, prevSand = 0, prevLip = null;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+  const C = new THREE.Color(), M = new THREE.Matrix4(), MB = new THREE.Matrix4(), ML = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), A = new THREE.Vector3();
+  const sv = [0, 0], m2 = [0, 0], mix = { top: 0, sand: 0 };
+  // a point on the bucket's mouth line in its own frame: t along it (0 the back top edge, 1 the lip), s out of it
+  // (minus: inside the bowl)
+  const mouth = (bk, t, s, out) => {
+    const E1 = bk.E1, E2 = bk.E2, n = bk.nOut;
+    out[0] = E1[0] + (E2[0] - E1[0]) * t + n[0] * s; out[1] = E1[1] + (E2[1] - E1[1]) * t + n[1] * s;
+    return out;
+  };
+  // 'ahead': the way the mouth faces, level (world x, z; 0 when it faces straight up or down), and the same in the
+  // bucket's frame. The ground the mouth meets is the uncut ground ahead (under it the bucket has cut the ground away)
+  const ahead = (bk, B, out) => {
+    const nx = bk.nOut[0] * B.ex[0] + bk.nOut[1] * B.ey[0], nz = bk.nOut[0] * B.ex[2] + bk.nOut[1] * B.ey[2], nl = Math.hypot(nx, nz);
+    const hx = nl > 0.2 ? nx / nl : 0, hz = nl > 0.2 ? nz / nl : 0;
+    out.x = hx; out.z = hz;
+    out.l = [hx * B.ex[0] + hz * B.ex[2], hx * B.ey[0] + hz * B.ey[2], hx * B.ez[0] + hz * B.ez[2]];
+    return out;
+  };
+  const AH = {};
+  const gnd = (w, ah) => Math.max(opt.height(w[0], w[2]), opt.height(w[0] + 0.25 * ah.x, w[2] + 0.25 * ah.z));
+  // where a slab lies on the load now: on the drawn dirt under its middle, set a little into it; on bare steel (no dirt
+  // there yet), clear of the plates whichever way it lies (its longest half-length is 1.15 of its size at most), the
+  // steel read along its length and the highest taken: by the lip the floor rises steeply (a slab lying on one spot met
+  // it with a corner)
+  const RA = { s: 0, dirt: false, top: 0, floor: 0, none: false };
+  const restAt = (c) => {
+    if (!surf) { RA.s = -0.25; RA.dirt = false; RA.top = RA.floor = -9; RA.none = true; return RA; }
+    let top = -Infinity, floor = -Infinity, dirt = false;
+    for (let k = -1; k <= 1; k++) {
+      const d = surf(Math.max(0, Math.min(1, c.te + k * c.dt)), c.ze, sv);
+      if (d === null) { RA.s = -0.25; RA.dirt = false; RA.top = RA.floor = -9; RA.none = true; return RA; }
+      floor = Math.max(floor, sv[1]); if (k === 0) { dirt = d; top = sv[0]; }
+    }
+    RA.s = Math.max(top + 0.55 * c.r, floor + 1.18 * c.r); RA.dirt = dirt; RA.top = top; RA.floor = floor; RA.none = false;
+    return RA;
+  };
+  function cut(bk, time) {
+    const v = bk.biteCut || 0, fill = bk.fill || 0, top = bk.fillTop || 0, sand = bk.fillSand || 0;
+    const dIn = fill - prevFill, dSand = sand - prevSand, B = bk.basis(), lip = bk.lipWorld(B), pl = prevLip;
+    prevFill = fill; prevSand = sand; prevLip = lip;
+    // only ground that goes into the bucket breaks into slabs that roll in, and only with the mouth leading the way the
+    // teeth go (a sideways swing, the back of the bucket or the bucket upside down push the ground aside; checker 64)
+    const no = bk.vecToWorld(bk.nOut[0], bk.nOut[1], B), lead = pl ? (lip[0] - pl[0]) * no[0] + (lip[1] - pl[1]) * no[1] + (lip[2] - pl[2]) * no[2] : 0;
+    const vin = lead > 0 ? Math.min(v, Math.max(0, dIn)) : 0;
+    if (!(vin > 0)) return;
+    carry += vin;
+    if (carry < VOL) return;
+    const ah = ahead(bk, B, AH);
+    // where the mouth comes up out of the ground ahead of it, looking back from the lip: there the broken ground shows.
+    // Only where it really crosses the surface: the lip already out of the ground (the heel still cutting as it breaks
+    // out) or the whole mouth under it (buried) break nothing that shows (checker: chunks hung off raised teeth 2 m up)
+    let tc = -1;
+    for (let k = 1; k <= 24; k++) {
+      const t = 1 - k / 24, w = bk.toWorld(...mouth(bk, t, 0, m2), 0, B);
+      if (w[1] > gnd(w, ah)) { tc = t; break; }
+    }
+    { const w = bk.toWorld(...mouth(bk, 1, 0, m2), 0, B); if (w[1] > gnd(w, ah)) tc = -1; }
+    if (!(tc > 0.05)) { carry = 0; return; }
+    // what it joins: the load's mix (its colour and pattern match the load it sinks into); sand runs in and does not break
+    // into slabs (as the load's own lumps, js/loadlook.js)
+    mix.top = fill > 0 ? Math.min(1, top / fill) : 0; mix.sand = fill > 0 ? Math.min(1, sand / fill) : 0;
+    const sandIn = dIn > 1e-9 ? Math.max(0, Math.min(1, dSand / dIn)) : 0, keep = 1 - smooth((Math.max(sandIn, mix.sand) - 0.25) / 0.35);
+    const half = bk.W / 2 - 0.03;   // inside the side plates
+    while (carry >= VOL) {
+      carry -= VOL;
+      if (live.length >= MAX) { carry = 0; break; }
+      if (rnd() > keep) continue;
+      const r = 0.03 + 0.07 * Math.pow(rnd(), 1.6);   // half its length: slabs 6 to 20 cm long, most of them small
+      const zMax = Math.max(0.05, half - r - 0.04), z = (rnd() * 2 - 1) * zMax;
+      // it breaks off the face just lip-side of where the mouth comes out of the ground: from there, out ahead (level)
+      // to where the uncut face is, its middle at most 0.3 of its size over the ground there
+      const ta = Math.min(0.9, tc + 0.02 + 0.1 * rnd()), s0 = 0.02 + 0.4 * r;
+      mouth(bk, ta, s0, m2);
+      // (then 4 cm further in, so the bucket moving on does not leave it out over the cut)
+      let d0 = -1;
+      for (let k = 0; k <= 8; k++) {
+        const d = 0.04 * k, w = bk.toWorld(m2[0] + ah.l[0] * d, m2[1] + ah.l[1] * d, z + ah.l[2] * d, B), h = opt.height(w[0], w[2]);
+        if (w[1] <= h + 0.3 * r) {
+          const w2 = bk.toWorld(m2[0] + ah.l[0] * (d + 0.04), m2[1] + ah.l[1] * (d + 0.04), z + ah.l[2] * (d + 0.04), B), h2 = opt.height(w2[0], w2[2]);
+          if (w[1] >= h - 0.25 && w2[1] <= h2 + 0.3 * r && w2[1] >= h2 - 0.25) d0 = d + 0.04;
+          break;
+        }
+      }
+      if (d0 < 0) continue;
+      // the heave: up onto the face's edge over the mouth, just clear of the ground there
+      let sA = s0;
+      for (let k = 0; k < 15; k++) {
+        const q = bk.toWorld(...mouth(bk, ta - 0.04, sA, m2), z, B);
+        if (q[1] >= gnd(q, ah) + 0.35 * r) break;
+        sA += 0.02;
+      }
+      // where it lands: in the part of the bowl you can see (back from where the mouth leaves the ground)
+      const te = Math.max(0.1, Math.min(0.9, tc - 0.05 - 0.4 * rnd())), ze = Math.max(-zMax, Math.min(zMax, z * 0.85));
+      const ws = bk.toWorld(...mouth(bk, ta, s0, m2), z, B);
+      opt.colour(ws[0], ws[1], ws[2], C, mix); C.multiplyScalar(0.8 + 0.3 * rnd());
+      const ax = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5], al = Math.hypot(...ax) || 1;
+      const c = { t0: time, ta, s0, sA, z, te, ze, r, dt: 1.15 * r / bk.mouthLen, d0: ah.l.map((a) => a * d0), p1: null, gone: 0, fmax: fill,
+        TA: 0.25 + 0.3 * rnd(), TR: 0.7 + rnd(), TS: 0.4,
+        shape: (GEOS.length > NS && mix.top > 0.5 ? NS : 0) + Math.min(NS - 1, Math.floor(rnd() * NS)), ax: ax.map((a) => a / al),
+        spin: (rnd() < 0.5 ? -1 : 1) * (4 + 8 * rnd()), c: [C.r, C.g, C.b], q0: [rnd(), rnd(), rnd()] };
+      // rolling in takes longer the further it has to go (no more than about 4 m/s at its fastest)
+      const R = restAt(c), pa = mouth(bk, ta - 0.04, sA, [0, 0]), pe = mouth(bk, te, R.s, [0, 0]);
+      c.TB = 0.3 + 0.2 * rnd() + 0.35 * Math.hypot(pa[0] - pe[0], pa[1] - pe[1], z - ze);
+      if (R.none) c.TR = 0;
+      live.push(c);
+    }
+  }
+  // where a slab is at this time, in the bucket's frame: x, y, z; t and s on the mouth line; its size; its phase (0 riding
+  // up the face in front of the mouth, 1 rolling in, 2 lying on the load, 3 sinking into it or going with the dump); its
+  // turn (radians)
+  const pa = [0, 0];
+  function pose(c, bk, time, out = {}) {
+    const tau = time - c.t0, R = restAt(c);
+    let x, y, z, sc = c.r, ph;
+    if (tau < c.TA) {
+      const u = smooth(tau / c.TA);
+      mouth(bk, c.ta - 0.04 * u, c.s0 + (c.sA - c.s0) * u, m2);
+      x = m2[0] + c.d0[0] * (1 - u); y = m2[1] + c.d0[1] * (1 - u); z = c.z + c.d0[2] * (1 - u); ph = 0;
+      sc = c.r * (0.6 + 0.4 * smooth(tau / 0.15));   // coming up out of the face
+    } else if (tau < c.TA + c.TB) {
+      const u = (tau - c.TA) / c.TB, e = smooth(u);
+      const p1 = c.p1 || [...mouth(bk, c.ta - 0.04, c.sA, pa), c.z];
+      mouth(bk, c.te, R.s, m2);
+      const arc = 0.05 * Math.sin(Math.PI * u);
+      x = p1[0] + (m2[0] - p1[0]) * e + bk.nOut[0] * arc; y = p1[1] + (m2[1] - p1[1]) * e + bk.nOut[1] * arc; z = p1[2] + (c.ze - p1[2]) * e; ph = 1;
+    } else {
+      let s = R.s; ph = 2;
+      if (tau >= c.TA + c.TB + c.TR) {
+        // sinking into the load where it is deep enough to swallow it, else crumbling away where it lies
+        const k = smooth((tau - c.TA - c.TB - c.TR) / c.TS), deep = R.dirt && R.top > R.floor + 1.6 * c.r;
+        sc = c.r * (1 - (deep ? 0.6 : 1) * k);
+        if (deep) s = Math.max(R.s - 1.45 * c.r * k, R.floor + 1.18 * sc);
+        ph = 3;
+      }
+      mouth(bk, c.te, s, m2); x = m2[0]; y = m2[1]; z = c.ze;
+    }
+    if (c.gone) { sc *= 1 - smooth((time - c.gone) / 0.25); ph = 3; }   // the dump takes it: gone in a quarter second
+    const E1 = bk.E1, mx = bk.E2[0] - E1[0], my = bk.E2[1] - E1[1];
+    out.x = x; out.y = y; out.z = z; out.sc = sc; out.ph = ph;
+    out.s = (x - E1[0]) * bk.nOut[0] + (y - E1[1]) * bk.nOut[1]; out.t = ((x - E1[0]) * mx + (y - E1[1]) * my) / (mx * mx + my * my);
+    out.ang = c.q0[0] * 6.283 + c.spin * (0.15 * Math.min(tau, c.TA) + Math.max(0, Math.min(tau - c.TA, c.TB)));
+    return out;
+  }
+  const po = {};
+  function draw(bk, time) {
+    const n = new Array(meshes.length).fill(0);
+    if (live.length) {
+      const B = bk.basis(), Pn = bk.P, ah = ahead(bk, B, AH);
+      // the bucket's frame (profile x, y and across, at the pin): the slabs turn with it as it curls
+      MB.set(B.ex[0], B.ey[0], B.ez[0], Pn[0], B.ex[1], B.ey[1], B.ez[1], Pn[1], B.ex[2], B.ey[2], B.ez[2], Pn[2], 0, 0, 0, 1);
+      for (let k = live.length - 1; k >= 0; k--) {
+        const c = live[k], tau = time - c.t0;
+        c.fmax = Math.max(c.fmax, bk.fill);
+        // the bucket emptying (a dump): its slabs go with it
+        if (!c.gone && c.fmax > 0.05 && bk.fill < 0.7 * c.fmax) c.gone = time;
+        if (tau >= c.TA + c.TB + c.TR + c.TS || time < c.t0 || (c.gone && time - c.gone >= 0.25)) live.splice(k, 1);
+      }
+      for (const c of live) {
+        pose(c, bk, time, po);
+        if (po.ph === 0) {
+          // riding the face: if the bucket lifts away from the ground under it (it curls out, or lifts), it rolls in now
+          // rather than hang in the air with the bucket (checker 64)
+          const w = bk.toWorld(po.x, po.y, po.z, B);
+          if (w[1] - gnd(w, ah) > 0.45 * c.r + 0.03) {
+            c.p1 = [po.x, po.y, po.z]; c.TA = time - c.t0;
+            mouth(bk, c.te, restAt(c).s, m2);
+            c.TB = 0.15 + 0.15 * rnd() + 0.35 * Math.hypot(po.x - m2[0], po.y - m2[1], po.z - c.ze);
+          }
+        }
+        const k = c.shape, j = n[k]++, m = meshes[k];
+        Q.setFromAxisAngle(A.set(c.ax[0], c.ax[1], c.ax[2]), po.ang);
+        ML.compose(P.set(po.x, po.y, po.z), Q, S.set(po.sc * (0.85 + 0.3 * c.q0[1]), po.sc * (0.8 + 0.25 * c.q0[2]), po.sc));
+        M.multiplyMatrices(MB, ML);
+        M.toArray(m.instanceMatrix.array, 16 * j);
+        m.instanceColor.array[3 * j] = c.c[0]; m.instanceColor.array[3 * j + 1] = c.c[1]; m.instanceColor.array[3 * j + 2] = c.c[2];
+      }
+    }
+    meshes.forEach((m, k) => { if (m.count || n[k]) { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } });
+  }
+  const clear = () => { live.length = 0; carry = 0; prevLip = null; };
+  return { meshes, live, cut, draw, pose, clear, count: () => live.length, ahead: 0.25 };
+}

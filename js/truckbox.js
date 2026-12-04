@@ -9,6 +9,14 @@ export function truckSpecFromModel(THREE, T, wheelObjs, rigJson = null) {
   for (const o of wheelObjs) { let p = o.parent, onRear = false; while (p) { if (p === T.rear) onRear = true; p = p.parent; } if (onRear) rearX.push(T.rear.worldToLocal(o.getWorldPosition(new THREE.Vector3())).x); }
   const spec = { pivotY: rw.y, Lf: -rw.x, hinge: [T.body.position.x, T.body.position.y] };
   if (rearX.length) spec.Lr = -rearX.reduce((a, b) => a + b, 0) / rearX.length;
+  // every wheel: front ones in the front unit's frame (from the front axle on the ground), rear ones in the rear frame
+  // (from the hinge); r = how high its middle stands over the ground (its radius)
+  spec.wheels = wheelObjs.map((o) => {
+    let p = o.parent, onRear = false; while (p) { if (p === T.rear) onRear = true; p = p.parent; }
+    const w = o.getWorldPosition(new THREE.Vector3()), l = onRear ? T.rear.worldToLocal(w.clone()) : T.root.worldToLocal(w.clone());
+    return { x: l.x, z: l.z, rear: onRear, r: onRear ? l.y + rw.y : l.y };
+  });
+  if (spec.wheels.length < 6 || spec.wheels.filter((w) => w.rear).length < 4) delete spec.wheels;
   // steering and box tip limits from the rig file's pivot ranges
   for (const p of (rigJson && rigJson.truck && rigJson.truck.pivots) || []) {
     if (p.name === 'TR_RearPivot' && p.deg_range) spec.maxArtic = p.deg_range[1] * Math.PI / 180;

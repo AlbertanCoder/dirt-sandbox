@@ -3,9 +3,15 @@
 // session): swing +deg turns left (about +Y); boom +deg raises; stick +deg swings in; bucket +deg curls.
 const D2R = Math.PI / 180;
 const rot = (x, y, deg) => { const c = Math.cos(deg * D2R), s = Math.sin(deg * D2R); return [x * c - y * s, x * s + y * c]; };
+// a 3 x 3 linear solve (Cramer); null when it has no single answer
+function solve3(A, b) {
+  const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const d = det(A); if (!(Math.abs(d) > 1e-14)) return null;
+  return [0, 1, 2].map((k) => det(A.map((row, i) => row.map((v, j) => (j === k ? b[i] : v)))) / d);
+}
 
 // Pin positions straight out of the model file (each relative to the body it hangs on)
-export function rigFromGltf(json, rigJson = null) {
+export function rigFromGltf(json, rigJson = null, data = null) {
   const N = json.nodes;
   const node = (re) => {
     const n = N.find((m) => (typeof re === 'string' ? m.name === re : re.test(m.name)));
@@ -27,6 +33,9 @@ export function rigFromGltf(json, rigJson = null) {
     guidePin: node(/^EX_guide_link.*_pin$/), powerPin: node(/^EX_power_link.*_pin$/),
     guideM: lk.guide_m || 0.628, powerM: lk.power_m || 0.617,
     ranges,
+    // the tooth tips in the bucket's own frame (EX_BucketPivot, x along the bucket, y up): what the levers aim. From the
+    // machines session's game data (bucket_interior.tooth_tip) when given, or a rig file that carries it
+    lip: ((data && data.bucket_interior && data.bucket_interior.tooth_tip) || (rigJson && rigJson.excavator && rigJson.excavator.tooth_tip) || [1.528, 0.04]).slice(0, 2),
   };
 }
 
@@ -37,6 +46,8 @@ export class Excavator {
     this.pos = [0, 0, 0]; this.heading = 0;          // tracks: where the machine sits, which way it faces (deg, +left)
     this.swingRate = 0;
     this.trackV = [0, 0];
+    this.trackCmd = [0, 0];   // the speed each track's lever asks for (after pump sharing): its motor's oil, moving or stalled
+    this.knock = 0;          // m/s: how fast steel was closing on the truck when a lever was last stopped by it (js/collide.js sets it, the page reads and clears it)
     // full-stroke times of a typical 20 t excavator (seconds): [toward +deg, toward -deg]. Boom up 4.45 s: both pumps
     // (2 x 207 L/min) filling two 125 mm boom cylinders over the model's 1.246 m stroke; boom down is quicker (gravity)
     this.strokeTime = { boom: [4.45, 2.6], stick: [3.4, 2.8], bucket: [2.7, 2.0] };
@@ -48,7 +59,15 @@ export class Excavator {
     this.swingAcc = this.slewAcc();   // deg/s^2 right now: 45 tucked in and empty, about 20 with 1.4 t and the pin 7.3 m out
     this.swingBrake = 55;    // deg/s^2 with the lever let go (swing brake valve): stops a full-speed swing in about 40 deg
     this.swingPlug = 90;     // deg/s^2 with the lever pushed the other way: about 24 deg
-    this.trackMax = 1.58;    // m/s (published 5.7 km/h)
+    // the dirt the bucket must be shoved through to swing (N m against +swing, -swing: js/footing.js swingDirt, set each
+    // step); swingHeld: the motor pushing at its most and the dirt holding it (relief, for the engine); swingLoad 0..1 how
+    // much of the motor's torque the dirt takes
+    this.swingSoil = [0, 0]; this.swingHeld = false; this.swingLoad = 0;
+    // two travel speeds (the owner, 2 Dec): the travel motors' two settings, slow and strong or fast. want: the operator's
+    // choice (T, a phone button); gear: what the motors are in now (in fast they shift themselves to slow under load:
+    // js/footing.js TRAVEL); trackMax: the top track speed right now, m/s, eased between the two as the motors shift
+    this.travel = { want: 'fast', gear: 'fast', slow: 0.92, fast: 1.58, hard: 0, easy: 0, shifts: 0 };   // published 3.3 and 5.7 km/h
+    this.trackMax = this.travel.fast;
     // spin turn: two 3.7 m tracks scraped sideways on firm ground take about 55 kN each; with about 96 kW at the tracks
     // the turning part of the track speed tops out near 0.85 m/s (a full circle in about 9 s, not 5)
     this.turnMax = 0.85;     // m/s
@@ -65,6 +84,10 @@ export class Excavator {
     // and each cylinder eases off over the last 50 mm of its stroke (end cushion) instead of slamming into the stop
     this.spool = { boom: 0, stick: 0, bucket: 0, swing: 0 };
     this.spoolTime = { boom: 0.5, stick: 0.4, bucket: 0.25, swing: 0.3 };
+    // closing (a lever let go, or eased back) is quicker, as the spool's centring springs are on a real one: shut in
+    // 'close' s from however far open it is, at half that rate over the last 'soft' of it (a soft finish, no jerk). the owner,
+    // 2 Dec (answer 13): it stops like a real one; at the 0.5 s it shut in, the boom ran on 5 deg after letting go
+    this.spoolClose = { close: 0.12, soft: 0.15 };
     this.cushion = 0.05;     // m of stroke
     // how hard each joint may slow into its stop (deg/s^2): about 0.5 g at the bucket pin (boom ~7 m to it, arm 2.9 m)
     this.stopAcc = { boom: 40, stick: 60, bucket: 300 };
@@ -122,32 +145,61 @@ export class Excavator {
     const rb = (r.boom[0] + sx) / 2, ra = (sx + px) / 2, rk = px + 0.6, load = Math.max(0, this.loadKg() || 0);
     const I = 9550 * 1.6 * 1.6 + 1980 * (rb * rb + z2 + r.stick[0] * r.stick[0] / 12) + 1300 * (ra * ra + z2 + r.bucket[0] * r.bucket[0] / 12)
       + (860 + load) * (rk * rk + z2);
+    this.slewI = I;   // kg m2 (the dirt's torque on the swing slows it by its share of this)
     return Math.max(12, Math.min(45, this.slewTorque / I / D2R));   // never above 45 (swing valve); the floor only guards odd input
   }
   // stand still: valves shut, swing and tracks stopped (Start over)
   stopMotion() {
     for (const k in this.spool) this.spool[k] = 0;
-    this.swingRate = 0; this.trackV[0] = 0; this.trackV[1] = 0; this.flowUse = 0; this.oil = 0; this.ask = 0;
+    this.swingRate = 0; this.trackV[0] = 0; this.trackV[1] = 0; this.flowUse = 0; this.oil = 0; this.ask = 0; this.swingSoil = [0, 0]; this.swingHeld = false; this.swingLoad = 0;
     this.swingAcc = this.slewAcc();
+    const T = this.travel; T.gear = T.want; T.hard = 0; T.easy = 0; this.trackMax = T[T.gear];   // the motors in the chosen speed
   }
+  // the operator picks the travel speed: 'slow' or 'fast' (no argument: the other one). Slow is at once; fast too, unless
+  // the motors are working hard right then: then when the work eases (js/footing.js TRAVEL)
+  setTravel(want) { const T = this.travel; T.want = want === 'slow' || want === 'fast' ? want : T.want === 'fast' ? 'slow' : 'fast'; if (T.want === 'slow') T.gear = 'slow'; T.easy = T.want === 'fast' ? Infinity : 0; return T.want; }
 
   // one physics step. levers in -1..1: boom (+up), stick (+in), bucket (+curl), swing (+left), left/right tracks (+fwd).
   // slow: 0..1 from digging resistance (stalls the digging functions when the bite is too hard)
   step(dt, lv, slow = 1) {
     const sp = this.spool;
-    for (const k in sp) { const r = dt / this.spoolTime[k]; sp[k] += Math.max(-r, Math.min(r, Math.max(-1, Math.min(1, lv[k] || 0)) - sp[k])); }
+    const SC = this.spoolClose, cf = this.closeFrom || (this.closeFrom = {});
+    for (const k in sp) {
+      const t = Math.max(-1, Math.min(1, lv[k] || 0)), v = sp[k];
+      if (SC && v !== 0 && (t * v <= 0 || Math.abs(t) < Math.abs(v))) {   // (spoolClose null: closes at the opening rate, as before 2 Dec)
+        // closing: over SC.close s whatever it is open (cf: how far open it was as this close began; from half lever it shut
+        // in half the time and stopped the part with a jolt, checker 2 Dec; a lever coming back over a few steps, a key or a
+        // thumb stick, must not start it slowly), its last SC.soft of that at half rate (a soft finish)
+        const to = t * v > 0 ? t : 0, left = Math.abs(to - v);
+        if (!(cf[k] > 0)) cf[k] = Math.abs(v);
+        const span = cf[k], r = dt * span / SC.close * (left < SC.soft * span ? 0.5 : 1);
+        sp[k] = left <= r ? to : v + Math.sign(to - v) * r;
+        if (sp[k] === to) cf[k] = 0;
+      } else { cf[k] = 0; const r = dt / this.spoolTime[k]; sp[k] += Math.max(-r, Math.min(r, t - v)); }
+    }
     let demand = 0;   // L/min the valves ask for
     for (const k in this.weight) {
       const u = k in sp ? sp[k] : lv[k] || 0;
       demand += Math.abs(u) * (this.cyl[k] ? this.cyl[k].oil[u > 0 ? 0 : 1] : this.weight[k] * this.pumpLpm);
     }
-    const share = demand > this.pumpLpm ? this.pumpLpm / demand : 1;
-    this.ask = demand / this.pumpLpm; this.flowUse = Math.min(1, this.ask); this.oil = Math.min(demand, this.pumpLpm);
+    // the pumps turn with the engine (rpmShare: its speed over its working speed, from js/main.js): every function's oil,
+    // and so its speed, goes with the engine's speed, as on a real one (its economy mode is slower for that). So at
+    // auto-idle a lever grabbed starts the machine at about half speed and it speeds up as the engine revs; lugged down
+    // under a hard load it goes a little slower. (Unset in the tests' own worlds: 1)
+    const fs = Math.max(0.3, Math.min(1, this.rpmShare || 1));
+    const share = (demand > this.pumpLpm ? this.pumpLpm / demand : 1) * fs;
+    this.ask = demand / this.pumpLpm; this.flowUse = Math.min(1, this.ask); this.oil = Math.min(demand, this.pumpLpm) * fs;
     for (const j of ['boom', 'stick', 'bucket']) {
       const u = sp[j] * share;
       if (Math.abs(u) < 1e-3) continue;
       const c = this.cyl[j], end = c.Lend[u > 0 ? 0 : 1], left = Math.abs(end - this.cylLen(j, this.q[j]));
-      const k = Math.abs(u) * slow * Math.max(0.15, Math.min(1, left / this.cushion));   // end cushion
+      // the bucket planted (js/footing.js plantCheck: the machine rests on it): the boom lifts or lets down the machine,
+      // not the dirt, so the dig's slowing is not its (it held the boom to 3 deg/s: the machine took seconds to come down).
+      // Up, the weight lets it down unslowed; down, it lifts that weight (pl.lim, the push it took), slowed as a dig of that
+      // force is (unslowed it reared the front 7 deg on after the lever was let go, and kicked as it planted: checker 2)
+      const pl = j === 'boom' && this.foot && this.foot.plant;
+      const sl = pl ? (u > 0 ? 1 : Math.max(0.06, Math.min(1, 1 - (pl.lim || 0) / this.Fmax))) : slow;
+      const k = Math.abs(u) * sl * Math.max(0.15, Math.min(1, left / this.cushion));   // end cushion
       // speed (deg/s) at angle a: lever, leverage and cushions, and never faster than it can ease to a stop before the end
       const [lo, hi] = this.rig.ranges[j], s = Math.sign(u), A = this.stopAcc[j];
       const w = (a) => Math.min(Math.min(c.wMax[u > 0 ? 0 : 1], this.jointRate(j, u, a)) * k, Math.sqrt(2 * A * Math.max(0, s > 0 ? hi - a : a - lo)) + 2);
@@ -162,9 +214,22 @@ export class Excavator {
     // brake/plug rates only when the change slows the swing; a speed-up is the motor's swingAcc, and none at all while the
     // lever is already the other way (the spool still coming back across must not keep pushing the old way)
     const slowing = (want - sr) * sr < 0;
-    const a = slowing ? (plug ? this.swingBrake + (this.swingPlug - this.swingBrake) * opp : this.swingBrake) : ls * sr < 0 ? 0 : this.swingAcc;
+    // the dirt the bucket is in (swingSoil, against the way it turns or the motor would start it): the motor speeds it up
+    // only by what it has over the dirt, and keeps its speed only while it has more; what the dirt has over the motor slows
+    // it, and on a braked swing all of it helps the brake. More dirt than motor and it stalls there at relief, as a real one
+    // does with its bucket in the bank or down in its trench (it swung at full speed through firm ground: checkers, 2 Dec)
+    const so = this.swingSoil, d0 = sr !== 0 ? Math.sign(sr) : Math.sign(want), I = this.slewI || 1e9;
+    const tq = !so ? 0 : d0 > 0 ? so[0] : d0 < 0 ? so[1] : 0, kD = 1 / I / D2R;   // N m; deg/s^2 per N m
+    const free = ls * sr < 0;   // the lever already the other way while the spool comes back across: no push either way
+    const a = slowing ? (plug ? this.swingBrake + (this.swingPlug - this.swingBrake) * opp : this.swingBrake) : free ? 0
+      : Math.min(this.swingAcc, Math.max(0, this.slewTorque - tq) * kD);
     this.swingRate += Math.max(-a * dt, Math.min(a * dt, want - sr));
     if (sr * this.swingRate < 0 && plug) this.swingRate = 0;   // plugged to a stop: speeds up the other way next step
+    const drag = (slowing || free ? tq : Math.max(0, tq - this.slewTorque)) * kD;
+    if (drag > 0 && this.swingRate !== 0) this.swingRate = Math.sign(this.swingRate) * Math.max(0, Math.abs(this.swingRate) - drag * dt);
+    const pushing = ls * d0 > 0.05;
+    this.swingLoad = pushing ? Math.min(1, tq / this.slewTorque) : 0;
+    this.swingHeld = pushing && tq >= this.slewTorque && Math.abs(this.swingRate) < 2;
     this.q.swing += this.swingRate * dt;
     if (this.q.swing > 180) this.q.swing -= 360; if (this.q.swing < -180) this.q.swing += 360;
     // tracks (skid steer); the turning part is held to what the engine can scrape round
@@ -177,6 +242,7 @@ export class Excavator {
     for (let s = 0; s < 2; s++) {
       const tv = s ? go - turn : go + turn, vs = this.trackV[s], tu = s ? uGo - uTurn : uGo + uTurn;
       const ta = (tu * vs < 0 || Math.abs(tu) < Math.abs(vs) ? 4.0 : 1.2) * dt;   // travel brakes hard as the lever comes back
+      this.trackCmd[s] = tv;
       this.trackV[s] += Math.max(-ta, Math.min(ta, tv - this.trackV[s]));
     }
     const v = (this.trackV[0] + this.trackV[1]) / 2, w = (this.trackV[0] - this.trackV[1]) / this.gauge;   // left faster = turn right
@@ -221,7 +287,7 @@ export class Excavator {
     const ex = this.tiltToWorld(ca, sa, 0, sw, 0), ey = this.tiltToWorld(-sa, ca, 0, sw, 0), ez = this.tiltToWorld(0, 0, 1, sw, 0);
     const yaw = Math.atan2(ez[0], ez[2]), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const A = Math.atan2(ex[1], ex[0] * cy - ex[2] * sy), cA = Math.cos(A), sA = Math.sin(A);
-    const L = [1.528, 0.04], pin = this.houseToWorld(P[0], P[1], z);   // tooth tips in the bucket frame (as Bucket.lipLocal)
+    const L = this.rig.lip || [1.528, 0.04], pin = this.houseToWorld(P[0], P[1], z);   // tooth tips in the bucket frame (as Bucket.lipLocal)
     const Pw = [0, 1, 2].map((i) => pin[i] + L[0] * (ex[i] - [cA * cy, sA, -cA * sy][i]) + L[1] * (ey[i] - [-sA * cy, cA, sA * sy][i]));
     return { P: Pw, yaw, curl: -A / D2R - 90, pin };
   }
@@ -240,7 +306,7 @@ export class Excavator {
   // inverse: joint angles that put the tooth tips at (x, y) in the house frame with a given curl. On a tilted machine the
   // target is read in the LEVEL frame at `swing` (default: where the house points now), so callers that read the ground in
   // the world keep working: it is moved into the tilted house frame first, and the curl turned by the same tilt
-  ik(tipX, tipY, curl, lip = [1.528, 0.04], swing = this.q.swing) {
+  ik(tipX, tipY, curl, lip = this.rig.lip || [1.528, 0.04], swing = this.q.swing) {
     if (this.pitch || this.roll) {
       const rg = this.rig, T = this.levelToHouse(tipX, tipY, rg.boom[2] + rg.stick[2] + rg.bucket[2], swing, 1);
       const A = -(curl + 90) * D2R, d = this.levelToHouse(Math.cos(A), Math.sin(A), 0, swing, 0);
@@ -254,6 +320,8 @@ export class Excavator {
     const L1 = Math.hypot(r.stick[0], r.stick[1]), d1 = Math.atan2(r.stick[1], r.stick[0]) / D2R;
     const L2 = Math.hypot(r.bucket[0], r.bucket[1]), d2 = Math.atan2(r.bucket[1], r.bucket[0]) / D2R;
     let dx = T[0] - B[0], dy = T[1] - B[1], D = Math.hypot(dx, dy);
+    // the bucket pin right on the boom foot: no direction to aim (it gave NaN, which would freeze the machine: audit 23.2)
+    if (!(D > 1e-6)) { const q = this.q; return { boom: q.boom, stick: q.stick, bucket: q.bucket, reach: false, inRange: false, near: { boom: q.boom, stick: q.stick, bucket: q.bucket } }; }
     const Dc = Math.max(Math.abs(L1 - L2) + 0.01, Math.min(L1 + L2 - 0.01, D));
     const reach = D <= L1 + L2 - 0.01;
     dx *= Dc / D; dy *= Dc / D; D = Dc;
@@ -263,9 +331,54 @@ export class Excavator {
     const Sx = B[0] + L1 * Math.cos(boomDir * D2R), Sy = B[1] + L1 * Math.sin(boomDir * D2R);
     const stickDir = Math.atan2(B[1] + dy - Sy, B[0] + dx - Sx) / D2R;
     const stick = boom - (stickDir - d2);
-    const bucket = boom - stick - a;
-    const R = r.ranges;
-    const inRange = boom >= R.boom[0] && boom <= R.boom[1] && stick >= R.stick[0] && stick <= R.stick[1] && bucket >= R.bucket[0] && bucket <= R.bucket[1];
-    return { boom, stick, bucket, reach, inRange };
+    // each angle wrapped to within 180 deg of the middle of its own travel before the range check: the stick came out as
+    // -183 for +177, and clamped to its range that sent the arm fully OUT for a target just inside the machine (the teeth
+    // 4.9 m off: audit 23.2). Not plain -180..180: the bucket asked to curl to 187 (past its 136 stop, the carry pose over
+    // the truck in the page) became -173 and clamped to fully OPEN: the operator reached out with the bucket open and never
+    // dumped (Dirt Physics' yardstick, 3 Dec)
+    const R = r.ranges, wrap = (v, L) => v - 360 * Math.round((v - 0.5 * (L[0] + L[1])) / 360);
+    const boomW = wrap(boom, R.boom), stickW = wrap(stick, R.stick), bucket = wrap(boom - stick - a, R.bucket);
+    const inRange = boomW >= R.boom[0] && boomW <= R.boom[1] && stickW >= R.stick[0] && stickW <= R.stick[1] && bucket >= R.bucket[0] && bucket <= R.bucket[1];
+    const out = { boom: boomW, stick: stickW, bucket, reach, inRange };
+    // out of reach or out of the joints' travel: near is the pose inside the travel that brings the teeth nearest the
+    // target (10 cm counts as much as 10 deg of curl), so the arm stretches toward it instead of each joint clamped on
+    // its own (they missed by 1.5-2.5 m). A few damped Gauss-Newton steps on the joint angles, kept inside the travel.
+    // Only when the boom or stick cannot get there: with just the bucket past its stop the pin is exactly where asked and
+    // the bucket curls as far as it goes (the search moved the pin to win curl back: loads landed off the strip, the heap
+    // grew against the wall and the arm could not clear it: test_engine, 3 Dec). Worked out only when read (the truck asks
+    // ik about 25 times a frame and never reads it: checker, 3 Dec)
+    const armIn = boomW >= R.boom[0] && boomW <= R.boom[1] && stickW >= R.stick[0] && stickW <= R.stick[1];
+    if (!armIn || !reach) {
+      let nr = null;
+      Object.defineProperty(out, 'near', { enumerable: true, get: () => nr || (nr = this.ikNear([tipX, tipY], a, lip, R, [boomW, stickW, bucket], d1, d2, L1, L2, B)) });
+    }
+    return out;
+  }
+  // (ik's search: the teeth and curl for a pose, in the same level frame; tgt the teeth, a the wanted tooth line angle)
+  ikNear(tgt, a, lip, R, start, d1, d2, L1, L2, B) {
+    const lim = [R.boom, R.stick, R.bucket], cl = (q) => q.map((v, k) => Math.max(lim[k][0], Math.min(lim[k][1], v)));
+    const res = (q) => {
+      const bd = (q[0] + d1) * D2R, sd = (q[0] - q[1] + d2) * D2R, aa = q[0] - q[1] - q[2];
+      const [lx, ly] = rot(lip[0], lip[1], aa);
+      const x = B[0] + L1 * Math.cos(bd) + L2 * Math.cos(sd) + lx, y = B[1] + L1 * Math.sin(bd) + L2 * Math.sin(sd) + ly;
+      return [x - tgt[0], y - tgt[1], 0.01 * (aa - a)];
+    };
+    const cost = (q) => { const e = res(q); return e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; };
+    let best = null, bestC = Infinity;
+    for (const q0 of [cl(start), lim.map((L) => 0.5 * (L[0] + L[1]))]) {
+      let q = q0.slice(), c = cost(q), lam = 1e-3;
+      for (let it = 0; it < 40; it++) {
+        const e = res(q), J = [0, 1, 2].map((k) => { const h = q.slice(); h[k] += 0.01; const e2 = res(h); return e2.map((v, i) => (v - e[i]) / 0.01); });
+        // (J[k][i]: d residual i / d joint k) normal equations (J^T J + lam I) dq = -J^T e, 3 x 3
+        const A = [0, 1, 2].map((r) => [0, 1, 2].map((k) => J[r][0] * J[k][0] + J[r][1] * J[k][1] + J[r][2] * J[k][2] + (r === k ? lam : 0)));
+        const g = [0, 1, 2].map((r) => -(J[r][0] * e[0] + J[r][1] * e[1] + J[r][2] * e[2]));
+        const dq = solve3(A, g); if (!dq) break;
+        const qn = cl(q.map((v, k) => v + dq[k])), cn = cost(qn);
+        if (cn < c) { const done = c - cn < 1e-10; q = qn; c = cn; lam = Math.max(1e-6, lam * 0.3); if (done) break; } else { lam *= 10; if (lam > 1e6) break; }
+      }
+      if (c < bestC) { bestC = c; best = q; }
+    }
+    if (!best) best = cl(start);   // a target so far off every cost is Infinity (it threw): each joint clamped, as before
+    return { boom: best[0], stick: best[1], bucket: best[2] };
   }
 }

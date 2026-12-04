@@ -2,7 +2,10 @@
 // one switch (P), not a rebind. Tab switches between digging and driving the tracks.
 //   ISO: left stick  fwd/back = arm out/in,   left/right = swing;   right stick fwd/back = boom down/up, left/right = curl/dump
 //   SAE: left stick  fwd/back = boom down/up, left/right = swing;   right stick fwd/back = arm out/in,   left/right = curl/dump
-const KEY_BUILD = 0.6, KEY_RELEASE = 0.25, SLOW = 0.25;         // seconds to full lever / back to nothing; Shift scale
+// seconds to full lever / back to nothing; Shift scale. Let go, a key's lever springs back to the middle as a real one does
+// (it came back over 0.25 s, so the key and not the valve set how a part stopped: answer 13's stop never reached the
+// keyboard, checker 2 Dec)
+const KEY_BUILD = 0.6, KEY_RELEASE = 0.06, SLOW = 0.25;
 const curve = (v) => 0.6 * v * Math.abs(v) + 0.4 * v;            // gentle near the middle, still 1.0 at full
 export class Controls {
   constructor() {
@@ -19,6 +22,7 @@ export class Controls {
       if (e.code === 'Tab') { e.preventDefault(); this.toggleDrive(); }
       if (e.code === 'KeyH') this.events.push('honk');
       if (e.code === 'KeyP') this.togglePattern();
+      if (e.code === 'KeyT') this.events.push('travel');   // travel speed: fast or slow
       if (['Space', 'KeyR', 'KeyC'].includes(e.code)) { e.preventDefault(); this.events.push(e.code); }
       if (e.code.startsWith('Arrow')) e.preventDefault();
     });
@@ -44,7 +48,7 @@ export class Controls {
       return this.lv;
     }
     // two virtual joysticks: forward = +, right = +
-    // KEYS: all-or-nothing targets that BUILD the longer they are held (about 0.6 s to full) and let go quicker (about 0.25 s)
+    // KEYS: all-or-nothing targets that BUILD the longer they are held (about 0.6 s to full) and spring back when let go (0.06 s)
     const kt = { LY: this.k('KeyW') - this.k('KeyS'), LX: this.k('KeyD') - this.k('KeyA'), RY: this.k('KeyI', 'ArrowUp') - this.k('KeyK', 'ArrowDown'), RX: this.k('KeyL', 'ArrowRight') - this.k('KeyJ', 'ArrowLeft') };
     for (const a in kt) {
       const cur = this.kv[a], want = kt[a], dest = cur * want < 0 ? 0 : want;     // reversing: come back through zero quickly first
@@ -60,7 +64,7 @@ export class Controls {
       const val = (i) => { const b = gp.buttons[i]; return b ? (typeof b.value === 'number' && b.value > 0 ? b.value : b.pressed ? 1 : 0) : 0; };
       padSlow = 1 - 0.75 * Math.max(val(6), val(7));                              // either trigger: levers down to 25 percent
       const press = (i, ev) => { const b = gp.buttons[i] && gp.buttons[i].pressed; if (b && !this.pads[i]) { if (typeof ev === 'function') ev(); else this.events.push(ev); } this.pads[i] = b; };
-      press(0, 'honk'); press(3, () => this.toggleDrive()); press(1, 'KeyC');   // Start (9) is pause: js/menu.js
+      press(0, 'honk'); press(3, () => this.toggleDrive()); press(1, 'KeyC'); press(2, 'travel');   // Start (9) is pause: js/menu.js; X: travel speed
       press(10, 'resetView'); press(11, 'resetView');                             // stick click: put the view back
       for (const [i, ev] of [[4, 'zoomOut'], [5, 'zoomIn']]) {                    // bumpers: zoom, repeating while held
         const b = gp.buttons[i] && gp.buttons[i].pressed;
@@ -101,7 +105,7 @@ export class Controls {
     return gp || null;
   }
   help() {
-    if (this.drive) return '<b>W / S</b>: drive forward / back &nbsp;·&nbsp; <b>A / D</b>: turn &nbsp;·&nbsp; <b>Tab</b>: back to digging';
+    if (this.drive) return '<b>W / S</b>: drive forward / back &nbsp;·&nbsp; <b>A / D</b>: turn &nbsp;·&nbsp; <b>T</b>: travel speed, fast or slow &nbsp;·&nbsp; <b>Tab</b>: back to digging';
     const l = this.pattern === 'ISO' ? ['arm out / in', 'boom down / up'] : ['boom down / up', 'arm out / in'];
     return `<b>${this.pattern}</b> controls (P switches to ${this.pattern === 'ISO' ? 'SAE' : 'ISO'}) &nbsp;·&nbsp; <b>W / S</b>: ${l[0]} &nbsp;·&nbsp; <b>A / D</b>: swing left / right &nbsp;·&nbsp; ` +
       `<b>I / K</b> (or arrows): ${l[1]} &nbsp;·&nbsp; <b>J / L</b>: bucket curl / dump &nbsp;·&nbsp; <b>Tab</b>: drive the tracks &nbsp;·&nbsp; ` +

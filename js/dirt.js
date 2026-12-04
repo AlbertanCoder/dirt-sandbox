@@ -9,7 +9,20 @@
 
 export const SOIL = {
   swell: 1.25,          // dug dirt takes 25% more room than in the ground (common earth / clay till)
-  looseDeg: 34,         // loose dry dirt rests at about 34 degrees
+  looseDeg: 34,         // loose dry dirt settles at about 34 degrees (each spot a little either side: settleJit)
+  // hold, then let go: dug dirt is clods that lock together, so it does not flow like a liquid. Each spot of loose dirt
+  // stands up to a steeper angle of its own (standMin..standMax degrees above where it settles; clods lock in clumps
+  // of clump x clump spots, 20 cm, so the angles come in patches) and does not move at all until something makes it
+  // steeper than that. Then the part of it above its stopping angle (from where it settles up to stopShare of the way
+  // to where it stood) breaks loose and runs: it keeps going down any ground steeper than where it settles (less
+  // runDeg), passing on runShare of itself each slide pass (360 a second: a lump runs about 3.6 m/s, bigger lumps carry
+  // more), and stops dead on flatter ground, at the foot or on a ledge, or once it is a film thinner than minFilm. The
+  // dirt it runs over stays put unless the extra weight takes it past its own standing angle. Where it stops it locks
+  // again, never less steep than it now lies. Slopes are judged the same whichever way they face (all 8 neighbours
+  // together), so piles come out round and lumpy, between about 34 and 40 degrees (35.8 on average, dev/probe_slide.mjs),
+  // and a pile is still within about a second of the last dirt landing. shakeDeg: a spot letting go lowers its
+  // neighbours' standing angle by this much (0: tried at 1.5 and 3, it kept slides going for seconds).
+  settleJit: 2.5, standMin: 2.5, standMax: 8, stopShare: 0.15, runDeg: 0, runShare: 0.2, minFilm: 5e-4, shakeDeg: 0, clump: 4,
   bankDeg: 60,          // undisturbed clay till cut face: steeper than this and it caves
   heapDeg: 45,          // damp clay heaped in a bucket: the 1:1 heap buckets are rated with (SAE J296)
   holdDeg: 75,          // once loaded, damp clay's stickiness holds a face this steep (a 0.3 m heap stands ~vertical)
@@ -23,11 +36,44 @@ export const SOIL = {
 };
 
 const D2R = Math.PI / 180;
+// a sand pocket (a lens of clean sand in the till, as Edmonton's glacial till has): no cohesion, so a cut face through
+// it runs at once down to its resting angle (faceDeg), and loose sand rests flatter and more evenly than clay clods
+// (looseDeg, settleJit) with next to no hold-then-let-go (standMin..standMax degrees over where it settles). Loose dirt
+// that is mostly sand (over `share` of it) takes these angles.
+export const SAND = { faceDeg: 32, looseDeg: 32, settleJit: 1, standMin: 0.3, standMax: 1.5, share: 0.5 };
+const TAN_SAND = Math.fround(Math.tan(SAND.faceDeg * D2R));   // as hold[] keeps it (32-bit), so === finds it
+// the bucket pushed down into firm ground (bucketStep, bk.pen): it bears like a footing (no free face for the soil to
+// break out to: Nc about 7 for a narrow footing pushed in, against the 2.8 of a cut that breaks out ahead); relax: s for
+// the depth pushed in to ease away once the teeth stop going down
+// face: m of the bucket's underside (across its width) that bears when its whole leading face is in firm ground
+// from, full: the sine of how steeply the teeth go down where it starts to count (about 53 deg) and counts fully (72 deg)
+export const PLUNGE = { Nc: 7, relax: 0.25, face: 0.25, from: 0.8, full: 0.95 };
+const STILL = 0.01;   // m/s: a bucket slower than this is standing still (cutGrid)
+const HOLD_TAN = Math.tan(SOIL.holdDeg * D2R);   // the steepest face dirt over a buried bucket stands at, cell to cell
+// the highest real top of a cell's eight neighbours: their height, plus the bucket's hollow under it if it has one
+function realTopNear(grid, was, cx, cz) {
+  let top = -Infinity;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dz) continue;
+    const x = cx + dx, z = cz + dz;
+    if (!grid.inside(x, z)) continue;
+    const n = grid.idx(x, z); let h = grid.surf(n);
+    if (was) { const ax = x - was.x0, az = z - was.z0; if (ax >= 0 && az >= 0 && ax < was.w && az < was.h) { const k = az * was.w + ax, lo = was.lo[k]; if (h > lo + 1e-9) h += was.hi[k] - lo; } }
+    if (h > top) top = h;
+  }
+  return top;
+}
 // repeatable random numbers (same seed = same dig, so screenshots and tests repeat exactly)
 let _seed = 1;
 export function setSeed(s) { _seed = s >>> 0 || 1; }
 export function rand() { _seed = (_seed + 0x6D2B79F5) >>> 0; let t = _seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 const EMPTY = () => ({ x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 });
+// a 32-bit hash of two whole numbers and a seed (the loose dirt's angles: same spot, same draw, same angles)
+function mix32(a, b, s) {
+  let h = Math.imul(a, 0x9E3779B1) ^ Math.imul(b + 1, 0x85EBCA6B) ^ s;
+  h ^= h >>> 16; h = Math.imul(h, 0x7FEB352D); h ^= h >>> 15; h = Math.imul(h, 0x846CA68B); h ^= h >>> 16;
+  return h >>> 0;
+}
 const grow = (r, x, z, m = 0) => {
   if (x - m < r.x0) r.x0 = x - m; if (x + m > r.x1) r.x1 = x + m;
   if (z - m < r.z0) r.z0 = z - m; if (z + m > r.z1) r.z1 = z + m;
@@ -40,12 +86,14 @@ export class DirtGrid {
     this.x0 = cx - (nx - 1) * dx / 2;
     this.z0 = cz - (nz - 1) * dx / 2;
     const n = this.n;
+    this.ground = ground;   // the level of the undug ground round the grid (where the bucket meets firm ground past its edge)
     this.bank = new Float64Array(n).fill(ground);   // top of undisturbed soil
     this.loose = new Float64Array(n);               // loose layer on top (m)
     this.ltop = new Float64Array(n);                // part of the loose layer that is black topsoil (m)
+    this.lsand = new Float64Array(n);               // part of the loose layer that is sand (m; see setSand)
     this.orig = new Float64Array(n).fill(ground);   // original ground (for layers and the dug-out count)
     this.wet = new Float32Array(n);                 // 1 = fresh cut face (damp look), dries toward 0
-    this.dL = new Float64Array(n); this.dB = new Float64Array(n); this.dT = new Float64Array(n);
+    this.dL = new Float64Array(n); this.dB = new Float64Array(n); this.dT = new Float64Array(n); this.dS = new Float64Array(n);
     this.act = EMPTY();     // cells that may still slide
     this.dirty = EMPTY();   // cells changed since the renderer last looked
     this.tanL = Math.tan(SOIL.looseDeg * D2R);
@@ -58,10 +106,19 @@ export class DirtGrid {
     // Raise it back to 1e9 for a fresh cut. Call touch(x, z) on a cell after changing its hold so its tile wakes.
     // Truck boxes need nothing here: rigid = true already never caves.
     this.hold = new Float32Array(n).fill(1e9);
+    // loose dirt, hold then let go (see SOIL.standMin): per spot the tan of its standing angle (0 = not drawn yet) and of
+    // its stopping angle; lmv: how much of its loose layer (m) is on the move (0 = all locked); dM: this pass's change
+    // to lmv; lroll and broll: how many times the spot's and its clump's angles were drawn. slides: where dirt let go
+    // since the look last took them (x, z, m3 of loose dirt in the spot, flattened; at most 256 kept)
+    this.lstand = new Float32Array(n); this.lset = new Float32Array(n); this.lrunT = new Float32Array(n); this.lmv = new Float64Array(n); this.dM = new Float64Array(n);
+    this.bnx = Math.ceil(nx / SOIL.clump); this.lroll = new Uint16Array(n); this.broll = new Uint16Array(this.bnx * Math.ceil(nz / SOIL.clump));
+    this.hn = new Float64Array(8); this.exB2 = new Float64Array(8); this.angSeed = 0x2545F491; this.slides = []; this.tRun = new Uint8Array(((nx + 15) >> 4) * ((nz + 15) >> 4));
     this.nb = [];           // 8 neighbours: [ox, oz, distance]
     for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]])
       this.nb.push([ox, oz, Math.hypot(ox, oz) * dx]);
     this.exL = new Float64Array(8); this.exB = new Float64Array(8);
+    this.nbX = Int32Array.from(this.nb, (o) => o[0]); this.nbZ = Int32Array.from(this.nb, (o) => o[1]);   // the same, flat (quicker in the slide pass)
+    this.nbD = Float64Array.from(this.nb, (o) => o[2]); this.nbI = Float64Array.from(this.nb, (o) => 1 / o[2]);
     this.moved = 0;         // cells that moved in the last slide call
     this.solid = null;      // optional mask: 1 = steel wall (a truck box), dirt never flows into it
     this.rigid = false;     // true = the 'bank' is steel (a box floor), so it never caves
@@ -78,6 +135,10 @@ export class DirtGrid {
     // sand: optional 0/1 mask of sand cells; wetSoil: rain, seepage or a ponded toe (both default off: none in the game yet)
     this.tWall = new Uint8Array(this.ntx * this.ntz); this.cutT = null; this.crack = null;
     this.sand = null; this.wetSoil = false; this.wallSeed = 7;
+    // a sand pocket at depth (setSand): per cell the depth below the original ground where sand starts and ends (m;
+    // null = none on this grid)
+    this.sandTop = null; this.sandBot = null; this._sandQ = [];
+    this.sandOn = false;   // sand has come into this grid (a pocket, or loose sand landed on it): slide() keeps count of lsand
   }
   // A tipped box: the grid lives in the box's own frame (x along the floor, front = high x), so tipping the front up by
   // angle a adds a downhill pull of tan(a) per metre toward the tail. The slide pass adds it to every height it compares,
@@ -113,23 +174,44 @@ export class DirtGrid {
     return Math.hypot(Math.max(this.x0 - x, 0, x - X1), Math.max(this.z0 - z, 0, z - Z1));
   }
 
+  // put a sand pocket in the ground: top(x, z) and bot(x, z) give the depth (m below the original ground) where sand
+  // starts and ends at a world point (bot <= top: none there). Cut faces that reach into it run (walls() looks), and what
+  // runs, or is dug, out of it is loose sand (lsand). Call before any digging.
+  setSand(top, bot) {
+    const n = this.n; this.sandTop = new Float32Array(n).fill(1e9); this.sandBot = new Float32Array(n).fill(1e9);
+    let any = false;
+    for (let cz = 0; cz < this.nz; cz++) for (let cx = 0; cx < this.nx; cx++) {
+      const x = this.wx(cx), z = this.wz(cz), t = top(x, z), b = bot(x, z), i = this.idx(cx, cz);
+      if (b > t + 1e-3) { this.sandTop[i] = t; this.sandBot[i] = b; any = true; }
+    }
+    if (!any) this.sandTop = this.sandBot = null; else this.sandOn = true;
+    if (this.tWall) this.tWall.fill(1);
+  }
+  // how much of the bank between heights lo and hi (m) at cell i is sand (m)
+  sandIn(i, lo, hi) {
+    const st = this.sandTop; if (!st || st[i] > 1e8) return 0;
+    const o = this.orig[i], a = Math.max(lo, o - this.sandBot[i]), b = Math.min(hi, o - Math.max(st[i], SOIL.topsoilDepth));   // the topsoil is topsoil (checker: a pocket up to the surface counted it twice)
+    return b > a ? b - a : 0;
+  }
+
   touch(cx, cz) { grow(this.act, cx, cz, 1); grow(this.dirty, cx, cz, 1); this.wakeCells(cx - 1, cz - 1, cx + 1, cz + 1); }
 
   // add loose dirt (loose m3) to one cell
-  addLoose(i, vol, topVol) {
+  addLoose(i, vol, topVol, sandVol = 0) {
     this.loose[i] += vol / this.A;
     this.ltop[i] += topVol / this.A;
+    if (sandVol) { this.lsand[i] += sandVol / this.A; this.sandOn = true; }
     this.touch(i % this.nx, (i / this.nx) | 0);
   }
 
   // drop a clod's worth of loose dirt around a point (spread over its footprint so nothing spikes)
-  deposit(x, z, vol, topVol, radius) {
+  deposit(x, z, vol, topVol, radius, sandVol = 0) {
     const R = Math.max(radius, 1.6 * this.dx), dx = this.dx;
     let cx0 = Math.max(0, Math.floor((x - R - this.x0) / dx)), cx1 = Math.min(this.nx - 1, Math.ceil((x + R - this.x0) / dx));
     let cz0 = Math.max(0, Math.floor((z - R - this.z0) / dx)), cz1 = Math.min(this.nz - 1, Math.ceil((z + R - this.z0) / dx));
     if (cx0 > cx1 || cz0 > cz1) {   // off the pad: put it on the nearest edge cell so no dirt is lost
       const cx = Math.max(0, Math.min(this.nx - 1, this.cellX(x))), cz = Math.max(0, Math.min(this.nz - 1, this.cellZ(z)));
-      this.addLoose(this.idx(cx, cz), vol, topVol); return;
+      this.addLoose(this.idx(cx, cz), vol, topVol, sandVol); return;
     }
     let sw = 0;
     const W = [];
@@ -137,12 +219,22 @@ export class DirtGrid {
       const d = Math.hypot(this.wx(cx) - x, this.wz(cz) - z) / R;
       if (d < 1 && !(this.solid && this.solid[this.idx(cx, cz)])) { const w = (1 - d) * (1 - d); W.push(this.idx(cx, cz), w); sw += w; }
     }
-    if (sw === 0) { this.addLoose(this.idx(Math.max(0, Math.min(this.nx - 1, this.cellX(x))), Math.max(0, Math.min(this.nz - 1, this.cellZ(z)))), vol, topVol); return; }
+    if (sw === 0) {   // no open cell near: the nearest one that is not a wall
+      let cx = Math.max(0, Math.min(this.nx - 1, this.cellX(x))), cz = Math.max(0, Math.min(this.nz - 1, this.cellZ(z)));
+      if (this.solid && this.solid[this.idx(cx, cz)]) {
+        let bd = 1e9, bx = cx, bz = cz;
+        for (let kz = 0; kz < this.nz; kz++) for (let kx = 0; kx < this.nx; kx++) { const d = (kx - cx) ** 2 + (kz - cz) ** 2; if (d < bd && !this.solid[this.idx(kx, kz)]) { bd = d; bx = kx; bz = kz; } }
+        cx = bx; cz = bz;
+      }
+      this.addLoose(this.idx(cx, cz), vol, topVol, sandVol); return;
+    }
     for (let k = 0; k < W.length; k += 2) {
       const i = W[k], f = W[k + 1] / sw;
       this.loose[i] += vol * f / this.A;
       this.ltop[i] += topVol * f / this.A;
+      if (sandVol) this.lsand[i] += sandVol * f / this.A;
     }
+    if (sandVol) this.sandOn = true;
     grow(this.act, cx0, cz0, 1); grow(this.act, cx1, cz1, 1);
     grow(this.dirty, cx0, cz0, 1); grow(this.dirty, cx1, cz1, 1);
     this.wakeCells(cx0 - 1, cz0 - 1, cx1 + 1, cz1 + 1);
@@ -150,7 +242,10 @@ export class DirtGrid {
 
   // landing dirt rolls down the pile until the ground under it is no steeper than the resting angle, then
   // settles there (that's how a pour builds a cone at the right slope however fast it comes)
-  depositRoll(x, z, vol, topVol, radius) {
+  // shoved: dirt a bucket is pushing along is on the move, so it runs on down to where loose dirt settles (34 deg), not
+  // just to where locked clods could stand (3 Dec: with hold-then-let-go a swing heaped the dirt beside its bucket at
+  // 37-42 deg and swung 11 deg in 2 s through 0.4 m of loose dirt, against 19.8 before; test_swing W5)
+  depositRoll(x, z, vol, topVol, radius, shoved = false, sandVol = 0) {
     // roll along the true downhill direction (not just the 8 grid directions, which made eight-sided piles)
     const r = Math.max(this.dx, radius), tanL = this.tanL, lim = (this.nx - 1) * this.dx / 2 - r;
     const xmin = this.x0 + r, xmax = this.x0 + (this.nx - 1) * this.dx - r, zmin = this.z0 + r, zmax = this.z0 + (this.nz - 1) * this.dx - r;
@@ -158,34 +253,39 @@ export class DirtGrid {
       const gx = (this.heightAt(x + r, z) - this.heightAt(x - r, z)) / (2 * r);
       const gz = (this.heightAt(x, z + r) - this.heightAt(x, z - r)) / (2 * r);
       const g = Math.hypot(gx, gz);
-      if (g <= tanL) break;
+      if (g <= (shoved ? tanL : Math.max(tanL, this.standAt(x, z)))) break;   // it can stand here: it stops (it may set off a slide later)
       const j = (rand() - 0.5) * 0.6;                       // a little sideways wander, like a real clod
       const ux = -gx / g, uz = -gz / g;
-      x += (ux - uz * j) * this.dx; z += (uz + ux * j) * this.dx;
-      x = Math.max(xmin, Math.min(xmax, x)); z = Math.max(zmin, Math.min(zmax, z));
+      let nx = x + (ux - uz * j) * this.dx, nz = z + (uz + ux * j) * this.dx;
+      nx = Math.max(xmin, Math.min(xmax, nx)); nz = Math.max(zmin, Math.min(zmax, nz));
+      // a truck box: never onto the steel of a wall (a heap taller than the wall beside it would roll it there); what is
+      // heaped over the rim goes over the side as falling dirt (Truck.spill), not across the wall's top
+      if (this.solid && this.solid[this.idx(this.cellX(nx), this.cellZ(nz))]) break;
+      x = nx; z = nz;
     }
-    this.deposit(x, z, vol, topVol, radius);
+    this.deposit(x, z, vol, topVol, radius, sandVol);
   }
 
   // dig `amount` metres off the top of one cell: loose first, then bank (which swells as it comes out).
   // Returns loose m3 removed, the topsoil part of it, and the bank-m3 equivalent (for digging force).
   removeTop(i, amount, out) {
-    let rem = amount, looseV = 0, topV = 0, bankV = 0;
+    let rem = amount, looseV = 0, topV = 0, bankV = 0, sandV = 0;
     const L = this.loose[i];
     if (L > 0) {
-      const take = Math.min(L, rem), f = this.ltop[i] / L;
+      const take = Math.min(L, rem), f = this.ltop[i] / L, fs = this.lsand[i] / L;
       this.loose[i] = L - take;
       this.ltop[i] = Math.max(0, this.ltop[i] - take * f);
-      looseV += take; topV += take * f; rem -= take;
+      if (fs > 0) this.lsand[i] = Math.max(0, this.lsand[i] - take * fs);
+      looseV += take; topV += take * f; sandV += take * fs; rem -= take;
     }
     if (rem > 0) {
       const b = this.bank[i], nb = b - rem, tb = this.orig[i] - SOIL.topsoilDepth;
       const topPart = b > tb ? b - Math.max(nb, tb) : 0;
       this.bank[i] = nb;
-      looseV += rem * SOIL.swell; topV += topPart * SOIL.swell; bankV += rem;
+      looseV += rem * SOIL.swell; topV += topPart * SOIL.swell; sandV += this.sandIn(i, nb, b) * SOIL.swell; bankV += rem;
       this.wet[i] = 1;
     }
-    out.loose = looseV * this.A; out.top = topV * this.A; out.bank = bankV * this.A;
+    out.loose = looseV * this.A; out.top = topV * this.A; out.sand = sandV * this.A; out.bank = bankV * this.A;
     this.touch(i % this.nx, (i / this.nx) | 0);
     return out;
   }
@@ -197,8 +297,9 @@ export class DirtGrid {
   // one pass is under SLEEP; touch()/deposit() (the bucket, a landing clod), a neighbouring tile moving dirt into it,
   // or its neighbour's edge cells changing by SLEEP in all wake it again. act = the box around the awake tiles.
   slide(iters = 1) {
-    const { nx, nz, bank, loose, ltop, orig, wet, dL, dB, dT, nb, exL, exB, tanL, hold, solid, rigid, ntx, ntz, tAwake, tHit, tKick } = this;
-    const RELAX = 0.45, EPS = 2e-4, sw = SOIL.swell, topD = SOIL.topsoilDepth, off = this.tiltK ? this.offX : null, SLEEP = 1e-3;
+    const { nx, nz, bank, loose, ltop, lsand, orig, wet, dL, dB, dT, dS, nb, exL, exB, hold, solid, rigid, ntx, ntz, tAwake, tHit, tKick, lstand, lset, lrunT, lmv, dM, tRun } = this;
+    const SD = this.sandOn;   // sand in this grid: keep count of the loose sand as it moves
+    const RELAX = 0.45, RATE = SOIL.runShare, MINFILM = SOIL.minFilm, exB2 = this.exB2, NX = this.nbX, NZ = this.nbZ, ND = this.nbD, ID = this.nbI, dx = this.dx, IG = 1 / (8 * dx), hn = this.hn, EPS = 2e-4, sw = SOIL.swell, topD = SOIL.topsoilDepth, off = this.tiltK ? this.offX : null, SLEEP = 1e-3;
     this.moved = 0; this.scanned = 0;
     if (this.act !== this._actOut) {   // act was set from outside (a reset to 'all at rest'): start again from it
       tAwake.fill(0); this.forgetWalls(); const r = this.act; this.wakeCells(r.x0, r.z0, r.x1, r.z1);
@@ -206,7 +307,7 @@ export class DirtGrid {
     for (let it = 0; it < iters; it++) {
       for (let t = 0; t < tHit.length; t++) if (tHit[t]) {   // clear the last pass's flows (kept until now for probes)
         const x0 = (t % ntx) << 4, x1 = Math.min(nx, x0 + 16), z0 = ((t / ntx) | 0) << 4, z1 = Math.min(nz, z0 + 16);
-        for (let z = z0; z < z1; z++) { const o = z * nx; dL.fill(0, o + x0, o + x1); dB.fill(0, o + x0, o + x1); dT.fill(0, o + x0, o + x1); }
+        for (let z = z0; z < z1; z++) { const o = z * nx; dL.fill(0, o + x0, o + x1); dB.fill(0, o + x0, o + x1); dT.fill(0, o + x0, o + x1); dM.fill(0, o + x0, o + x1); if (SD) dS.fill(0, o + x0, o + x1); }
         tHit[t] = 0;
       }
       let any = false, awake = 0;
@@ -219,34 +320,70 @@ export class DirtGrid {
         for (let x = x0; x <= x1; x++) {
           const i = z * nx + x, li = loose[i], bi = bank[i] + (off ? off[x] : 0), hi = bi + li;
           if (solid && solid[i]) continue;
-          let sumL = 0, maxL = 0, sumB = 0, maxB = 0;
+          let sumB = 0, maxB = 0, tMax = 0;
+          const hasL = li > 0, hd = hold[i];
+          if (lmv[i] > li) lmv[i] = li;   // dug, spilt or cleared from outside: what was on the move went with it
+          if (hd > 1e8 && !hasL) continue;   // nothing can move on fresh ground with no loose dirt
+          if (hasL) { hn[0] = hn[1] = hn[2] = hn[3] = hn[4] = hn[5] = hn[6] = hn[7] = hi; if (lstand[i] === 0) this._roll(i, 0); }
           for (let k = 0; k < 8; k++) {
-            const xx = x + nb[k][0], zz = z + nb[k][1];
+            const xx = x + NX[k], zz = z + NZ[k];
             exL[k] = 0; exB[k] = 0;
             if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) continue;
             const j = zz * nx + xx, hj = bank[j] + loose[j] + (off ? off[xx] : 0);
             if (solid && solid[j]) continue;
-            const eL = hi - hj - tanL * nb[k][2];
-            if (eL > EPS && li > 0) { exL[k] = eL; sumL += eL; if (eL > maxL) maxL = eL; }
-            const eB = bi - hj - hold[i] * nb[k][2];
+            if (hasL) {
+              // a firm face standing above the spot (a trench wall, a step, a bench: fresh bank, hold[] not lowered) is not
+              // part of the loose slope: it counts as level, as a steel wall does (counting it made dirt at a wall's foot
+              // slide on gentle ground). A face that is caving (sand, a slab let go) still counts
+              hn[k] = hold[j] > 1e8 && bank[j] + (off ? off[xx] : 0) > hi ? hi : hj; const dh = hi - hj;
+              if (dh > EPS) { exL[k] = dh; const sl = dh * ID[k]; if (sl > tMax) tMax = sl; }
+            }
+            const eB = bi - hj - hd * ND[k];
             if (eB > EPS && !rigid) { exB[k] = eB; sumB += eB; if (eB > maxB) maxB = eB; }
           }
-          if (sumL > 0) {
-            const amt = Math.min(li, RELAX * 0.5 * maxL), f = li > 0 ? ltop[i] / li : 0;
-            dL[i] -= amt; dT[i] -= amt * f; tHit[t] = 1;
-            for (let k = 0; k < 8; k++) if (exL[k] > 0) {
-              const j = (z + nb[k][1]) * nx + x + nb[k][0], a = amt * exL[k] / sumL;
-              dL[j] += a; dT[j] += a * f; tHit[((z + nb[k][1]) >> 4) * ntx + ((x + nb[k][0]) >> 4)] = 1;
+          // the loose dirt's slope, the same whichever way it faces: the steepest way down across all 8 neighbours (a
+          // walled-off or missing neighbour counts as level), or a little under the steepest single drop, so a lone spike
+          // or the rim of a hole still counts (only comparing with each neighbour on its own made eight-sided pyramids)
+          let slope = 0;
+          if (hasL) {
+            const gx = (2 * (hn[0] - hn[1]) + hn[4] - hn[6] + hn[5] - hn[7]) * IG, gz = (2 * (hn[2] - hn[3]) + hn[4] - hn[5] + hn[6] - hn[7]) * IG;
+            slope = Math.sqrt(gx * gx + gz * gz); if (0.8 * tMax > slope) slope = 0.8 * tMax;
+          }
+          const tD = lrunT[i];
+          // past its standing angle: what is above its stopping angle breaks loose
+          if (hasL && slope > lstand[i] + EPS / dx) {
+            const c = Math.min(li, (slope - lset[i]) * dx);
+            if (c > lmv[i] + 1e-7) { if (!(lmv[i] > 0)) this._looseGo(i, x, z); lmv[i] = c; tHit[t] = 1; }
+          }
+          const mv = lmv[i];
+          if (mv > 0) {
+            // it runs while the ground is steeper than where it stops, passing on RATE of itself each pass (a bigger lump
+            // moves more, as real ones do, about 3.6 m/s) to the neighbours below, most to the steepest, never more to one
+            // than a ninth of the drop to it (so a hole fed from all 8 sides at once fills to its rim, never above); it stops dead and locks on flatter
+            // ground or once it is a film thinner than MINFILM
+            if (slope <= tD || li <= 0 || mv < MINFILM) { lmv[i] = 0; if (li > 0) this._roll(i, slope); tHit[t] = 1; }
+            else {
+              let W = 0;
+              for (let k = 0; k < 8; k++) if (exL[k] > 0) { const sl = exL[k] * ID[k], w = sl - tD; exB2[k] = w > 0 ? w : 0.05 * sl; W += exB2[k]; }
+              const want = RATE * Math.min(mv, li), f = ltop[i] / li, fs = SD ? lsand[i] / li : 0;
+              let amt = 0;
+              for (let k = 0; k < 8; k++) if (exL[k] > 0) {
+                const a = Math.min(want * exB2[k] / W, exL[k] / 9); if (!(a > 0)) continue;
+                const j = (z + NZ[k]) * nx + x + NX[k];
+                dL[j] += a; dT[j] += a * f; dM[j] += a; if (fs > 0) dS[j] += a * fs; amt += a; tHit[((z + NZ[k]) >> 4) * ntx + ((x + NX[k]) >> 4)] = 1;
+              }
+              if (amt > 0) { dL[i] -= amt; dT[i] -= amt * f; dM[i] -= amt; if (fs > 0) dS[i] -= amt * fs; tHit[t] = 1; tRun[t] = 1; any = true; }
+              else { lmv[i] = 0; this._roll(i, slope); tHit[t] = 1; }
             }
-            any = true;
           }
           if (sumB > 0) {
+            if (SD && hd === TAN_SAND && this._sandQ.length < 4096) this._sandQ.push(i);
             const b = RELAX * 0.5 * maxB, tb = orig[i] - topD, b0 = bank[i];
-            const topPart = b0 > tb ? b0 - Math.max(b0 - b, tb) : 0;
+            const topPart = b0 > tb ? b0 - Math.max(b0 - b, tb) : 0, sandPart = SD ? this.sandIn(i, b0 - b, b0) : 0;
             dB[i] -= b; wet[i] = 1; tHit[t] = 1;
             for (let k = 0; k < 8; k++) if (exB[k] > 0) {
               const j = (z + nb[k][1]) * nx + x + nb[k][0], w = exB[k] / sumB;
-              dL[j] += b * sw * w; dT[j] += topPart * sw * w; tHit[((z + nb[k][1]) >> 4) * ntx + ((x + nb[k][0]) >> 4)] = 1;
+              dL[j] += b * sw * w; dT[j] += topPart * sw * w; dM[j] += b * sw * w; if (sandPart > 0) dS[j] += sandPart * sw * w; tHit[((z + nb[k][1]) >> 4) * ntx + ((x + nb[k][0]) >> 4)] = 1;
             }
             any = true;
           }
@@ -267,8 +404,10 @@ export class DirtGrid {
               let l = loose[i] + dL[i];
               if (l < 0) l = 0;
               loose[i] = l;
+              const m = lmv[i] + dM[i]; lmv[i] = m < 0 ? 0 : (m > l ? l : m);
               let tt = ltop[i] + dT[i];
               ltop[i] = tt < 0 ? 0 : (tt > l ? l : tt);
+              if (SD) { const ss = lsand[i] + dS[i]; lsand[i] = ss < 0 ? 0 : (ss > l ? l : ss); }
               grow(nr, x, z, 1);
               this.moved++;
               const mv = Math.max(Math.abs(dL[i]), Math.abs(dB[i]));
@@ -282,7 +421,8 @@ export class DirtGrid {
             }
           }
           // awake tile: stays awake while something in it still moves SLEEP or more; asleep tile: dirt came in, wake it
-          tAwake[t] = tAwake[t] ? (most >= SLEEP ? 2 : 0) : 2; this.tWall[t] = 1;
+          // (a tile where dirt that let go is still running stays awake however little it moves)
+          tAwake[t] = tAwake[t] ? (most >= SLEEP || tRun[t] ? 2 : 0) : 2; this.tWall[t] = 1; tRun[t] = 0;
         }
         grow(this.dirty, nr.x0, nr.z0); grow(this.dirty, nr.x1, nr.z1);
       }
@@ -295,6 +435,10 @@ export class DirtGrid {
         if (tAwake[t]) { const x0 = (t % ntx) << 4, z0 = ((t / ntx) | 0) << 4; grow(out, x0, z0); grow(out, Math.min(nx - 1, x0 + 15), Math.min(nz - 1, z0 + 15)); }
       }
       this.act = this._actOut = out;
+      if (SD && this._sandQ.length) {   // sand that caved this pass: does the sand behind it now stand bare too?
+        const Q = this._sandQ; this._sandQ = [];
+        for (const i of Q) { const x = i % nx, z = (i / nx) | 0; for (let k = 0; k < 8; k++) { const xx = x + this.nbX[k], zz = z + this.nbZ[k]; if (xx >= 0 && zz >= 0 && xx < nx && zz < nz) this._sandRun(zz * nx + xx, xx, zz); } }
+      }
       if (!awake) break;
     }
   }
@@ -304,6 +448,46 @@ export class DirtGrid {
     x0 = Math.max(0, x0); z0 = Math.max(0, z0); x1 = Math.min(this.nx - 1, x1); z1 = Math.min(this.nz - 1, z1);
     if (x0 > x1 || z0 > z1) return;
     for (let tz = z0 >> 4; tz <= z1 >> 4; tz++) for (let tx = x0 >> 4; tx <= x1 >> 4; tx++) this.tAwake[tz * this.ntx + tx] = this.tWall[tz * this.ntx + tx] = 1;
+  }
+
+  // draw a spot's settling and standing angles afresh (the clods there have locked into a new arrangement); the same
+  // spot and draw always give the same angles, so runs repeat exactly
+  // floor: the tan of how steep the spot lies now (it locked there, so it stands at least that)
+  _roll(i, floor) {
+    const nx = this.nx, C = SOIL.clump, b = ((((i / nx) | 0) / C) | 0) * this.bnx + (((i % nx) / C) | 0);
+    const r = (this.lroll[i] = (this.lroll[i] + 1) & 0xffff);
+    const hc = mix32(i, r, this.angSeed), hb = mix32(b, this.broll[b], this.angSeed ^ 0x5bd1e995), hs = mix32(hc, hb, 0x27d4eb2f);
+    const u1 = (hc & 0xffff) / 65536, u2 = (hc >>> 16) / 65536, v1 = (hb & 0xffff) / 65536, v2 = (hb >>> 16) / 65536, u3 = (hs >>> 8) / 16777216;
+    const v3 = (mix32(hb, 7, 0x165667b1) >>> 8) / 16777216;
+    const K = this.sandOn && this.lsand[i] > SAND.share * this.loose[i] ? SAND : SOIL;   // mostly sand: it rests flatter
+    const set = K.looseDeg + (0.75 * v1 + 0.25 * u1 - 0.5) * 2 * K.settleJit;
+    const stand = set + K.standMin + (K.standMax - K.standMin) * (0.7 * v2 + 0.3 * u2);
+    // where it breaks down to when it lets go: anywhere from its settling angle to partway up to its standing angle (a
+    // slide does not finish everywhere at once: some of it hangs up higher, which leaves the face rough)
+    this.lset[i] = Math.tan((set + (stand - set) * SOIL.stopShare * (0.6 * v3 + 0.4 * u3)) * D2R);
+    this.lstand[i] = Math.max(Math.tan(stand * D2R), floor + 0.005);
+    this.lrunT[i] = Math.tan((set - SOIL.runDeg) * D2R);
+  }
+  // a spot lets go: it shakes its neighbours (their standing angle drops, never below where they settle) and is noted
+  // for the look (rolling clods and a puff of dust where a slide starts)
+  _looseGo(i, x, z) {
+    const { nx, nz, nb, loose, lstand, lset } = this, k0 = Math.tan(SOIL.shakeDeg * D2R) * 0.85, C = SOIL.clump;
+    const b = (((z / C) | 0) * this.bnx + ((x / C) | 0)); this.broll[b] = (this.broll[b] + 1) & 0xffff;   // the clump breaks up: fresh angles where it stops
+    for (let k = 0; k < 8; k++) {
+      const xx = x + nb[k][0], zz = z + nb[k][1];
+      if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) continue;
+      const j = zz * nx + xx;
+      if (loose[j] <= 0 || lstand[j] === 0) continue;
+      lstand[j] = Math.max(lset[j] + 0.01, lstand[j] - k0);
+    }
+    this.nGo = (this.nGo || 0) + 1;
+    if (this.slides.length < 768 && !(this.sandOn && this.lsand[i] > SAND.share * loose[i])) this.slides.push(this.wx(x), this.wz(z), loose[i] * this.A);
+  }
+  // the standing angle (tan) of the loose dirt at a point: where landing dirt stops rolling
+  standAt(x, z) {
+    const cx = Math.max(0, Math.min(this.nx - 1, this.cellX(x))), cz = Math.max(0, Math.min(this.nz - 1, this.cellZ(z))), i = cz * this.nx + cx;
+    if (this.lstand[i] === 0) this._roll(i, 0);
+    return this.lstand[i];
   }
 
   dry(dt) { // fresh faces dry out over about a minute (looks only)
@@ -395,11 +579,15 @@ export class DirtGrid {
   // list tile t's crest cells (i * 4 + direction): standing till with a face steeper than 60 deg down one of its four sides,
   // and no standing face just behind it. A new crest takes its clock from the cell in front (a crumbled lip keeps its age).
   _crests(t, now) {
-    const { nx, nz, bank, loose, hold, cutT, crackT, solid } = this, OX = DirtGrid.OX, OZ = DirtGrid.OZ, lim = this.tanB * this.dx;
+    const { nx, nz, bank, loose, hold, cutT, crackT, solid, orig } = this, OX = DirtGrid.OX, OZ = DirtGrid.OZ, lim = this.tanB * this.dx;
     const x0 = (t % this.ntx) << 4, x1 = Math.min(nx, x0 + 16), z0 = ((t / this.ntx) | 0) << 4, z1 = Math.min(nz, z0 + 16);
+    const ST = this.sandTop;
     let list = null;
     for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
       const i = z * nx + x, b = bank[i];
+      // over a sand pocket: once the ground beside it is cut down into the sand (and this cell's face reaches it, steeper
+      // than sand stands), the face has nothing holding it: it runs at once. Cut down past the pocket, it is till again.
+      if (ST && this._sandRun(i, x, z)) continue;
       let best = lim, dir = -1;
       if (hold[i] > 1e8 && !(solid && solid[i])) for (let k = 0; k < 4; k++) {
         const xx = x + OX[k], zz = z + OZ[k];
@@ -414,6 +602,27 @@ export class DirtGrid {
       (list || (list = [])).push(i * 4 + dir);
     }
     this.tCrest[t] = list;
+  }
+
+  // over a sand pocket: once the ground beside cell i is cut down into the sand (and its face reaches it, steeper than
+  // sand stands), the face has nothing holding it: it runs at once. Cut down past the pocket, it is till again.
+  // Returns true when cell i is running sand.
+  _sandRun(i, x, z) {
+    const { nx, nz, bank, loose, hold, orig, solid } = this, ST = this.sandTop;
+    if (ST[i] > 1e8 || (solid && solid[i])) return false;
+    const b = bank[i], sTop = orig[i] - ST[i], sBot = orig[i] - this.sandBot[i];
+    if (hold[i] === TAN_SAND) { if (b > sBot + 0.02) return true; hold[i] = 1e9; return false; }
+    if (hold[i] < TAN_SAND || b <= sBot + 0.02) return false;
+    for (let k = 0; k < 8; k++) {
+      const xx = x + this.nbX[k], zz = z + this.nbZ[k];
+      if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) continue;
+      const j = zz * nx + xx, toe = bank[j] + loose[j];
+      if (toe < sTop - 0.02 && b - toe > TAN_SAND * this.nbD[k]) {
+        hold[i] = TAN_SAND; if (this.cutT) { this.cutT[i] = -1; this.crackT[i] = -1; }
+        this.touch(x, z); return true;
+      }
+    }
+    return false;
   }
 
   // one crest cell: how tall is its wall, what presses behind it, how long has it got; crack, crumble or let go
@@ -459,8 +668,8 @@ export class DirtGrid {
       if (crack[c] === 0) {
         const out = this._wo || (this._wo = {}), back = this.inside(x - ox * (w + 1), z - oz * (w + 1));
         this.removeTop(c, W.groove, out);
-        this.addLoose(c + o, back ? out.loose / 2 : out.loose, back ? out.top / 2 : out.top);
-        if (back) this.addLoose(c - o, out.loose / 2, out.top / 2);
+        this.addLoose(c + o, back ? out.loose / 2 : out.loose, back ? out.top / 2 : out.top, back ? out.sand / 2 : out.sand);
+        if (back) this.addLoose(c - o, out.loose / 2, out.top / 2, out.sand / 2);
       }
     }
     const c = i - o * crackW[i], v = 0.35 + 0.65 * Math.max(0, Math.min(1, 1 - left / warn));
@@ -470,8 +679,8 @@ export class DirtGrid {
       if (H(i, this.wallCalls, sd + 4) < 0.01 + 0.05 * v * v && bank[i] > bank[jb] - 0.05) {
         const out = this._wo || (this._wo = {});
         this.removeTop(i, W.ravel, out);
-        if (!clods || !clods.spawn(this.wx(x) + ox * dx * 0.6, bank[i] + loose[i] + 0.03, this.wz(z) + oz * dx * 0.6, ox * 0.5, 0, oz * 0.5, out.loose, out.top))
-          this.addLoose(j, out.loose, out.top);
+        if (!clods || !clods.spawn(this.wx(x) + ox * dx * 0.6, bank[i] + loose[i] + 0.03, this.wz(z) + oz * dx * 0.6, ox * 0.5, 0, oz * 0.5, out.loose, out.top, out.sand))
+          this.addLoose(j, out.loose, out.top, out.sand);
       }
       return;
     }
@@ -513,23 +722,24 @@ export class Clods {
     this.max = max; this.n = 0;
     const F = () => new Float32Array(max);
     this.px = F(); this.py = F(); this.pz = F(); this.vx = F(); this.vy = F(); this.vz = F();
-    this.r = F(); this.vol = new Float64Array(max); this.top = new Float64Array(max);
+    this.r = F(); this.vol = new Float64Array(max); this.top = new Float64Array(max); this.sand = new Float64Array(max);   // loose m3, of it topsoil, of it sand
     this.bounced = new Uint8Array(max); this.seed = new Uint32Array(max);
     this.serial = 0;
     this.landedVol = 0;
+    this.onLand = null;   // optional (k, grid, x, z): a clod about to melt in at (x, z) of grid (a bed grid in its own frame); for drawing only
   }
-  spawn(x, y, z, vx, vy, vz, vol, topVol) {
+  spawn(x, y, z, vx, vy, vz, vol, topVol, sandVol = 0) {
     if (this.n >= this.max) return false;
     const k = this.n++;
     this.px[k] = x; this.py[k] = y; this.pz[k] = z; this.vx[k] = vx; this.vy[k] = vy; this.vz[k] = vz;
-    this.vol[k] = vol; this.top[k] = topVol; this.r[k] = Math.cbrt(vol * 3 / (4 * Math.PI));
+    this.vol[k] = vol; this.top[k] = topVol; this.sand[k] = sandVol; this.r[k] = Math.cbrt(vol * 3 / (4 * Math.PI));
     this.bounced[k] = 0; this.seed[k] = (this.serial++ * 2654435761) >>> 0;
     return true;
   }
   kill(k) {
     const l = --this.n;
     if (k === l) return;
-    for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.bounced, this.seed]) a[k] = a[l];
+    for (const a of [this.px, this.py, this.pz, this.vx, this.vy, this.vz, this.r, this.vol, this.top, this.sand, this.bounced, this.seed]) a[k] = a[l];
   }
   // ground: one DirtGrid, or a list of them (the pad, the dump yard): each clod lands on the one it is over
   // (or the nearest). beds: list of {grid, toLocal(x,y,z)->[lx,ly,lz]} (truck boxes), checked first.
@@ -546,7 +756,7 @@ export class Clods {
         const [lx, ly, lz] = bed.toLocal(this.px[k], this.py[k], this.pz[k]), g = bed.grid;
         const cx = Math.round((lx - g.x0) / g.dx), cz = Math.round((lz - g.z0) / g.dx);
         if (!g.inside(cx, cz) || (g.solid && g.solid[g.idx(cx, cz)])) continue;
-        if (ly - 0.5 * r <= g.heightAt(lx, lz)) { g.depositRoll(lx, lz, this.vol[k], this.top[k], 1.4 * r); this.landedVol += this.vol[k]; this.kill(k); landed = true; }
+        if (ly - 0.5 * r <= g.heightAt(lx, lz)) { if (this.onLand) this.onLand(k, g, lx, lz); g.depositRoll(lx, lz, this.vol[k], this.top[k], 1.4 * r, false, this.sand[k]); this.landedVol += this.vol[k]; this.kill(k); landed = true; }
         break;
       }
       if (landed) continue;
@@ -564,7 +774,14 @@ export class Clods {
           this.vy[k] = -this.vy[k] * 0.18;
           this.vx[k] *= 0.45; this.vz[k] *= 0.45;
         } else {                                      // then it melts back into the ground
-          grid.depositRoll(this.px[k], this.pz[k], this.vol[k], this.top[k], 1.4 * r);
+          // landed outside a grid that keeps it landIn m inside its edges: there, so it makes a whole pile and not half a
+          // cone against the edge with a sheer wall where the grid stops (checker 53)
+          if (grid.landIn > 0 && grid.gap(this.px[k], this.pz[k]) > 0) {
+            const m = grid.landIn, X1 = grid.x0 + (grid.nx - 1) * grid.dx, Z1 = grid.z0 + (grid.nz - 1) * grid.dx;
+            this.px[k] = Math.max(grid.x0 + m, Math.min(X1 - m, this.px[k])); this.pz[k] = Math.max(grid.z0 + m, Math.min(Z1 - m, this.pz[k]));
+          }
+          if (this.onLand) this.onLand(k, grid, this.px[k], this.pz[k]);
+          grid.depositRoll(this.px[k], this.pz[k], this.vol[k], this.top[k], 1.4 * r, false, this.sand[k]);
           this.landedVol += this.vol[k];
           this.kill(k);
         }
@@ -627,7 +844,13 @@ export function bucketProfile(bi = null) {
   if (bi && bi.inside_profile) {
     const inner = bi.inside_profile.map((p) => p.slice());
     const outer = bi.outside_profile ? bi.outside_profile.map((p) => p.slice()) : offsetLine(inner, 0.05);
-    return { outer, inner, teeth: [[1.2, -0.02], (bi.tooth_tip || [1.528, 0.04]).slice(), [1.2, 0.12]], width: 2 * bi.half_width, sideWidth: bi.width_over_side_cutters || 2 * bi.half_width + 0.14 };
+    // the teeth: a wedge from the cutting edge out to the tips. Newer data says where the cutting edge is and which way
+    // the teeth run (along the bucket's bottom plate); older data: the v1 wedge along the bucket's x
+    const tip = (bi.tooth_tip || [1.528, 0.04]).slice(0, 2), ce = bi.cutting_edge_lip;
+    let teeth = [[1.2, -0.02], tip, [1.2, 0.12]];
+    if (ce) { const l = Math.hypot(tip[0] - ce[0], tip[1] - ce[1]) || 1, nx = -(tip[1] - ce[1]) / l * 0.07, ny = (tip[0] - ce[0]) / l * 0.07; teeth = [[ce[0] - nx, ce[1] - ny], tip, [ce[0] + nx, ce[1] + ny]]; }
+    // toothDeg: which way the teeth run in the bucket's own frame (cutting edge to tips), when the data says where the edge is
+    return { outer, inner, teeth, toothDeg: ce ? Math.atan2(tip[1] - ce[1], tip[0] - ce[0]) * 180 / Math.PI : undefined, width: 2 * bi.half_width, sideWidth: bi.width_over_side_cutters || 2 * bi.half_width + 0.14 };
   }
   const KB = 1.528 / 1.47;
   const outer = chaikin([[-0.1, 0.22], [-0.06, 0.66], [0.15, 0.97], [0.55, 1.03], [0.95, 0.72], [1.22, 0.08]], 3).map(([x, z]) => [x * KB, z * KB]);
@@ -649,7 +872,7 @@ export class Bucket {
     const c = this.cav.reduce((s, p) => [s[0] + p[0] / this.cav.length, s[1] + p[1] / this.cav.length], [0, 0]);
     if ((c[0] - this.E1[0]) * nxm + (c[1] - this.E1[1]) * nym > 0) { nxm = -nxm; nym = -nym; }   // ...pointing out of it
     this.nOut = [nxm, nym];
-    this.lipLocal = [1.528, 0.04];                                        // tooth tips
+    this.lipLocal = profile.teeth[1].slice();                             // tooth tips
     this.cavityArea = polyArea(this.cav);
     this.struck = this.cavityArea * this.W;                               // level-full capacity (loose m3)
 
@@ -669,7 +892,7 @@ export class Bucket {
 
     // state
     this.P = [0, 1.5, 0]; this.yaw = 0; this.curl = 0;     // pin position, heading, curl (deg: 0 teeth down, 90 mouth up, -90 mouth down)
-    this.fill = 0; this.fillTop = 0;                         // loose m3 carried, and how much of it is topsoil
+    this.fill = 0; this.fillTop = 0; this.fillSand = 0;      // loose m3 carried, and how much of it is topsoil, how much sand
     this.cap = 0; this.level = -9;
     this.force = 0; this.forceSmooth = 0;
     this.gEff = [0, -9.81, 0];
@@ -805,9 +1028,13 @@ export class Bucket {
 }
 
 // One fixed physics step for the bucket against a grid: cut, scoop or push, hold, spill. Returns force (N).
-const _o = { loose: 0, top: 0, bank: 0 };
-export function bucketStep(bk, grid, clods, dt, prev) {
+const _o = { loose: 0, top: 0, sand: 0, bank: 0 };
+// extra: more dirt grids the bucket works in, each in its own frame (a truck's box): { grid, toLocal(x, y, z) -> that grid's
+// frame, yaw: the frame's heading in rad, M: the frame's whole turn when it leans (see boxView), else null }. A rigid grid's bank is steel (the box floor) and
+// its solid cells are walls: the bucket moves only the loose dirt there, and dirt it pushes stops against the walls.
+export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   const B = bk.basis();
+  bk.cutStep = (bk.cutStep || 0) + 1;   // (the hollows a buried bucket holds last one step: see hollows())
   // velocity / acceleration of the pin (smoothed) for sloshing
   const P = bk.P;
   if (bk.Pprev) {
@@ -832,66 +1059,22 @@ export function bucketStep(bk, grid, clods, dt, prev) {
 
   bk.updateHold();
 
-  // footprint of the cutting shape on the grid
-  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
-  for (const p of bk.env) for (const s of [-bk.halfSide, bk.halfSide]) {
-    const w = bk.toWorld(p[0], p[1], s, B);
-    minX = Math.min(minX, w[0]); maxX = Math.max(maxX, w[0]); minZ = Math.min(minZ, w[2]); maxZ = Math.max(maxZ, w[2]); minY = Math.min(minY, w[1]);
-  }
-  const cx0 = Math.max(0, Math.floor((minX - grid.x0) / grid.dx)), cx1 = Math.min(grid.nx - 1, Math.ceil((maxX - grid.x0) / grid.dx));
-  const cz0 = Math.max(0, Math.floor((minZ - grid.z0) / grid.dx)), cz1 = Math.min(grid.nz - 1, Math.ceil((maxZ - grid.z0) / grid.dx));
-  let bankCut = 0, looseCut = 0, pushed = 0, contact = false, buried = 0;
-  if (cx0 <= cx1 && cz0 <= cz1) {
-    const hits = [];
-    let overlapAny = false;
-    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
-      const i = grid.idx(cx, cz), h = grid.surf(i);
-      if (h < minY) continue;
-      const col = bk.column(grid.wx(cx), grid.wz(cz), B);
-      if (!col) continue;
-      const amt = Math.min(h, col[1]) - col[0];
-      if (amt > buried) buried = amt;
-      if (amt > 1e-6) { hits.push(i, amt); overlapAny = true; }
-    }
-    contact = overlapAny;
-    if (overlapAny) {
-      // push direction: horizontal lip motion, else straight out from the bucket
-      let hx = vl[0], hz = vl[2], hl = Math.hypot(hx, hz);
-      const mask = new Set();
-      for (let k = 0; k < hits.length; k += 2) mask.add(hits[k]);
-      for (let k = 0; k < hits.length; k += 2) {
-        const i = hits[k], amt = hits[k + 1];
-        grid.removeTop(i, amt, _o);
-        bankCut += _o.bank; looseCut += _o.loose - _o.bank * SOIL.swell;
-        // in the ground the surrounding soil holds the load in, so a tilted bucket still fills its whole hollow
-        let room = Math.max(0, (scoop ? Math.max(bk.cap, bk.struck) : bk.cap) - bk.fill);
-        let toBucket = scoop ? Math.min(room, _o.loose) : 0;
-        if (toBucket > 0) {
-          const f = _o.top / _o.loose;
-          bk.fill += toBucket; bk.fillTop += toBucket * f;
-        }
-        const rest = _o.loose - toBucket;
-        if (rest > 1e-12) {
-          const f = _o.top / _o.loose;
-          // walk out of the footprint along the push direction and drop it there
-          let cx = i % grid.nx, cz = (i / grid.nx) | 0;
-          let dxp, dzp;
-          if (hl > 1e-3) { dxp = hx / hl; dzp = hz / hl; }
-          else { const c = bk.toWorld(0.6, 0.5, 0, B); dxp = grid.wx(cx) - c[0]; dzp = grid.wz(cz) - c[2]; const l = Math.hypot(dxp, dzp) || 1; dxp /= l; dzp /= l; }
-          let fx = cx, fz = cz, j = i;
-          for (let s = 1; s < 60; s++) {
-            const nxc = Math.round(cx + dxp * s), nzc = Math.round(cz + dzp * s);
-            if (!grid.inside(nxc, nzc)) break;
-            fx = nxc; fz = nzc; j = grid.idx(fx, fz);
-            if (!mask.has(j)) break;
-          }
-          // spread it like a small dozer berm (never all into one cell, which made spikes)
-          grid.depositRoll(grid.wx(fx) + dxp * 0.05, grid.wz(fz) + dzp * 0.05, rest, rest * f, 0.18);
-          pushed += rest;
-        }
-      }
-    }
-  }
+  const cut0 = cutGrid(bk, bk, B, grid, vl, scoop);
+  // past the grid's edge (3 Dec, Equipment Physics' find): firm ground the bucket bears on but never cuts
+  const off = offGridBank(bk, B, grid);
+  let contact = cut0.contact || off.over > 0;
+  const bankCut = cut0.bankCut + off.cut, looseCut = cut0.looseCut;
+  bk.biteCut = cut0.bankCut;   // m3 of firm ground cut on the grid this step (drawing only: js/bite.js)
+  // THE PLUNGE (2 Dec): how far the teeth have been pushed DOWN into firm ground (bk.pen, m). Driven straight down the
+  // ground "ahead" of the teeth is the bottom of the bucket's own cut, so the depth below reads nothing and a bucket
+  // shoved down into firm till went 2.5 m in at 3 to 4 m/s before anything pushed back. Now that push grows with how far
+  // it has gone down into the bank; it eases away when they stop going down (PLUNGE.relax s). down: how steeply they go
+  // down, 0 at PLUNGE.from (as steep as an ordinary angled bite, which has open ground ahead for the dirt to break out to:
+  // the cut model's), 1 at PLUNGE.full and steeper (straight down: nowhere to break out to)
+  const down = sp > 1e-3 ? Math.max(0, Math.min(1, (-vl[1] / sp - PLUNGE.from) / (PLUNGE.full - PLUNGE.from))) : 0;
+  if (contact && bankCut > 0 && down > 0) bk.pen = (bk.pen || 0) - down * vl[1] * dt;
+  else bk.pen = (bk.pen || 0) * Math.exp(-dt / PLUNGE.relax);
+  let buried = 0;
 
   // digging resistance, soil wedge maths (the "fundamental earthmoving equation" the pro sims use, simplified):
   // F = width x (soil weight x depth^2 x N_gamma + cohesion x depth x N_c), depth = how deep the bucket is buried.
@@ -908,6 +1091,22 @@ export function bucketStep(bk, grid, clods, dt, prev) {
     const gam = gLo + (gB - gLo) * bankShare, coh = SOIL.cohesionTill * bankShare;
     F = W * (gam * d * d * 1.6 + coh * d * 2.8);
     if (!scoop) F *= 1.3;   // shoving with the back of the bucket is harder than cutting with the teeth
+    // pushed down into it: the ground has no free face ahead to break out to, so it bears (PLUNGE)
+    // pushed down into it: the ground has no free face ahead to break out to, so it bears (PLUNGE). What bears is the
+    // firm ground under the bucket's leading face: the bank it cuts per metre it goes down, against a full face (loose
+    // dirt pouring into the hole over a buried bucket must not water that down)
+    const pe = Math.min(1.5, bk.pen || 0);
+    if (down > 0 && pe > 0) {
+      const fb = Math.min(1, bankCut / Math.max(1e-6, -vl[1] * dt) / (W * PLUNGE.face));
+      F = Math.max(F, W * (gB * pe * pe * 1.6 + SOIL.cohesionTill * fb * pe * PLUNGE.Nc) * down * (scoop ? 1 : 1.3));
+    }
+  }
+  // the other grids (a truck's box): the bucket seen from that grid's frame; only loose dirt there, so it pushes back by its weight
+  if (extra) for (const e of extra) {
+    const view = boxView(bk, B, e), r = cutGrid(bk, view, view.basis(), e.grid, view.vL(vl), scoop);
+    if (!r.contact) continue;
+    contact = true;
+    if (r.looseCut > 0) { const d = Math.min(1.5, r.buried); F += W * gLo * d * d * 1.6 * (scoop ? 1 : 1.3); }
   }
   bk.force = F;
   bk.forceSmooth += (F - bk.forceSmooth) * (1 - Math.exp(-dt / 0.15));
@@ -922,7 +1121,245 @@ export function bucketStep(bk, grid, clods, dt, prev) {
     const out = Math.min(over, rate * dt);
     spill(bk, clods, out, B, vl);
   }
+  // crumbs off the side plates: a load heaped above them sheds a few while the bucket curls and swings (see shed)
+  if (!contact) shed(bk, clods, B, dt); else { bk.curlWas = bk.curl; bk.aLWas = null; }
   return bk.forceSmooth;
+}
+
+// CRUMBS (3 Dec). A load heaped above the side plates doesn't ride perfectly still: as the bucket curls up out of the
+// ground and swings, crumbs roll off the heap over the side plates and fall. Real dirt taken from the load (it lands
+// where it falls and is counted, like spill()): at most about 12 litres a second, only from a load past 75% of
+// level-full, more the higher the heap and the faster the bucket curls or the harder it jolts (a steady swing is no jolt);
+// a scoop curled up and swung loses a few litres.
+// Its own repeatable random numbers (a hash of the step count), so the rest of the dig's random draws don't shift.
+export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80 };
+function shed(bk, clods, B, dt) {
+  const was = bk.curlWas === undefined ? bk.curl : bk.curlWas; bk.curlWas = bk.curl;
+  // what the load feels: the pin's acceleration in the bucket's own frame. A steady swing's pull outward is steady there
+  // (the load just leans on its side plate: _hold's sideLost has that); a jolt is that changing
+  const a = bk.aSmooth, aL = [a[0] * B.ex[0] + a[1] * B.ex[1] + a[2] * B.ex[2], a[0] * B.ey[0] + a[1] * B.ey[1] + a[2] * B.ey[2], a[0] * B.ez[0] + a[1] * B.ez[1] + a[2] * B.ez[2]];
+  const aw = bk.aLWas || aL; bk.aLWas = aL;
+  // tipping toward the dump (the mouth turned away from straight up): the pour over the lip is spill()'s, not crumbs over
+  // the sides (checker: 5.8 litres a dump went over the side plates as the bucket opened)
+  if (!(bk.fill > 0) || bk.edges.mouthUp < 0.4) return;
+  const heap = (bk.fill - SHED.heap * bk.struck) / bk.struck;
+  if (!(heap > 0)) return;
+  // curling IN only (opening it is the dump); the curl can wrap a whole turn as the mouth passes straight up on a tilted
+  // machine (checker: +86 to -265 deg in one step), so the change is taken the short way round
+  const dc = ((bk.curl - was) % 360 + 540) % 360 - 180;
+  const shake = Math.min(1, Math.max(0, dc) / dt / SHED.curl + Math.hypot(aL[0] - aw[0], aL[1] - aw[1], aL[2] - aw[2]) / dt / SHED.jerk);
+  if (!(shake > 0.05)) return;
+  bk.shedCarry = (bk.shedCarry || 0) + SHED.rate * Math.min(1, heap / SHED.full) * shake * dt;
+  let k = 0;
+  const rr = () => { let h = Math.imul(bk.cutStep ^ 0x5bd1e995, 0x27d4eb2d) + Math.imul(++k, 0x165667b1); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h ^= h >>> 12; return (h >>> 0) / 4294967296; };
+  const f0 = bk.fillTop / bk.fill, f = f0 > 0 ? Math.min(1, f0) : 0;   // the topsoil share (a bad number: none, never a broken crumb)
+  const fs0 = (bk.fillSand || 0) / bk.fill, fs = fs0 > 0 ? Math.min(1, fs0) : 0;   // and the sand share
+  const vp = bk.vPrev || [0, 0, 0], ez = B.ez, jit = () => (rr() - 0.5) * 0.2;
+  for (let guard = 0; guard < 20; guard++) {
+    const r = 0.02 + 0.025 * rr();
+    let v = (4 / 3) * Math.PI * r * r * r;
+    if (v > bk.shedCarry) break;   // not a whole crumb's worth yet: keep it for the next steps
+    v = Math.min(v, bk.fill);
+    // off the heap's flank (along the mouth, a little above it), just outside a side plate, nudged outward
+    const s = rr() < 0.5 ? -1 : 1, t = 0.25 + 0.6 * rr(), h = 0.02 + 0.12 * rr(), out = 0.15 + 0.25 * rr();
+    const q = bk.toWorld(bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t + bk.nOut[0] * h, bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t + bk.nOut[1] * h, s * (bk.halfSide + r), B);
+    if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * out + jit(), vp[1] + jit(), vp[2] + ez[2] * s * out + jit(), v, v * f, v * fs)) { bk.shedCarry = 0; break; }
+    bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f); bk.fillSand = Math.max(0, (bk.fillSand || 0) - v * fs); bk.shedCarry -= v;
+    bk.shedTotal = (bk.shedTotal || 0) + v;   // tests only: loose m3 shed so far
+    if (bk.fill < 1e-12) { bk.fill = 0; bk.fillTop = 0; bk.fillSand = 0; break; }
+  }
+}
+
+// the bucket as seen from another grid's frame e (bucketStep's extra): its pin in that frame, turned as that frame sees it.
+// e.M (the frame's turn in the world, row by row) when it leans: then the bucket's own axes as that frame sees them, which
+// may tilt it sideways too, so its columns are found the general way (columnAny). vL(v): a world direction in that frame
+export function boxView(bk, B, e) {
+  const view = Object.create(bk);
+  view.P = e.toLocal(bk.P[0], bk.P[1], bk.P[2]);
+  if (e.M) {
+    const M = e.M, tx = (v) => [M[0] * v[0] + M[3] * v[1] + M[6] * v[2], M[1] * v[0] + M[4] * v[1] + M[7] * v[2], M[2] * v[0] + M[5] * v[1] + M[8] * v[2]];
+    const VB = { ex: tx(B.ex), ey: tx(B.ey), ez: tx(B.ez) };
+    view.basis = () => VB; view.column = columnAny; view.vL = tx;
+  } else {
+    view.yaw = bk.yaw - e.yaw;
+    const c = Math.cos(e.yaw), s = Math.sin(e.yaw);
+    view.vL = (v) => [v[0] * c - v[2] * s, v[1], v[0] * s + v[2] * c];
+  }
+  return view;
+}
+// Bucket.column for a bucket turned any way at all (axes B.ex, B.ey, B.ez, any turn): where a vertical line at (X, Z) passes
+// through the cutting shape, [bottom, top] heights, or null. `this`: the bucket (its P, env, halfSide). With no side tilt
+// it is the same sums as Bucket.column
+function columnAny(X, Z, B) {
+  const dx = X - this.P[0], dz = Z - this.P[2], ex = B.ex, ey = B.ey, ez = B.ez;
+  const ax = dx * ex[0] + dz * ex[2], ay = dx * ey[0] + dz * ey[2], az = dx * ez[0] + dz * ez[2];   // the line's local point at height P.y
+  const bx = ex[1], by = ey[1], bz = ez[1];                                                          // its local change per metre up
+  let t0 = -1e9, t1 = 1e9;
+  if (Math.abs(bz) < 1e-12) { if (Math.abs(az) > this.halfSide) return null; }                       // across: between the side plates
+  else { let a = (-this.halfSide - az) / bz, b = (this.halfSide - az) / bz; if (a > b) { const t = a; a = b; b = t; } t0 = a; t1 = b; }
+  const E = this.env;
+  for (let i = 0; i < E.length; i++) {
+    const p = E[i], q = E[(i + 1) % E.length], ux = q[0] - p[0], uy = q[1] - p[1];
+    const num = ux * (ay - p[1]) - uy * (ax - p[0]);   // >= 0 inside
+    const den = ux * by - uy * bx;
+    if (Math.abs(den) < 1e-12) { if (num < 0) return null; continue; }
+    const t = -num / den;
+    if (den > 0) { if (t > t0) t0 = t; } else { if (t < t1) t1 = t; }
+    if (t0 > t1) return null;
+  }
+  return [this.P[1] + t0, this.P[1] + t1];
+}
+// A bucket under the dirt: a height field has no room for a hollow, so the first step under it cuts the bucket's whole
+// column and the dirt over it comes down by as much. The hollow the bucket holds is kept here, cell by cell, for the next
+// step ([bottom, top] of the bucket's own space in the column; the height field is that much short of the dirt's real
+// top there): a bucket standing still in the dirt then cuts nothing more, and a moving one only what it newly sweeps.
+// (Without it a still, buried bucket cut its whole volume again every step and shoved it round itself: dirt spikes.)
+// hollows(bk, grid, x0, z0, w, h): { was: last step's hollows (null if there was no step just before, or the bucket was
+// moved there rather than driven), now: this step's, all none, over the bucket's footprint cells x0.., z0.. }
+const NO_HOLLOWS = new WeakMap();
+function hollows(bk, grid, x0, z0, w, h) {
+  let all = NO_HOLLOWS.get(bk); if (!all) { all = new WeakMap(); NO_HOLLOWS.set(bk, all); }
+  let st = all.get(grid);
+  if (!st) { st = { step: -9, P: [0, 0, 0], cur: null, A: { lo: new Float64Array(0), hi: new Float64Array(0) }, B: { lo: new Float64Array(0), hi: new Float64Array(0) } }; all.set(grid, st); }
+  const P = bk.P, moved = Math.hypot(P[0] - st.P[0], P[1] - st.P[1], P[2] - st.P[2]);
+  const was = st.step === bk.cutStep - 1 && moved < 0.25 ? st.cur : null, now = st.cur === st.A ? st.B : st.A, n = w * h;
+  if (now.lo.length < n) { now.lo = new Float64Array(n * 2); now.hi = new Float64Array(n * 2); }
+  now.x0 = x0; now.z0 = z0; now.w = w; now.h = h; now.lo.fill(NaN, 0, n);
+  st.cur = now; st.step = bk.cutStep; st.P[0] = P[0]; st.P[1] = P[1]; st.P[2] = P[2];
+  return { was, now };
+}
+// cut the bucket's shape out of one grid: what it takes goes into the bucket (scooping, if there is room) or is pushed out of
+// its way. bk holds the load; geo is the bucket as seen in this grid's frame (bk itself on the ground grid) and B its basis.
+function cutGrid(bk, geo, B, grid, vl, scoop) {
+  const res = { bankCut: 0, looseCut: 0, contact: false, buried: 0 };
+  // footprint of the cutting shape on the grid
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
+  for (const p of geo.env) for (const s of [-geo.halfSide, geo.halfSide]) {
+    const w = geo.toWorld(p[0], p[1], s, B);
+    minX = Math.min(minX, w[0]); maxX = Math.max(maxX, w[0]); minZ = Math.min(minZ, w[2]); maxZ = Math.max(maxZ, w[2]); minY = Math.min(minY, w[1]);
+  }
+  const cx0 = Math.max(0, Math.floor((minX - grid.x0) / grid.dx)), cx1 = Math.min(grid.nx - 1, Math.ceil((maxX - grid.x0) / grid.dx));
+  const cz0 = Math.max(0, Math.floor((minZ - grid.z0) / grid.dx)), cz1 = Math.min(grid.nz - 1, Math.ceil((maxZ - grid.z0) / grid.dx));
+  if (cx0 > cx1 || cz0 > cz1) return res;
+  const solid = grid.solid, steelFloor = grid.rigid, hits = [], touch = [];
+  // a bucket standing still where it stood the step before (teeth and pin both under STILL m/s, and its hollows from that
+  // step kept: one put down somewhere new cuts its first step as ever) takes nothing new: whatever is inside it now is dirt that
+  // slid in round it, and cutting that pushed it out beside the bucket, where it slid straight back in (2 Dec: a still
+  // bucket half in the ground churned 4 m3 a second; it was always so, the plunge just left buckets there more often)
+  const pv = bk.vPrev, still = Math.hypot(vl[0], vl[1], vl[2]) < STILL && (!pv || Math.hypot(pv[0], pv[1], pv[2]) < STILL);
+  const H = hollows(bk, grid, cx0, cz0, cx1 - cx0 + 1, cz1 - cz0 + 1), was = H.was, now = H.now;
+  for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+    const i = grid.idx(cx, cz);
+    if (solid && solid[i]) continue;              // a wall: steel, the bucket never cuts it
+    let h = grid.surf(i), hLo = NaN, hHi = NaN;
+    if (was) { const ax = cx - was.x0, az = cz - was.z0; if (ax >= 0 && az >= 0 && ax < was.w && az < was.h) { const k = az * was.w + ax; hLo = was.lo[k]; hHi = was.hi[k]; } }
+    if (h > hLo + 1e-9) h += hHi - hLo; else hLo = NaN;   // the dirt's real top over the bucket's hollow (gone if it caved in)
+    // ...and gone if that dirt would stand over all its neighbours' real tops steeper than clay holds (2 Dec: the dirt a
+    // plunge heaped over the bucket's edge stayed "over its back" in one cell after the cells round it had lost theirs,
+    // a lone column 30 cm high inside the bucket). Only a void caves, so no dirt is lost or made
+    if (hLo === hLo && h - realTopNear(grid, was, cx, cz) > grid.dx * HOLD_TAN) { h = grid.surf(i); hLo = NaN; }
+    if (h < minY) continue;
+    const col = geo.column(grid.wx(cx), grid.wz(cz), B);
+    if (!col) continue;
+    if (col[0] < h + 0.02) touch.push(i);         // the bucket sits in this cell's dirt: no place to drop what it pushes
+    // a steel floor is never cut: only the loose dirt above it
+    const lo = steelFloor ? Math.max(col[0], grid.bank[i]) : col[0], hi = Math.min(h, col[1]);
+    let amt = hi - lo;
+    if (amt <= 1e-6) continue;
+    if (amt > res.buried) res.buried = amt;       // how deep the bucket is in it (the digging force), hollow or not
+    res.contact = true;
+    if (hLo === hLo) amt -= Math.max(0, Math.min(hi, hHi) - Math.max(lo, hLo));   // its own hollow from the step before: no dirt in it
+    if (steelFloor) amt = Math.min(grid.loose[i], amt);
+    if (h > col[1] + 1e-9) { const k = (cz - cz0) * now.w + cx - cx0; now.lo[k] = lo; now.hi[k] = col[1]; }   // dirt over its top: a hollow
+    if (amt > 1e-6 && !(still && was)) hits.push(i, amt);
+  }
+  if (!hits.length) return res;
+  // push direction: horizontal lip motion, else straight out from the bucket
+  let hx = vl[0], hz = vl[2], hl = Math.hypot(hx, hz);
+  // the cells it cuts AND every cell its body sits in: what it pushes walks out past them all (only the cut ones before 2 Dec:
+  // dirt landed in a cell the bucket stood in but had nothing to cut that step, inside the bucket, and was cut again, over
+  // and over, standing 30 to 50 cm over the cut round it)
+  const mask = new Set(touch);
+  for (let k = 0; k < hits.length; k += 2) mask.add(hits[k]);
+  for (let k = 0; k < hits.length; k += 2) {
+    const i = hits[k], amt = hits[k + 1];
+    grid.removeTop(i, amt, _o);
+    res.bankCut += _o.bank; res.looseCut += _o.loose - _o.bank * SOIL.swell;
+    // in the ground the surrounding soil holds the load in, so a tilted bucket still fills its whole hollow
+    let room = Math.max(0, (scoop ? Math.max(bk.cap, bk.struck) : bk.cap) - bk.fill);
+    let toBucket = scoop ? Math.min(room, _o.loose) : 0;
+    if (toBucket > 0) {
+      const f = _o.top / _o.loose, fs = _o.sand / _o.loose;
+      bk.fill += toBucket; bk.fillTop += toBucket * f; if (fs > 0) bk.fillSand = (bk.fillSand || 0) + toBucket * fs;
+    }
+    const rest = _o.loose - toBucket;
+    if (rest > 1e-12) {
+      const f = _o.top / _o.loose, fs = _o.sand / _o.loose;
+      // walk out of the footprint along the push direction and drop it there
+      let cx = i % grid.nx, cz = (i / grid.nx) | 0;
+      let dxp, dzp;
+      if (hl > 1e-3) { dxp = hx / hl; dzp = hz / hl; }
+      else { const c = geo.toWorld(0.6, 0.5, 0, B); dxp = grid.wx(cx) - c[0]; dzp = grid.wz(cz) - c[2]; const l = Math.hypot(dxp, dzp) || 1; dxp /= l; dzp /= l; }
+      let fx = cx, fz = cz, j = i, open = false;
+      for (let s = 1; s < 60; s++) {
+        const nxc = Math.round(cx + dxp * s), nzc = Math.round(cz + dzp * s);
+        if (!grid.inside(nxc, nzc)) break;
+        const n = grid.idx(nxc, nzc);
+        if (solid && solid[n]) break;             // up against a wall
+        fx = nxc; fz = nzc; j = n;
+        if (!mask.has(j)) { open = true; break; }
+      }
+      // pinned between the bucket and a wall: it squeezes out round the bucket, to the nearest cell the bucket is not in
+      if (!open && solid) { const n = openNear(grid, mask, fx, fz, 10); if (n >= 0) { fx = n % grid.nx; fz = (n / grid.nx) | 0; } }
+      // spread it like a small dozer berm (never all into one cell, which made spikes)
+      grid.depositRoll(grid.wx(fx) + dxp * 0.05, grid.wz(fz) + dzp * 0.05, rest, rest * f, 0.18, true, rest * fs);
+    }
+  }
+  return res;
+}
+// Past the grid's edge there is no dirt in the books, only the undisturbed ground the site sits in, at the edge's height.
+// A bucket reaching over the edge found nothing there to bear on: pushed down near the edge it went in 0.6 to 2.7 m
+// (19.5 cm anywhere else), its back hanging out over nothing. Now that ground is firm bank for the bucket's push alone:
+// nothing is cut or moved (the books never see it), and only what the bucket newly pushes into counts each step, as with
+// a real cut (bk.offPrev: the overlap the step before), so it bears going in and lets go coming out.
+// Returns { cut: m3 of bank newly pushed into this step, over: m3 of the bucket inside it now }.
+const OFF_SLACK = 0.0015;
+function offGridBank(bk, B, grid) {
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
+  for (const p of bk.env) for (const s of [-bk.halfSide, bk.halfSide]) {
+    const w = bk.toWorld(p[0], p[1], s, B);
+    minX = Math.min(minX, w[0]); maxX = Math.max(maxX, w[0]); minZ = Math.min(minZ, w[2]); maxZ = Math.max(maxZ, w[2]); minY = Math.min(minY, w[1]);
+  }
+  const dx = grid.dx, cx0 = Math.floor((minX - grid.x0) / dx), cx1 = Math.ceil((maxX - grid.x0) / dx);
+  const cz0 = Math.floor((minZ - grid.z0) / dx), cz1 = Math.ceil((maxZ - grid.z0) / dx);
+  let over = 0;
+  if (cx0 < 0 || cz0 < 0 || cx1 >= grid.nx || cz1 >= grid.nz) {
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+      if (grid.inside(cx, cz)) continue;
+      const x = grid.wx(cx), z = grid.wz(cz), h = grid.ground;   // the ground drawn past the edge stays at ground level, whatever is piled or dug at the edge (checker 38: a pile's height there made a floor in the air)
+      if (h < minY) continue;
+      const col = bk.column(x, z, B);
+      if (!col) continue;
+      const amt = Math.min(h, col[1]) - col[0];
+      if (amt > 1e-6) over += amt * grid.A;
+    }
+  }
+  // slack of OFF_SLACK m3: the 5 cm sampling makes the overlap wobble by up to about 1 litre from step to step as the bucket
+  // moves sideways; without it every upward wobble counted as a fresh push (checker 38: 0-47 kN flicker on a steady drag)
+  const prev = bk.offPrev || 0, cut = Math.max(0, over - prev);
+  bk.offPrev = Math.min(Math.max(prev, over), over + OFF_SLACK);
+  return { cut, over };
+}
+// the nearest cell within R cells of (cx, cz) that is neither wall nor under the bucket (-1: none)
+function openNear(grid, mask, cx, cz, R) {
+  let best = -1, bd = 1e9;
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    const x = cx + dx, z = cz + dz;
+    if (!grid.inside(x, z)) continue;
+    const k = grid.idx(x, z), d = dx * dx + dz * dz;
+    if (d < bd && !grid.solid[k] && !mask.has(k)) { bd = d; best = k; }
+  }
+  return best;
 }
 
 function spill(bk, clods, vol, B, vl) {
@@ -941,7 +1378,7 @@ function spill(bk, clods, vol, B, vl) {
     if (v > bk.spillCarry) v = bk.spillCarry;
     if (bk.fill <= 0) break;
     v = Math.min(v, bk.fill);
-    const f = bk.fill > 0 ? bk.fillTop / bk.fill : 0;
+    const f = bk.fill > 0 ? bk.fillTop / bk.fill : 0, fs = bk.fill > 0 ? Math.min(1, (bk.fillSand || 0) / bk.fill) : 0;
     // where it leaves: along the mouth when tipped right over, else over the lower edge
     let lx, ly;
     if (pour) { const t = rand(); lx = bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t; ly = bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t; }
@@ -954,12 +1391,12 @@ function spill(bk, clods, vol, B, vl) {
     if (sideShare > 0 && rand() < sideShare) {   // off the top of the heap, over the downhill side plate, flung sideways
       const t = rand(), s = bk.sideDown, h = 0.08 + rand() * 0.2, ez = B.ez;
       const q = bk.toWorld(bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t + bk.nOut[0] * h, bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t + bk.nOut[1] * h, s * (bk.halfSide + r), B);
-      if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * 0.6 + jit(), vp[1] + jit(), vp[2] + ez[2] * s * 0.6 + jit(), v, v * f)) break;
-    } else if (!clods.spawn(p[0], p[1], p[2], vp[0] + no[0] * 0.4 + jit(), vp[1] + no[1] * 0.4 + jit(), vp[2] + no[2] * 0.4 + jit(), v, v * f)) break;
-    bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f);
+      if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * 0.6 + jit(), vp[1] + jit(), vp[2] + ez[2] * s * 0.6 + jit(), v, v * f, v * fs)) break;
+    } else if (!clods.spawn(p[0], p[1], p[2], vp[0] + no[0] * 0.4 + jit(), vp[1] + no[1] * 0.4 + jit(), vp[2] + no[2] * 0.4 + jit(), v, v * f, v * fs)) break;
+    bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f); if (fs > 0) bk.fillSand = Math.max(0, bk.fillSand - v * fs);
     bk.spillCarry -= v;
   }
-  if (bk.fill < 1e-12) { bk.fill = 0; bk.fillTop = 0; }
+  if (bk.fill < 1e-12) { bk.fill = 0; bk.fillTop = 0; bk.fillSand = 0; }
   if (bk.spillCarry < 0) bk.spillCarry = 0;
 }
 

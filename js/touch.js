@@ -61,13 +61,18 @@ export class TouchUI {
     mid.append(this.TL.el, this.TR.el);
     const honk = document.createElement('div'); honk.id = 'honkBtn'; honk.textContent = 'HONK';
     honk.addEventListener('pointerdown', (e) => { e.preventDefault(); controls.events.push('honk'); });
-    root.append(this.L.el, mid, this.R.el, honk);
+    // the travel speed: a round button left of the track levers, as HONK is right of them (the turtle / rabbit switch)
+    const travel = document.createElement('div'); travel.id = 'travelBtn';
+    travel.addEventListener('pointerdown', (e) => { e.preventDefault(); controls.events.push('travel'); });
+    this.bTravel = travel;
+    root.append(this.L.el, mid, this.R.el, honk, travel);
     document.body.append(root);
     // extra buttons next to Auto dig / Start over
     const bar = document.getElementById('buttons');
     const btn = (label, ev, cls = 'off') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = () => (ev === 'togglePattern' ? controls.togglePattern() : controls.events.push(ev)); bar.insertBefore(b, bar.lastChild); return b; };
     this.bCab = btn('Cab', 'KeyC'); this.bPat = btn(controls.pattern, 'togglePattern');
     this.bCab.textContent = 'Cab view'; this.bPat.classList.add('pat');   // plain words: 'Layout ISO' is drawn by the page's style sheet
+    this.travel('fast');
     if (document.documentElement.requestFullscreen) {
       const f = document.createElement('button'); f.textContent = 'Full screen'; f.className = 'off';
       f.onclick = async () => { try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (e) { /* not on this phone */ } };
@@ -76,6 +81,8 @@ export class TouchUI {
     document.getElementById('hud').addEventListener('click', () => document.body.classList.toggle('hudmin'));
     this.labels();
   }
+  // the travel speed button: what the operator picked (the motors may be in slow for now, working hard: the HUD says so)
+  travel(want) { if (this.bTravel) { const slow = want === 'slow'; this.bTravel.innerHTML = `<span>${slow ? '\u{1F422}' : '\u{1F407}'}</span><span>${slow ? 'Slow' : 'Fast'}</span>`; this.bTravel.classList.toggle('slow', slow); } }
   labels() {
     const p = LABELS[this.controls.pattern];
     for (const [s, names] of [[this.L, p.L], [this.R, p.R]]) ['up', 'down', 'left', 'right'].forEach((d, i) => { s.el.querySelector(`.lab.${d}`).textContent = names[i]; });

@@ -4,14 +4,17 @@
 //   playing : the player's own dig (Free dig), or a test address (?shot, ?play, ?demo) that boots straight in as before
 //   demo    : Watch demo: digs and hauls by itself to the dump yard until the yard is full or the pit is done
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
-//   ended   : the demo's end card; the sim stands still
-import { SOIL } from './dirt.js?b=505fb6ba4c';
-import { DemoCam } from './democam.js?b=505fb6ba4c';
-import { Lesson } from './lesson.js?b=505fb6ba4c';
+//   ended   : the demo's end card, or a job's statement; the sim stands still
+//   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
+import { SOIL } from './dirt.js?b=71e69e1bf4';
+import { DemoCam } from './democam.js?b=71e69e1bf4';
+import { Lesson } from './lesson.js?b=71e69e1bf4';
+import { JOBS, RATES } from './job.js?b=71e69e1bf4';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
 function writeSave(s) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* storage blocked: settings last until the page closes */ } }
+const money = (v) => `${v < 0 ? '\u2212' : ''}$${Math.abs(Math.round(v)).toLocaleString('en-CA')}`;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export class Menu {
@@ -88,11 +91,13 @@ export class Menu {
   // a fresh run: ground and yard back to new, clock at zero, out of the cab, digging mode, camera to the overview, truck home
   startRun(kind) {
     const a = this.a;
+    a.endJob(); this.jobEnd = null;   // a new run leaves any job unfinished and unpaid
     a.setCab(false); a.input.drive = false; a.input.keys.clear();
-    if (a.input.touch && a.input.touch.bCab) a.input.touch.bCab.classList.remove('off');
-    if (a.truck) a.truck.yardMode = kind !== 'free' || a.Q.has('yard');
+    if (a.input.touch && a.input.touch.bCab) a.input.touch.bCab.classList.add('off');
+    for (const t of a.fleet ? a.fleet.trucks : [a.truck]) if (t) t.yardMode = (kind !== 'free' && kind !== 'job') || a.Q.has('yard');   // a job's loads leave the site
     a.reset();
-    a.setAuto(kind !== 'free');
+    if (kind === 'job') a.startJob(this.jobId, this.hire || 1);
+    a.setAuto(kind !== 'free' && kind !== 'job');
     a.zeroClock();
     a.view('overview');
     this.cam.reset(); this.endInfo = null; this.lessonEnd(null);
@@ -131,6 +136,12 @@ export class Menu {
     const tonnes = t ? (t.yardMode ? t.yardM3 * SOIL.bankDensity / SOIL.swell : t.hauled * SOIL.bankDensity) / 1000 : 0;
     this.endInfo = { reason, long: Math.max(L, W), wide: Math.min(L, W), deep, dug: tot.dug, loads, tonnes, t: a.t, lost };
     this.setMode('ended');
+  }
+
+  // the player says the job is done: the builder checks the floor and pays (the statement), the company books it
+  finishJob() {
+    if (this.kind !== 'job' || !this.a.jobs.on) return;
+    this.jobEnd = this.a.finishJob(); this.setMode('ended');
   }
 
   startLesson() { this.startRun('free'); this.lesson.start(this.device); document.body.classList.add('lesson'); }
@@ -180,7 +191,7 @@ export class Menu {
     const c = e.code;
     if (!this.screen) {
       if (c === 'Escape' && (this.mode === 'playing' || this.mode === 'demo')) { e.preventDefault(); this.pause(); return; }
-      if (this.lesson.on && (c === 'Space' || c === 'KeyR')) { e.preventDefault(); e.stopImmediatePropagation(); return; }   // the lesson: no auto dig, no wiping it
+      if (this.lesson.on && (c === 'Space' || c === 'KeyR' || c === 'Tab')) { e.preventDefault(); e.stopImmediatePropagation(); return; }   // the lesson: no auto dig, no wiping it, no switching to driving
       if (this.mode === 'demo' && (c === 'Space' || c === 'Tab')) { e.preventDefault(); e.stopImmediatePropagation(); this.askTakeOver(); }   // auto dig off or drive mode: same question as a lever
       return;
     }
@@ -210,7 +221,11 @@ export class Menu {
     if (k === 'free') this.startRun('free');
     else if (k === 'demo' || k === 'again') this.startRun('demo');
     else if (k === 'menu') this.startRun('menu');
+    else if (k === 'jobs' && this.mode !== 'menu') { this.startRun('menu'); this.show('jobs'); }   // from a statement: back to the job list
     else if (k === 'howto' || k === 'settings' || k === 'jobs' || k === 'main') this.show(k);
+    else if (k === 'job') { this.jobId = v; this.startRun('job'); }
+    else if (k === 'trucks') { this.hire = Math.max(1, Math.min(3, +v || 1)); this.show('jobs'); }   // how many rock trucks the next job hires
+    else if (k === 'finish') this.finishJob();
     else if (k === 'dev') { this.howDev = v; this.show('howto', true); }
     else if (k === 'resume') this.resume();
     else if (k === 'over') { this.back = 'pause'; this.show('confirm'); }
@@ -256,18 +271,31 @@ export class Menu {
     return `<div class="col"><div class="title"><img src="icons/app-icon-180-v4.png" alt=""><div><h2>Dirt Sandbox</h2><p>Dig it like the real thing.</p></div></div>
       <div class="list">
       <button class="big" data-act="free">Free dig<small>Your machine, your hole, no clock</small></button>
-      <button class="big soon" data-act="jobs">Jobs<small>Coming soon: the basement job</small></button>
+      <button class="big" data-act="jobs">Jobs<small>Dig a basement to grade and get paid</small></button>
       <button class="big" data-act="demo">Watch demo<small>The operator digs, the truck hauls</small></button>
       <button class="big" data-act="howto">How to play<small>Your controls and the horn</small></button>
       <button class="big" data-act="settings">Settings<small>Levers, sound, demo speed</small></button></div></div>`;
   }
   page_jobs() {
-    return `<div class="col"><h3>Jobs: coming soon</h3><p>The first job will be a basement for a house: dig the hole to the right depth, keep the black topsoil and the clay in their own piles, and truck the rest away. It is not built yet.</p>
+    const co = this.a.jobs.company, d = co.d, star = (n) => '\u2605'.repeat(n) + '\u2606'.repeat(3 - n);
+    const cards = JOBS.map((j) => `<div class="job"><b>${esc(j.name)}</b><p>${esc(j.brief)}</p>
+        <div class="kv"><span>Contract</span><b>${money(j.price)}</b></div><div class="kv"><span>Schedule</span><b>${j.hours} hours</b></div>
+        <div class="kv"><span>Your best</span><b class="stars">${star(d.best[j.id] || 0)}</b></div>
+        <p class="note">Rock trucks to hire, $${RATES.truck} an hour each for the whole job. The dump is 8 minutes away and back: one truck keeps you waiting, three keep you loading.</p>
+        <div class="row" style="justify-content:flex-start;gap:6px">${[1, 2, 3].map((n) => `<button class="mid" style="min-width:5.5em${(this.hire || 1) === n ? ';outline:3px solid #fff' : ';opacity:.6'}" data-act="trucks:${n}">${n} truck${n > 1 ? 's' : ''}</button>`).join('')}</div>
+        ${co.open(j.id) ? `<button class="mid" data-act="job:${j.id}">Start this job</button>` : '<p class="note">Opens when the job before it is done.</p>'}</div>`).join('');
+    return `<div class="col"><h3>Jobs</h3>
+      <div class="kv"><span>Company balance</span><b>${money(d.balance)}</b></div>
+      ${d.loan > 0 ? `<div class="kv"><span>Owed to the bank</span><b>${money(d.loan)}</b></div>` : ''}
+      ${d.folds ? `<p class="note">The company has folded ${d.folds === 1 ? 'once' : `${d.folds} times`}.</p>` : ''}
+      ${cards}
+      <p class="note">Stars: two for a floor within 5 cm of grade and nothing dug too deep, the third for finishing on schedule. A strike or a tip-over takes one. Money and stars are saved on this device.</p>
       <div class="row"><button class="mid" data-act="main">Back</button></div></div>`;
   }
   page_pause() {
     return `<div class="col"><h3>Paused</h3><div class="list">
       <button class="big" data-act="resume">Resume</button>
+      ${this.kind === 'job' ? '<button class="big" data-act="finish">Finish the job<small>the builder checks the floor and pays</small></button>' : ''}
       <button class="big" data-act="over">Start over<small>asks first</small></button>
       <button class="big" data-act="menu">Main menu</button></div></div>`;
   }
@@ -283,7 +311,22 @@ export class Menu {
     return `<div class="col"><h3>That is the basics</h3><p>You can dig, load the truck and send it off to dump. Keep digging, or watch the demo to see how a whole job goes.</p>
       <div class="row"><button class="mid" data-act="resume">Keep digging</button><button class="mid" data-act="menu">Main menu</button></div></div>`;
   }
+  // a job's end: the statement (every cost line, profit or loss), the stars, and the company's balance before and after
+  page_statement() {
+    const r = this.jobEnd, st = r.st, f = r.floor, b = r.book, star = '\u2605'.repeat(r.stars) + '\u2606'.repeat(3 - r.stars);
+    const lines = st.rows.map((x) => `<div class="kv"><span>${esc(x.what)}<small>${esc(x.note)}</small></span><b class="${x.amount < 0 ? 'neg' : ''}">${money(x.amount)}</b></div>`).join('');
+    const event = b.event === 'loan' ? `<p class="why">The company went under zero. The bank lent you ${money(b.lent)} to keep going; half of every later profit pays it back. Go under again and the company folds.</p>`
+      : b.event === 'folded' ? `<p class="why">The company went under zero a second time and folded: the money and the equipment are gone. You start again at the first job with ${money(b.after)}. Your best stars are kept.</p>` : '';
+    return `<div class="col"><h3>Job statement</h3><p>${esc(r.job.name)}</p><p class="stars">${star}</p>
+      <p>Floor on grade: <b>${(f.share * 100).toFixed(0)}%</b>${f.overDig > 0.05 ? ` \u00b7 dug too deep: <b>${f.overDig.toFixed(1)} m\u00b3</b>` : ''} \u00b7 time: <b>${st.hours.toFixed(1)} h</b> of ${r.job.hours} h</p>
+      <div class="stmt">${lines}<div class="kv total"><span>${st.profit >= 0 ? 'Profit' : 'Loss'}</span><b class="${st.profit < 0 ? 'neg' : 'pos'}">${money(st.profit)}</b></div></div>
+      ${b.repaid ? `<p>Paid back to the bank from this job: <b>${money(b.repaid)}</b></p>` : ''}
+      <div class="kv"><span>Company balance</span><b>${money(b.before)} \u2192 ${money(b.after)}</b></div>
+      ${event}
+      <div class="row"><button class="mid" data-act="job:${r.job.id}">Do the job again</button><button class="mid" data-act="jobs">Jobs</button><button class="mid" data-act="menu">Main menu</button></div></div>`;
+  }
   page_end() {
+    if (this.jobEnd) return this.page_statement();
     const e = this.endInfo || {}, f = (v, d = 1) => (+v || 0).toFixed(d);
     const h = Math.floor((e.t || 0) / 3600), m = Math.round(((e.t || 0) % 3600) / 60);
     const time = h ? `${h} h ${m} min` : `${m} min`;
@@ -294,7 +337,7 @@ export class Menu {
       ${row('Truck loads', `${e.loads || 0}`)}
       ${row('Weight hauled', `${f(e.tonnes)} tonnes`)}
       ${row('Time on the job', `${time} of game time`)}
-      ${row('Dirt lost or made', `${Math.abs(e.lost || 0).toFixed(3)}%`)}
+      ${row('Dirt gone missing', Math.abs(e.lost || 0).toFixed(3) === '0.000' ? 'none' : `${Math.abs(e.lost).toFixed(3)}%`)}
       <div class="row"><button class="mid" data-act="again">Watch again</button><button class="mid" data-act="free">Free dig</button><button class="mid" data-act="menu">Main menu</button></div></div>`;
   }
   page_settings() {
@@ -320,10 +363,10 @@ export class Menu {
     const names = keys ? ['Left hand', 'Right hand'] : dev === 'pad' ? ['Left stick', 'Right stick'] : ['Left stick (on screen)', 'Right stick (on screen)'];
     const pic = stick(names[0], keys && ['W', 'A', 'S', 'D'], L, ['swing left', 'swing right']) + stick(names[1], keys && ['I', 'J', 'K', 'L'], R, ['curl in', 'dump']);
     const more = keys
-      ? ['<kbd>Tab</kbd> switch to driving the tracks (W / S drive, A / D turn)', '<kbd>H</kbd> horn', '<kbd>Shift</kbd> held: slow, fine moves', '<kbd>C</kbd> cab view', '<kbd>P</kbd> other lever pattern', '<kbd>Esc</kbd> pause', 'Right mouse button: look around · wheel: zoom']
+      ? ['<kbd>Tab</kbd> switch to driving the tracks (W / S drive, A / D turn)', '<kbd>T</kbd> travel speed: fast or slow', '<kbd>H</kbd> horn', '<kbd>Shift</kbd> held: slow, fine moves', '<kbd>C</kbd> cab view', '<kbd>P</kbd> other lever pattern', '<kbd>Esc</kbd> pause', 'Right mouse button: look around · wheel: zoom']
       : dev === 'pad'
-        ? ['<kbd>Y</kbd> switch to driving the tracks', '<kbd>A</kbd> horn', 'Either trigger held: slow, fine moves', '<kbd>B</kbd> cab view', '<kbd>Back</kbd> other lever pattern (hold it to start over)', '<kbd>Start</kbd> pause', 'Shoulder buttons: zoom']
-        : ['The two tall levers in the middle drive the tracks: push up to go forward', 'Red <kbd>HONK</kbd> button: the horn', '<kbd>Cab view</kbd> and <kbd>Layout</kbd> buttons at the top', '<kbd>Pause</kbd> button at the top', 'One finger on the picture: look around'];
+        ? ['<kbd>Y</kbd> switch to driving the tracks', '<kbd>X</kbd> travel speed: fast or slow', '<kbd>A</kbd> horn', 'Either trigger held: slow, fine moves', '<kbd>B</kbd> cab view', '<kbd>Back</kbd> other lever pattern (hold it to start over)', '<kbd>Start</kbd> pause', 'Shoulder buttons: zoom']
+        : ['The two tall levers in the middle drive the tracks: push up to go forward', 'Red <kbd>HONK</kbd> button: the horn', 'Round <kbd>Fast</kbd> / <kbd>Slow</kbd> button left of the track levers: travel speed', '<kbd>Cab view</kbd> and <kbd>Layout</kbd> buttons at the top', '<kbd>Pause</kbd> button at the top', 'One finger on the picture: look around'];
     const horn = keys ? 'H' : dev === 'pad' ? 'A' : 'HONK';
     const tab = (d, label) => `<button class="opt${dev === d ? ' on' : ''}" data-act="dev:${d}">${label}</button>`;
     return `<div class="col wide"><h3>How to play</h3>

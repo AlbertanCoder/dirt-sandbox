@@ -1,15 +1,22 @@
 // Self-driving articulated rock truck (30 t class), worked by horn signals like on site:
-//   waiting  --honk-->  comes around and backs up toward the excavator (reverse beeper)
-//   backing  --honk-->  driver reacts (0.6 s), brakes and stops. No honk = he backs right into you.
+//   waiting  --honk-->  comes around, pulls past and backs up beside the excavator, tail toward the dig (reverse beeper)
+//   backing  --honk-->  driver reacts (0.6 s), brakes and stops. No honk = he backs right past you (and into a machine
+//                       standing in his way). An empty truck standing out of place: a honk puts it right.
 //   loading  --honk-->  drives off with the load, disappears down the haul road, comes back empty and waits.
 // With a dump yard (yardMode, demo): loading --honk--> drives to the yard, backs up to the next free spot in a row of
 // end-dumps, tips (pulling ahead while it pours), lowers, loops back round to its waiting spot. No free spot = yard full.
 // The box carries its own little dirt grid, so loads heap at the resting angle and spill over the rim.
-import { DirtGrid, SOIL } from './dirt.js?b=505fb6ba4c';
+import { DirtGrid, SOIL } from './dirt.js?b=71e69e1bf4';
 
 const D2R = Math.PI / 180;
 const fwd = (h) => [Math.cos(h), -Math.sin(h)];        // heading (rad, +left about +Y) -> forward (x, z)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));   // an angle into -pi..pi
+// 3 x 3 turns, row by row (the same senses as three.js: Y turns +x toward -z, Z turns +x toward +y, X turns +y toward +z)
+const rotY = (a) => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
+const rotZ = (a) => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
+const rotX = (a) => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, -s, 0, s, c]; };
+const mul3 = (A, B) => { const C = new Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[3 * i + j] = A[3 * i] * B[j] + A[3 * i + 1] * B[3 + j] + A[3 * i + 2] * B[6 + j]; return C; };
 
 export const TRUCK = {
   payload: 29000,        // kg: published payload of the 30 t class hauler this is sized from
@@ -21,10 +28,36 @@ export const TRUCK = {
   maxArtic: 45 * D2R, articRate: 22 * D2R,
   vFwd: 4.0, vHaul: 8.0, vRev: 1.8, vCreep: 1.0,      // m/s: on site, haul road, reversing, creeping in close
   acc: 1.0, accLoaded: 0.55, brake: 2.2, reaction: 0.6,
-  loadAt: 6.6,           // where the operator wants the middle of the box: 6.6 m from the swing centre
+  // how the speed changes: the push comes on at jerk m/s3, the brakes at jerkBrake (air brakes take a moment), either
+  // lets off fast (letGo); near the wanted speed it eases in (ease per s: no jolt at the end of a stop); going up through
+  // the gears the push drops to shiftCut for shiftS at each change (the same six gears as the engine, js/engine.js)
+  jerk: 1.5, jerkBrake: 5, letGo: 8, ease: 4, shiftS: 0.35, shiftCut: 0.2, gearTops: [1.4, 2.6, 3.9, 5.4, 7.2, 9.6],
+  beside: 6.0,           // the truck backs in beside the machine, parallel to its tracks: its centre line this far out on the cab side
+                         // (the near side passes 1.5 m outside the counterweight's swing). 6.4 until the real bucket curl range came:
+                         // at 6.4 the arm is so far out that the curled bucket hangs low and crosses the near wall 0.11 to 0.15 m
+                         // clear; at 6.0 it is more upright: 0.36 m clear reaching out, 0.53 m swinging in (measured, whole outline)
+  loadAhead: 1.0,        // where the operator wants the middle of the load area: this far ahead of the swing centre, tail toward the dig
+  away: 15,              // s out of sight at the dump between leaving and coming back (a job's fleet sets the trip: js/fleet.js)
+  slotGap: 14,           // m between waiting spots along the road when trucks queue (js/fleet.js)
+  past: 6,               // with no stop honk the driver backs this far past that spot before he gives up and stops
+  heapSlope: 1.0,        // the heap the loading rule builds to: this times the resting slope of loose dirt, rising from the side wall tops
+  fullRoom: 0.3,         // loose m3 of room left in the best strip under which the box counts as heaped full
   hinge: [-5.245, 0.52], // box tip hinge in the rear frame (TR_BodyHinge; the model's own value replaces this)
   tipMax: 70 * D2R,      // box fully up (the model's rig range 0..70 deg)
   raiseS: 12, lowerS: 10, // hoist: about 12 s to raise a loaded box, 10 s to lower it (published figures)
+  // the hoist's motion: the lever and pump take hoistRamp s to bring it up to speed, and over the last `cushion` of its
+  // travel each way it slows (the cylinders' end cushions going up, the box settling onto its frame pads coming down) to
+  // cushionMin of full speed; full speed is set so a whole stroke still takes raiseS or lowerS
+  hoistRamp: 0.5, cushion: 6 * D2R, cushionMin: 0.3,
+  // the frames on their springs (drawn only): pitch of the whole truck per m/s2 of speeding up or braking (nose down
+  // braking) about a point pivotShare of the way from the front axle to the bogie; lean per m/s2 of turning, front and
+  // rear unit; each at most its max, and the front frame never drops more than dipMax (m) toward a front tyre top (the
+  // v6 model has 8 cm over the left tyre level, 6.5 cm loaded: so at most about 4 cm, leaving 2.5), the rear frame and box no
+  // more than dipMaxR toward a bogie tyre (16 and 13
+  // cm). halfF, halfR: how far out the frame over a tyre's outer edge is from the lean axis, in effect (measured on the v6
+  // model, dev/audit_1dec/b23_sway_clearance2.mjs). A spring at hz, damped, so it rocks back once after a hard stop
+  sway: { hz: 1.3, damp: 0.4, pitch: 0.22 * D2R, roll: 0.6 * D2R, rollR: 0.35 * D2R, maxPitch: 2 * D2R, maxRoll: 2 * D2R, maxRollR: 1.5 * D2R,
+    pivotShare: 0.65, dipMax: 0.045, dipMaxR: 0.08, halfF: 1.35, halfR: 1.75 },
 };
 
 const line = (a, b, step = 0.5) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n + 1 }, (_, k) => [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); };
@@ -49,14 +82,15 @@ class Path {
 const N_ = Math.PI / 2;   // heading straight to -z (the haul-road side); 0 = +x; -N_ = +z; Math.PI = -x
 
 export class Truck {
+  static WAITS = 'The truck cannot move: your bucket is in its way.';
   constructor(ex, opt = {}) {
     this.ex = ex;
     this.p = Object.assign({}, TRUCK, opt.spec || {});
     this.ground = opt.ground || (() => 0);
-    this.gamma = 0; this.gammaT = 0; this.v = 0; this.odo = 0;
+    this.gamma = 0; this.gammaT = 0; this.v = 0; this.odo = 0; this.pitch = 0; this.rollF = 0; this.rollR = 0;
     this.legs = []; this.leg = 0; this.idx = 0; this.pending = null; this.timer = 0; this.steerT = 0;
     this.hauled = 0; this.loads = 0; this.bumps = 0; this.msg = ''; this.msgT = 0; this.visible = true; this.reversing = false;
-    this.tip = 0; this.tipT = 0; this.dumpT = 0; this.topT = 0; this.dumpStart = 0; this.dumped = 0;
+    this.tip = 0; this.tipT = 0; this.hoistV = 0; this.dumpT = 0; this.topT = 0; this.dumpStart = 0; this.dumped = 0;
     this._rs = 12345;   // the truck's own repeatable random numbers (spill scatter), separate from the dirt's
     this.yardMode = false; this.yard = null; this.spot = null; this.yardLoads = 0; this.yardM3 = 0;
     this.setBed(opt.bed || defaultBed());
@@ -69,47 +103,97 @@ export class Truck {
   }
   reset() {
     this.E = [this.ex.pos[0], this.ex.pos[2]]; this.H = this.ex.heading * D2R;
-    const w = this.at(20, 20);
+    const w = this.waitAt();
     this.F = w; this.hf = this.H + Math.PI; this.gamma = this.gammaT = 0; this.v = 0;
     this.state = 'waiting'; this.visible = true; this.pending = null; this.legs = [];
-    this.tip = this.tipT = 0; this.bed.setTilt(0, this.p.hinge[0]);
+    this.tip = this.tipT = 0; this.hoistV = 0; this.bed.setTilt(0, this.p.hinge[0]);
     if (this.yard) for (const sp of this.yard.spots) sp.used = false;
     this.spot = null; this.yardLoads = 0; this.yardM3 = 0;
     this.hauled = 0; this.loads = 0; this.bumps = 0; this.timer = 0; this.leg = 0; this.idx = 0; this.steerT = 0;
     this.msg = ''; this.msgT = 0; this.dumped = 0; this.crept = 0; this.creep = 0; this.dammed = 0; this.bump = 0;
     clearBed(this.bed);
-    this.y = this.ground(this.F[0], this.F[1]);
+    this.sit();
+    this.ride = null;   // the frames start level on their springs
+    this.acc = 0; this.vSet = 0; this.shiftT = 0; this.gear = 0;
   }
-  // waiting spot -> along the far side -> right-hand turn onto the loading line, nose pointing away from the machine, then
-  // on straight until the whole truck is lined up (12 m: backing an articulated truck bent at the hinge jackknifes)
-  // The machine may have tracked since the last reset: the loading line runs past where it is NOW (this.M, ahead and left of
-  // the set-up), while the roads and the waiting spot stay put. The run in starts from where the truck really stands.
+  // The truck loads BESIDE the machine, on its cab side, parallel to its tracks, tail toward the dig and cab toward the
+  // machine's rear (so no bucket ever swings over the cab): from the waiting spot it swings across onto the loading line,
+  // drives nose-first right past the machine, on until the whole truck is straight (backing an articulated truck bent at
+  // the hinge jackknifes), then backs up alongside until it hears the horn.
+  // The machine may have tracked since the last reset: the loading line runs beside where it is NOW (this.M, ahead and left
+  // of the set-up), while the roads and the waiting spot stay put. The run in starts from where the truck really stands.
   legIn() {
-    const m = this.relative([this.ex.pos[0], this.ex.pos[2]]), [f0, l0] = this.relative(this.F), R = clamp(f0 - m[0] - 0.5, 6.8, 8);
-    this.M = m; this.lineEnd = l0 + R + 12;
-    const pts = [...line(this.F, this.at(m[0] + R, l0))];
-    for (let k = 1; k <= 24; k++) { const a = -Math.PI / 2 - (Math.PI / 2) * k / 24; pts.push(this.at(m[0] + R + R * Math.cos(a), l0 + R + R * Math.sin(a))); }
-    pts.push(...line(this.at(m[0], l0 + R), this.at(m[0], this.lineEnd)).slice(1));
-    return { pts, dir: 1, stop: true, speed: () => this.p.vFwd };
+    const p = this.p, m = this.relative([this.ex.pos[0], this.ex.pos[2]]), [, l0] = this.relative(this.F), R = 8;
+    const L = m[1] + p.beside, D = l0 - L, sg = Math.sign(D) || 1, back = this.H + Math.PI;
+    const th = Math.min(75 * D2R, Math.acos(clamp(1 - Math.abs(D) / (2 * R), -1, 1)));   // across in an S: one turn each way
+    const P = new Path(this.F.slice(), back);
+    if (Math.abs(D) > 0.3) P.turn(back + sg * th, R).go(Math.max(0, (Math.abs(D) - 2 * R * (1 - Math.cos(th))) / Math.sin(th))).turn(back, R);   // already on the line (called in again): straight on
+    const fS = this.relative(P.P)[0], stopF = this.spotRear(m) - p.Lf - p.Lr;        // where the front axle stands when loading
+    const pullF = Math.min(stopF - 10, fS - 12);                                     // pull this far past before backing
+    P.go(fS - pullF);
+    this.M = m; this.lineL = L; this.pullF = pullF;
+    return { pts: P.p, dir: 1, stop: true, speed: () => this.p.vFwd };
   }
-  // straight back toward the machine's side from where the rear bogie stands; it keeps going (right into you) until it
-  // hears the horn. Called while it stands empty at the machine (honked closer): from the rear bogie straight back at the
-  // machine where it is now.
-  legBack() {
-    const M = this.M || [0, 0], E = [this.ex.pos[0], this.ex.pos[2]];
-    let a = this.at(M[0], (this.lineEnd ?? 40) - this.p.Lf - this.p.Lr), b = this.at(M[0], M[1] - 4);
-    if (this.state === 'loading') { a = this.rearAxle(); const d = Math.hypot(E[0] - a[0], E[1] - a[1]) || 1; b = [E[0] + (E[0] - a[0]) / d * 4, E[1] + (E[1] - a[1]) / d * 4]; }
-    return { pts: line(a, b), dir: -1, stop: false,
-      speed: () => (this.boxDistance() < 11 ? this.p.vCreep : this.p.vRev) };
+  // the rear bogie's place along the machine's set-up heading when the load area sits where the operator wants it
+  spotRear(m = this.M || [0, 0]) { return m[0] + this.p.loadAhead + this.loadMid() + this.p.Lr; }
+  loadMid() { const sh = this.shape || (this.shape = this.boxShape()); return (sh.x0 + sh.x1) / 2; }   // middle of the load area, rear frame
+  // how far the truck still has to back before its load area is where the operator wants it (m, measured along the truck);
+  // negative: it has backed past that spot
+  spotGap() {
+    const u = fwd(this.hf - this.gamma), c = this.toWorld(this.loadMid(), 0, 0);
+    return this.p.loadAhead + (c[0] - this.ex.pos[0]) * u[0] + (c[2] - this.ex.pos[2]) * u[1];
   }
-  legOut() {   // out along the loading line it stands on, right onto the haul road
-    const R = 8, [f, l0] = this.relative(this.F), pts = [...line(this.at(f, l0), this.at(f, 30))];
-    for (let k = 1; k <= 24; k++) { const a = Math.PI - (Math.PI / 2) * k / 24; pts.push(this.at(f + 8 + R * Math.cos(a), 30 + R * Math.sin(a))); }
-    pts.push(...line(this.at(f + 8, 38), this.at(125, 38)).slice(1));
-    return { pts, dir: 1, stop: false, speed: () => (this.relative(this.F)[0] > 18 ? this.p.vHaul : this.p.vFwd) };
+  // share of the load area's strips the operator's arm reaches from where the machine stands now (the operator tells the
+  // truck how far he reaches: canReach; nobody has: 1)
+  reachShare() {
+    if (!this.canReach) return 1;
+    const g = this.bed, sh = this.shape || (this.shape = this.boxShape()); let n = 0, k = 0;
+    for (let x = sh.x1 - 0.5; x >= sh.x0 + 0.5 - 1e-6; x -= 0.2) { n++; if (this.canReach(this.boxToWorld(x, this.bedSpec.wallTop, sh.col[Math.round((x - g.x0) / g.dx)]?.zm ?? 0))) k++; }
+    return n ? k / n : 1;
+  }
+  // is the truck standing where it can be loaded: the whole load area in the arm's reach (no operator known: within 1.5 m of the spot)
+  inPlace() { return this.canReach ? this.reachShare() >= 1 : Math.abs(this.spotGap()) <= 1.5; }
+  // what a honk does to an empty truck standing at the machine: 'ok' = in place, nothing; 'back' = stopped short on its
+  // line and straight: back up some more; 'again' = anything else (backed past, the machine moved, knocked crooked): pull
+  // ahead and back in again beside the machine
+  placeMove() {
+    if (this.inPlace()) return 'ok';
+    const c = this.toWorld(this.loadMid(), 0, 0), m = this.relative([this.ex.pos[0], this.ex.pos[2]]), side = this.relative([c[0], c[2]])[1] - m[1] - this.p.beside;
+    const a = this.hf - this.gamma - this.H - Math.PI, skew = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+    return this.spotGap() > 0.5 && Math.abs(side) < 1 && skew < 10 * D2R ? 'back' : 'again';
+  }
+  placeSays() { const k = this.placeMove(); return k === 'ok' ? 'Truck stopped: load it' : k === 'back' ? 'Truck stopped short: honk and it backs up some more' : `${this.spotGap() < -0.5 ? 'Truck stopped past you' : 'The truck is out of reach'}: honk and it comes in again`; }
+  // straight back from where the rear bogie stands (a) for d metres. The driver keeps coming until he hears the horn; with
+  // no horn he backs right past the machine and gives up at the end of this line.
+  legBack(a, d) {
+    let u = fwd(this.hf - this.gamma);   // given a start: straight back the way the truck stands
+    if (!a) { const L = this.p.Lf + this.p.Lr; a = this.at(this.pullF + L, this.lineL); d = this.spotRear() + this.p.past - this.pullF - L; u = fwd(this.H + Math.PI); }   // the planned back-in: along the loading line
+    const b = [a[0] - u[0] * d, a[1] - u[1] * d];
+    return { pts: line(a, b), dir: -1, stop: true, speed: () => (this.spotGap() < 6 ? this.p.vCreep : this.p.vRev) };
+  }
+  // loaded, nose toward the machine's rear: swing away from the machine and round onto the haul road out (38 m out on the
+  // cab side). Returns the Path so the yard trip can carry on from it.
+  pathOut() {
+    const R = 8, h = this.hf, [, l0] = this.relative(this.F), a = 0.75 * Math.PI;
+    // right until it points back past the machine's front and away, a straight run, then right again onto the road
+    const run = Math.max(0, (38 - l0 - 2 * R) / Math.sin(a));   // the two turns together carry it 2R sideways
+    const P = new Path(this.F.slice(), h).go(2).turn(h - a, R).go(run).turn(h - Math.PI, R);
+    P.h = Math.atan2(Math.sin(P.h), Math.cos(P.h));   // the heading counts turns (-180 or +180 for the same way): the next turn is to a fixed heading
+    return P;
+  }
+  legOut() {
+    const P = this.pathOut(); P.go(Math.max(1, 125 - this.relative(P.P)[0]));
+    return { pts: P.p, dir: 1, stop: false, speed: () => (this.relative(this.F)[0] > 18 ? this.p.vHaul : this.p.vFwd) };
+  }
+  // where it waits to be called in: on the road 20 m out, more trucks in a line behind (slot 0, 1, 2: js/fleet.js)
+  waitAt() { return this.at(20 + this.p.slotGap * (this.slot || 0), 20); }
+  // in a fleet's line: up one waiting spot along the road (the truck ahead was called in), nose first as it stands
+  moveUp() {
+    this.slot = Math.max(0, (this.slot || 0) - 1);
+    if (this.state === 'returning' || this.state === 'waiting') { this.legs = [{ pts: line(this.F.slice(), this.waitAt()), dir: 1, stop: true, speed: () => this.p.vFwd }]; this.leg = 0; this.idx = 0; this.state = 'returning'; }
   }
   legReturn() {
-    return { pts: line(this.at(125, 20), this.at(20, 20)), dir: 1, stop: true, speed: () => (this.relative(this.F)[0] > 32 ? this.p.vHaul : this.p.vFwd) };
+    return { pts: line(this.at(125, 20), this.waitAt()), dir: 1, stop: true, speed: () => (this.relative(this.F)[0] > 32 ? this.p.vHaul : this.p.vFwd) };
   }
   // ------------------------------------------------------------------ dump yard trips (world coordinates; the excavator faces +x)
   // yard: { spots: [{x, z}] tail lip positions in fill order, R: turn radius, exitZ: road beyond the yard, loopX: road past its far end }
@@ -117,10 +201,11 @@ export class Truck {
   nextSpot() { return this.yard ? this.yard.spots.find((sp) => !sp.used) || null : null; }
   spotsLeft() { return this.yard ? this.yard.spots.filter((sp) => !sp.used).length : 0; }
   tailBehindAxle() { return -this.p.tail - this.p.Lr; }   // the tail lip is this far behind the middle of the rear bogie
-  // loaded: out along the loading line, right onto the haul road, past the spot, left so the nose points away from the yard
+  // loaded: round onto the haul road, along it past the spot, left so the nose points away from the yard
   legToYard(sp) {
-    const R = this.yard.R, [f, l0] = this.relative(this.F);
-    const P = new Path(this.at(f, l0), this.H + N_).go(30 - l0).turn(this.H, 8).toX(sp.x - R).turn(N_, R).go(10);   // pull well past so it is dead straight before backing (reversing an articulated truck bent at the hinge jackknifes)
+    const R = this.yard.R, P = this.pathOut();
+    if (P.P[0] < sp.x - R - 0.5) P.toX(sp.x - R);
+    P.turn(N_, R).go(10);   // pull well past so it is dead straight before backing (reversing an articulated truck bent at the hinge jackknifes)
     this.yardStop = P.P;
     return { pts: P.p, dir: 1, stop: true, speed: () => this.p.vFwd };
   }
@@ -187,12 +272,61 @@ export class Truck {
   hinge(st = this) { const u = fwd(st.hf); return [st.F[0] - u[0] * this.p.Lf, st.F[1] - u[1] * this.p.Lf]; }
   rearAxle(st = this) { const H = this.hinge(st), u = fwd(st.hf - st.gamma); return [H[0] - u[0] * this.p.Lr, H[1] - u[1] * this.p.Lr]; }
   toLocal(px, py, pz) {   // world -> rear frame (hinge at the origin, x forward along the rear frame)
+    if (this.pitch || this.rollF || this.rollR) { const { M, T } = this.frame(), dx = px - T[0], dy = py - T[1], dz = pz - T[2]; return [M[0] * dx + M[3] * dy + M[6] * dz, M[1] * dx + M[4] * dy + M[7] * dz, M[2] * dx + M[5] * dy + M[8] * dz]; }
     const H = this.hinge(), h = this.hf - this.gamma, c = Math.cos(h), s = Math.sin(h), dx = px - H[0], dz = pz - H[1];
     return [dx * c - dz * s, py - this.y - this.p.pivotY, dx * s + dz * c];
   }
   toWorld(lx, ly, lz) {
+    if (this.pitch || this.rollF || this.rollR) { const { M, T } = this.frame(); return [T[0] + M[0] * lx + M[1] * ly + M[2] * lz, T[1] + M[3] * lx + M[4] * ly + M[5] * lz, T[2] + M[6] * lx + M[7] * ly + M[8] * lz]; }
     const H = this.hinge(), h = this.hf - this.gamma, c = Math.cos(h), s = Math.sin(h);
     return [H[0] + lx * c + lz * s, this.y + this.p.pivotY + ly, H[1] - lx * s + lz * c];
+  }
+  // the rear frame in the world when the truck leans: world = T + M * local (M row by row). The front unit stands on its
+  // front axle at (F, y), turned by its heading, pitched nose-up by `pitch` and rolled by `rollF` (+ = its right side, +z,
+  // down); the rear frame hangs on the hinge, folded by gamma and rolled `rollR - rollF` more about its own length (the
+  // hitch lets the two units twist, not pitch, against each other). Kept for the pose it was worked out for.
+  frame() {
+    const f = this._fr || (this._fr = { k: new Float64Array(8).fill(NaN), M: new Float64Array(9), T: new Float64Array(3) }), k = f.k;
+    if (k[0] === this.F[0] && k[1] === this.F[1] && k[2] === this.y && k[3] === this.hf && k[4] === this.gamma && k[5] === this.pitch && k[6] === this.rollF && k[7] === this.rollR) return f;
+    k[0] = this.F[0]; k[1] = this.F[1]; k[2] = this.y; k[3] = this.hf; k[4] = this.gamma; k[5] = this.pitch; k[6] = this.rollF; k[7] = this.rollR;
+    const R0 = mul3(mul3(rotY(this.hf), rotZ(this.pitch)), rotX(this.rollF)), M = mul3(R0, mul3(rotY(-this.gamma), rotX(this.rollR - this.rollF)));
+    const hx = -this.p.Lf, hy = this.p.pivotY;
+    f.T[0] = this.F[0] + R0[0] * hx + R0[1] * hy; f.T[1] = this.y + R0[3] * hx + R0[4] * hy; f.T[2] = this.F[1] + R0[6] * hx + R0[7] * hy;
+    f.M.set(M);
+    return f;
+  }
+  // the wheels: front ones in the front unit's frame (x from the front axle), rear ones in the rear frame (from the hinge);
+  // z + = the right side. From the model when measured (spec.wheels), else the v2 layout
+  wheelList() {
+    if (this._wl && this._wlp === this.p) return this._wl;
+    let W = this.p.wheels;
+    if (!W) { const t = 1.0, b = 0.85, r = this.p.Lr; W = [[0, -t, 0], [0, t, 0], [-r - b, -t, 1], [-r + b, -t, 1], [-r - b, t, 1], [-r + b, t, 1]].map(([x, z, rear]) => ({ x, z, rear: !!rear, r: 0.8 })); }
+    this._wl = W; this._wlp = this.p; return W;
+  }
+  // rest the truck on the ground under its tyres: each tyre is a circle on the ground along its path (so it rides over a
+  // trench narrower than its tread and drops into a rut or hole as wide as it), sampled across its width; the front unit
+  // stands on the middle of its two tyres, each side of the rear on the middle of its two (the bogie beams rock). From
+  // those: the height at the front axle, the pitch from the front axle to the bogie, and each unit's roll
+  sit() {
+    const W = this.wheelList(), u = fwd(this.hf), ur = fwd(this.hf - this.gamma), H = this.hinge();
+    const S = [0, 0, 0, 0], Z = [0, 0, 0, 0], N = [0, 0, 0, 0];   // front left, front right, rear left, rear right
+    for (const w of W) {
+      const U = w.rear ? ur : u, O = w.rear ? H : this.F, r = w.r || 0.8;
+      const px = O[0] + w.x * U[0] - w.z * U[1], pz = O[1] + w.x * U[1] + w.z * U[0];
+      let best = -1e9;
+      for (let d = -0.5; d <= 0.5001; d += 0.125) for (const c of [-0.25, 0, 0.25]) {
+        const g = this.ground(px + d * U[0] - c * U[1], pz + d * U[1] + c * U[0]) - (r - Math.sqrt(Math.max(0, r * r - d * d)));
+        if (g > best) best = g;
+      }
+      const j = (w.rear ? 2 : 0) + (w.z > 0 ? 1 : 0); S[j] += best; Z[j] += w.z; N[j]++;
+    }
+    for (let j = 0; j < 4; j++) if (N[j]) { S[j] /= N[j]; Z[j] /= N[j]; }
+    const yF = (S[0] + S[1]) / 2, yR = (S[2] + S[3]) / 2, L = this.p.Lf + this.p.Lr * Math.cos(this.gamma);
+    const asin = (v) => Math.asin(clamp(v, -0.3, 0.3));
+    this.y = yF;
+    this.pitch = asin((yF - yR) / L);
+    this.rollF = Z[1] > Z[0] ? asin((S[0] - S[1]) / (Z[1] - Z[0])) : 0;
+    this.rollR = Z[3] > Z[2] ? asin((S[2] - S[3]) / (Z[3] - Z[2])) : 0;
   }
   // the box tips about its hinge at the back of the frame: box frame = the rear frame with the box down
   boxToRear(bx, by) { const [hx, hy] = this.p.hinge, c = Math.cos(this.tip), s = Math.sin(this.tip), dx = bx - hx, dy = by - hy; return [hx + dx * c - dy * s, hy + dx * s + dy * c]; }
@@ -201,17 +335,31 @@ export class Truck {
   boxToWorld(bx, by, bz) { const [lx, ly] = this.boxToRear(bx, by); return this.toWorld(lx, ly, bz); }
   loadLoose() { let v = 0; const g = this.bed; for (let i = 0; i < g.n; i++) v += g.loose[i]; return v * g.A; }
   loadKg() { return this.loadLoose() * SOIL.bankDensity / SOIL.swell; }
+  // the box's dirt as the bucket works it (bucketStep's extra grids): only with the box down (tipped, the load is on its way out)
+  // (M: the box's turn in the world when the truck leans on its tyres, so the bucket is seen turned as the box sees it)
+  bucketGrids() { return this.visible && this.tip < 0.01 ? [{ grid: this.bed, toLocal: (x, y, z) => this.toBox(x, y, z), yaw: this.hf - this.gamma, M: this.pitch || this.rollF || this.rollR ? this.frame().M : null }] : null; }
   boxCenterWorld() { return this.boxToWorld(this.bedCenter[0], 0, this.bedCenter[1]); }
   boxDistance() { const c = this.boxCenterWorld(); return Math.hypot(c[0] - this.ex.pos[0], c[2] - this.ex.pos[2]); }
-  stopDistance() { const v = Math.abs(this.v); return v * this.p.reaction + v * v / (2 * this.p.brake); }
+  // the driver's reaction, the brakes coming on (half the build-up time at full speed), full braking, the eased last bit
+  // how far it goes if told to stop now: the driver's reaction (still speeding up if it was: a honk while it pulls away),
+  // easing off the push, the brakes coming on, braking, and easing into the stop
+  stopDistance() {
+    const v = Math.abs(this.v), p = this.p, a = Math.max(0, this.acc * (Math.sign(this.v) || 0));
+    const tr = p.reaction, v1 = v + a * tr, tl = a / p.letGo, v2 = v1 + a * tl / 2;
+    return v * tr + a * tr * tr / 2 + (v1 + v2) / 2 * tl + v2 * (p.brake / p.jerkBrake) / 2 + v2 * v2 / (2 * p.brake) + 0.5 * p.brake / (p.ease * p.ease);
+  }
   // where a good operator drops the next bucket: the strip across the box with the most room left under the heap a load
   // can stand at (the side wall tops, rising at the resting angle of loose dirt toward the middle), front first, and never
   // on the tail chute where the floor sweeps up and the side tops drop: the heap is kept off it so the load stays on.
-  // Sets this.room (loose m3 that still fits under that heap in the chosen strip).
-  lowSpot() {
+  // ok(W): can the arm get there (the operator's own test); strips it cannot reach are never offered.
+  // Sets this.room (loose m3 that still fits under that heap in the chosen strip). Returns the spot in the world, or null
+  // when no strip can be reached at all.
+  lowSpot(ok) {
     const g = this.bed, sh = this.shape || (this.shape = this.boxShape()), half = 0.5;   // a bucket drops about a metre-wide strip
     let best = null, bs = -1e9;
+    this.room = 0;
     for (let x = sh.x1 - half; x >= sh.x0 + half - 1e-6; x -= 0.2) {
+      if (ok && !ok(this.boxToWorld(x, this.bedSpec.wallTop, sh.col[Math.round((x - g.x0) / g.dx)]?.zm ?? 0))) continue;
       let room = 0;
       for (let cx = Math.max(0, Math.round((x - half - g.x0) / g.dx)); cx <= Math.min(g.nx - 1, Math.round((x + half - g.x0) / g.dx)); cx++) {
         const c = sh.col[cx]; if (!c) continue;
@@ -225,6 +373,7 @@ export class Truck {
       if (s > bs) { bs = s; best = x; this.room = room; }
     }
     this.lowX = best;
+    if (best === null) return null;
     return this.boxToWorld(best, this.bedSpec.wallTop, sh.col[Math.round((best - g.x0) / g.dx)]?.zm ?? 0);
   }
   // the box's shape for loading: per cross column its inside half width, middle and side wall top; where the load may go
@@ -243,12 +392,13 @@ export class Truck {
       if (x0 === null && f <= fmin + 0.05) x0 = x;
       x1 = x;
     }
-    return { col, x0: x0 ?? g.wx(0), x1, tan: Math.tan(SOIL.looseDeg * D2R) * 0.85 };   // a little under the resting angle, so it stands
+    return { col, x0: x0 ?? g.wx(0), x1, tan: Math.tan(SOIL.looseDeg * D2R) * this.p.heapSlope };
   }
 
-  // heaped full: nowhere left along the box where another bucket fits under the heap without running over the sides (the
-  // strip measured is narrower than where a bucket's dirt spreads, so 0.65 m3 of room takes a 0.8 m3 bucket)
-  isFull(m3 = 0.65) { this.lowSpot(); return this.room < m3; }
+  // heaped full: nowhere left along the box (that the arm can reach, when ok is given) where another bucket fits under the
+  // heap without most of it running over the sides (the strip measured is narrower than where a bucket's dirt spreads, so
+  // well under a bucket of room still takes most of a bucket)
+  isFull(m3 = this.p.fullRoom, ok) { this.lowSpot(ok); return this.room < m3; }
 
   // ------------------------------------------------------------------ horn
   honk() {
@@ -258,6 +408,18 @@ export class Truck {
     return true;
   }
   say(m, t = 5) { this.msg = m; this.msgT = t; }
+  // The excavator's bucket, arm or boom is where this step's move would put the truck (js/collide.js stepTruck found steel
+  // on steel): the move is taken back (was: front axle x and z, heading, fold, height, distance driven, as before the step).
+  // Backing in or coming round, the driver cannot see it: BANG, and he stops there, as when he backs into the machine.
+  // Any other time he sees it and waits: no load counted, no dump spot used, the same state; he carries on when it is clear.
+  held(was) {
+    this.F[0] = was[0]; this.F[1] = was[1]; this.hf = was[2]; this.gamma = was[3]; this.y = was[4]; this.odo = was[5]; this.v = 0; this.reversing = false;
+    if (was.length > 8) { this.pitch = was[6]; this.rollF = was[7]; this.rollR = was[8]; this.tiltBed(); }   // (the box's dirt as the lean put back)
+    if (['coming', 'backing', 'stopping'].includes(this.state)) {
+      this.say(`BANG: the truck ${this.state === 'coming' ? 'drove' : 'backed'} into your bucket. Lift it clear and honk.`, 6);
+      this.state = 'loading'; this.bumps++; this.pending = null; this.bump = 1;
+    } else if (this.state !== 'loading' && this.state !== 'parked' && !(this.msgT > 0 && this.msg === Truck.WAITS)) this.say(Truck.WAITS, 3);   // at once, over whatever it was saying
+  }
   rnd() { let t = (this._rs = (this._rs + 0x6D2B79F5) >>> 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
   // ------------------------------------------------------------------ dumping (end-dump: box up, dirt runs out the open tail)
@@ -268,10 +430,22 @@ export class Truck {
     this.crept = 0; this.creepMax = creepMax; this.creep = 0; this.dammed = 0;
     return true;
   }
+  // the box's dirt slides with the box: tipped, and the truck's lean along it (to 0.001 rad: a jiggle wakes the whole box)
+  tiltBed() {
+    const lean = this.pitch || this.rollF || this.rollR ? Math.round(Math.asin(clamp(this.frame().M[3], -1, 1)) * 1000) / 1000 : 0;
+    this.bed.setTilt(Math.tan(this.tip + lean), this.p.hinge[0]);
+  }
   hoist(dt) {
-    const rate = this.p.tipMax / (this.tipT > this.tip ? this.p.raiseS : this.p.lowerS);
-    this.tip += clamp(this.tipT - this.tip, -rate * dt, rate * dt);
-    this.bed.setTilt(Math.tan(this.tip), this.p.hinge[0]);
+    const p = this.p, to = this.tipT - this.tip, left = Math.abs(to), dir = Math.sign(to);
+    const ramp = p.hoistRamp ?? 0.5, c = p.cushion ?? 6 * D2R, k = p.cushionMin ?? 0.3;
+    // full speed: a whole stroke = half the ramp + the run + the cushion's extra (c ln(1/k) at full speed's worth)
+    const V = (p.tipMax + c * Math.log(1 / k)) / Math.max(0.5, (dir < 0 ? p.lowerS : p.raiseS) - ramp / 2);
+    const want = dir * V * Math.max(k, Math.min(1, left / c));
+    this.hoistV = (this.hoistV || 0) + clamp(want - (this.hoistV || 0), -V / ramp * dt, V / ramp * dt);
+    const step = this.hoistV * dt;
+    if (dir === 0 || step * dir >= left) { this.tip = this.tipT; this.hoistV = 0; }   // there: it stops on its stop
+    else this.tip = clamp(this.tip + step, 0, p.tipMax);   // turned round right at a stop, it still never passes it
+    this.tiltBed();
     if (this.state === 'tipping') {
       this.dumpT += dt;
       if (this.tip >= this.p.tipMax - 1e-4) this.topT += dt;
@@ -289,6 +463,57 @@ export class Truck {
       if (this.spot) this.yardLoads++;
       this.say(`Truck dumped ${(this.dumped * SOIL.bankDensity / SOIL.swell / 1000).toFixed(1)} t`, 4);
     }
+  }
+
+  // ------------------------------------------------------------------ the frames on their springs (drawn only)
+  // The physics pose stays on the tyres (sit()); this is how the frames move on their suspension, for the drawing: the
+  // front unit pitches about the hinge on its front axle's springs (nose down when braking, up when pulling away) and
+  // leans out in turns; the rear unit leans a little on its bogie, more with a load up high. A spring and damper at about
+  // 1.3 Hz, lightly damped, so the truck rocks back once after a hard stop. Radians, the same senses as pitch and rollF
+  // (nose up +, top toward the right +). A jump (reset, back from the haul road) gives no kick.
+  sway(dt) {
+    if (!(dt > 0)) return;
+    const hr = this.hf - this.gamma;
+    const r = this.ride || (this.ride = { pitch: 0, pv: 0, roll: 0, rv: 0, rollR: 0, rrv: 0, v0: this.v, h0: this.hf, hr0: hr });
+    let ax = (this.v - r.v0) / dt, yaw = wrapA(this.hf - r.h0) / dt, yawR = wrapA(hr - r.hr0) / dt;
+    r.v0 = this.v; r.h0 = this.hf; r.hr0 = hr;
+    if (!this.visible || Math.abs(yaw) > 3 || Math.abs(yawR) > 3) { ax = 0; yaw = 0; yawR = 0; }
+    const S = this.p.sway || TRUCK.sway, ld = Math.min(1, this.loadKg() / this.p.payload);
+    // a load in the box puts more weight forward when braking. Not capped: a sudden stop (backing into the machine) is one
+    // big step that kicks the nose up at once; the angle itself is capped below
+    const tp = S.pitch * (1 + 0.25 * ld) * ax;
+    const tr = clamp(S.roll * this.v * yaw, -S.maxRoll, S.maxRoll);   // sideways pull = speed x how fast it turns; leans outward
+    const trr = clamp(S.rollR * (0.6 + 0.8 * ld) * this.v * yawR, -S.maxRollR, S.maxRollR);
+    const w = 2 * Math.PI * S.hz, k = w * w, c = 2 * S.damp * w;
+    r.pv += (k * (tp - r.pitch) - c * r.pv) * dt; r.pitch += r.pv * dt;
+    r.rv += (k * (tr - r.roll) - c * r.rv) * dt; r.roll += r.rv * dt;
+    r.rrv += (k * (trr - r.rollR) - c * r.rrv) * dt; r.rollR += r.rrv * dt;
+    // the springs bottom out: no further, and the swing stops there
+    if (Math.abs(r.pitch) > S.maxPitch) { r.pitch = clamp(r.pitch, -S.maxPitch, S.maxPitch); r.pv = 0; }
+    if (Math.abs(r.roll) > S.maxRoll) { r.roll = clamp(r.roll, -S.maxRoll, S.maxRoll); r.rv = 0; }
+    if (Math.abs(r.rollR) > S.maxRollR) { r.rollR = clamp(r.rollR, -S.maxRollR, S.maxRollR); r.rrv = 0; }
+    // and the frames come no closer to the tyres than their bump stops: the front, nose down plus the lean toward that
+    // side; the rear, nose up (the back end comes down) plus its own lean
+    const G = this.swayGeom(), drop = Math.max(0, -r.pitch) * G.ahead + Math.abs(r.roll) * G.halfF;
+    if (drop > S.dipMax) {
+      const f = S.dipMax / drop;
+      if (r.pitch < 0) { r.pitch *= f; if (r.pv < 0) r.pv = 0; }
+      r.roll *= f; if (r.rv * r.roll > 0) r.rv = 0;
+    }
+    const dropR = Math.max(0, r.pitch) * G.behind + Math.abs(r.rollR) * G.halfR;
+    if (dropR > S.dipMaxR) {
+      const f = S.dipMaxR / dropR;
+      if (r.pitch > 0) { r.pitch *= f; if (r.pv > 0) r.pv = 0; }
+      r.rollR *= f; if (r.rrv * r.rollR > 0) r.rrv = 0;
+    }
+  }
+  // the front axle's distance ahead of the pitch point, the last axle's behind it, and how far out the frames are over the tyres
+  swayGeom() {
+    if (this._sg && this._sgp === this.p) return this._sg;
+    const S = this.p.sway || TRUCK.sway, W = this.wheelList(), rr = W.filter((w) => w.rear);
+    const run = this.p.Lf + this.p.Lr, k = S.pivotShare ?? 0.65;   // front axle to the bogie middle, straight truck
+    const spread = rr.length ? Math.max(...rr.map((w) => Math.abs(w.x + this.p.Lr))) : 0.85;   // each bogie axle from its middle
+    this._sgp = this.p; return (this._sg = { ahead: run * k, behind: run * (1 - k) + spread, halfF: S.halfF ?? 1.35, halfR: S.halfR ?? 1.75 });
   }
 
   // ------------------------------------------------------------------ driving
@@ -344,11 +569,29 @@ export class Truck {
     if (leg.stop) return remain < 0.4 && Math.abs(this.v) < 0.1;
     return best >= P.length - 2;
   }
+  // Speed toward the wanted speed like a driver and an automatic gearbox: the push or the brakes come on over a moment
+  // (no lurch), ease off as the wanted speed comes near (no jolt at the end of a stop), and going up through the gears the
+  // push drops for a moment at each change (the truck nods, the engine note drops). this.acc is the acceleration now.
   drive(dt, want) {
-    const loaded = Math.min(1, this.loadKg() / this.p.payload), acc = this.p.acc + (this.p.accLoaded - this.p.acc) * loaded;
-    const speeding = Math.abs(want) > Math.abs(this.v) && Math.sign(want || 1) === Math.sign(this.v || want || 1);
-    const a = speeding ? acc : this.p.brake;
-    this.v += clamp(want - this.v, -a * dt, a * dt);
+    const p = this.p, loaded = Math.min(1, this.loadKg() / p.payload), push = p.acc + (p.accLoaded - p.acc) * loaded;
+    if (this.v !== this.vSet) this.acc = 0;   // set from outside (stopped dead, a crash, a new trip): start from rest
+    const dir = Math.sign(this.v) || Math.sign(want) || 1, dv = want - this.v;
+    const pushing = dv * dir > 0;
+    let aT = pushing ? dir * Math.min(Math.abs(dv) * p.ease, push) : -dir * Math.min(Math.abs(dv) * p.ease, p.brake);
+    if (this.shiftT > 0) { this.shiftT -= dt; if (pushing && dir > 0) aT *= p.shiftCut; }
+    const harder = Math.sign(aT) === Math.sign(this.acc || aT) && Math.abs(aT) > Math.abs(this.acc);
+    const J = harder ? (pushing ? p.jerk : p.jerkBrake) : p.letGo;
+    this.acc += clamp(aT - this.acc, -J * dt, J * dt);
+    const v0 = this.v;
+    this.v += this.acc * dt;
+    // through zero: on only if that is the way it wants to go, else it has stopped
+    if (v0 * this.v < 0 && Math.sign(want) !== Math.sign(this.v)) { this.v = 0; this.acc = 0; }
+    if (want === 0 && Math.abs(this.v) < 0.01 && Math.abs(this.acc) < 0.1) { this.v = 0; this.acc = 0; }
+    // up a gear: the push drops for a moment. Down a gear only once it has slowed well below (no hunting between two)
+    const G = p.gearTops;
+    while (this.gear < G.length && this.v >= G[this.gear] * 0.97) { if (this.v > v0 && v0 >= 0) this.shiftT = p.shiftS; this.gear++; }
+    while (this.gear > 0 && Math.abs(this.v) < G[this.gear - 1] * 0.85) this.gear--;
+    this.vSet = this.v;
   }
   step(dt, clods) {
     if (this.msgT > 0) this.msgT -= dt;
@@ -363,13 +606,13 @@ export class Truck {
         }
         else if (from === 'backing' && this.state === 'backing') this.state = 'stopping';
         else if (from === 'loading' && this.state === 'loading' && this.loadKg() < 1000) {
-          // empty box: a honk means "come on back", never a trip (it would count as a load and use up a dump spot)
-          if (this.boxDistance() > 7.6) {
-            const lg = this.legBack(), r = this.rearAxle(); let bi = 0, bd = 1e9;
-            lg.pts.forEach((q, k) => { const d = Math.hypot(q[0] - r[0], q[1] - r[1]); if (d < bd) { bd = d; bi = k; } });
-            if (bi >= lg.pts.length - 2) this.say('The truck cannot back up any closer: bring the machine to it', 5);   // already at the end of its backing line
-            else { this.legs = [lg]; this.leg = 0; this.idx = bi; this.timer = 0; this.state = 'backing'; this.say('Truck backing up closer', 4); }
-          } else this.say('The box is empty: load it first', 4);
+          // empty box: a honk means "get into place", never a trip (it would count as a load and use up a dump spot).
+          // In place already: nothing to do. Stopped short on its line: it backs up some more (honk again to stop it).
+          // Anything else (backed past, or the machine has moved): it pulls ahead and backs in again beside the machine.
+          const move = this.placeMove(), gap = this.spotGap(), r = this.rearAxle();
+          if (move === 'ok') this.say('The box is empty: load it first', 4);
+          else if (move === 'back') { this.legs = [this.legBack(r, gap + this.p.past)]; this.leg = 0; this.idx = 0; this.timer = 0; this.state = 'backing'; this.say('Truck backing up some more', 4); }
+          else { this.legs = [this.legIn(), this.legBack()]; this.leg = 0; this.idx = 0; this.timer = 0; this.state = 'coming'; this.say('Truck pulling ahead to back in again', 4); }
         }
         else if (from === 'loading' && this.state === 'loading') {
           const sp = this.yardMode ? this.nextSpot() : null;
@@ -386,24 +629,25 @@ export class Truck {
       }
       else if (this.follow(dt)) {
         if (this.leg < this.legs.length - 1) { this.leg++; this.idx = 0; this.timer = 0.8; if (this.state === 'coming') this.state = 'backing'; if (this.state === 'toYard') this.state = 'backIn'; }
-        else if (this.state === 'backIn') { this.v = 0; this.dump(6); }
-        else if (this.state === 'fromYard') { this.state = 'waiting'; this.v = 0; this.gammaT = 0; this.spot = null; }
+        // arrived (under 0.1 m/s): the brakes take the last of it gently (drive toward 0 below), no jolt
+        else if (this.state === 'backIn') { this.dump(6); }
+        else if (this.state === 'fromYard') { this.state = 'waiting'; this.gammaT = 0; this.spot = null; }
         else if (this.state === 'leaving') {
-          this.state = 'away'; this.timer = 15; this.visible = false; this.v = 0;
+          this.state = 'away'; this.timer = this.p.away; this.visible = false; this.v = 0;
           this.hauled += this.loadLoose() / SOIL.swell; this.loads++; clearBed(this.bed);
-        } else if (this.state === 'returning') { this.state = 'waiting'; this.v = 0; this.gammaT = 0; }
-        else if (this.state === 'backing') { this.state = 'loading'; this.v = 0; }
+        } else if (this.state === 'returning') { this.state = 'waiting'; this.gammaT = 0; }
+        else if (this.state === 'backing') { this.state = 'loading'; this.v = 0; this.say('The truck backed right past you. Honk and it comes in again.', 6); }   // nobody honked: end of its line
       }
     } else if (this.state === 'stopping') {
       this.drive(dt, 0);
       if (Math.abs(this.v) < 0.02) {
         this.v = 0; this.state = 'loading';
-        const d = this.boxDistance();
-        this.say(d > 8.8 ? 'Truck stopped, but it is a long reach' : 'Truck stopped: load it', 4);
+        this.say(this.placeSays(), 4);
       }
     } else if (this.state === 'away') {
       this.timer -= dt;
       if (this.timer <= 0) {
+        if (this.pickSlot) this.slot = this.pickSlot(this);   // in a fleet: the spot behind the last truck waiting
         this.visible = true; this.F = this.at(125, 20); this.hf = this.H + Math.PI; this.gamma = this.gammaT = 0;
         this.legs = [this.legReturn()]; this.leg = 0; this.idx = 0; this.state = 'returning';
       }
@@ -414,7 +658,8 @@ export class Truck {
     this.kin(dt, this.gammaT, this.v);
     this.odo += this.v * dt;
     this.reversing = this.v < -0.05;
-    this.y = 0.5 * this.ground(this.F[0], this.F[1]) + 0.5 * this.ground(...this.rearAxle());
+    this.sit();   // on its tyres: into a rut or a hole as wide as a tyre, over a narrow trench
+    this.sway(dt);   // and the frames on their springs (drawn only)
     // backing into the excavator
     if (this.reversing) {
       for (const s of [-1, 1]) {
@@ -449,20 +694,20 @@ export class Truck {
       if (this.tip > 0.1 && ox !== -1) continue;
       const s = g.bank[i] + g.loose[i];
       if (s <= rim + 0.03 || g.loose[i] <= 0) continue;
-      const e = Math.min(g.loose[i], (s - rim) * 0.5, cap), vol = e * g.A, f = g.loose[i] > 0 ? g.ltop[i] / g.loose[i] : 0;
+      const e = Math.min(g.loose[i], (s - rim) * 0.5, cap), vol = e * g.A, f = g.loose[i] > 0 ? g.ltop[i] / g.loose[i] : 0, fs = g.loose[i] > 0 ? Math.min(1, g.lsand[i] / g.loose[i]) : 0;
       // a little scatter in where and how fast each lump leaves, so a spill reads as falling dirt, not rows of beads
       const lx = g.wx(i % g.nx) + ox * 0.18 + (r() - 0.5) * g.dx, lz = g.wz((i / g.nx) | 0) + oz * 0.18 + (r() - 0.5) * g.dx;
       const w = this.boxToWorld(lx, rim + 0.02 + 0.08 * r(), lz), d = this.boxToWorld(lx + ox, rim, lz + oz), o = out * (0.7 + 0.6 * r());
       // the pile behind has grown up to the lip: the dirt dams against it and stays in the box until the truck pulls ahead
       if (this.ground(w[0], w[2]) > w[1] - 0.08) { if (ox === -1) this.dammed++; continue; }
-      if (clods.spawn(w[0], w[1], w[2], (d[0] - w[0]) * o + vel[0] * this.v, 0.2 * r() + (tipped ? (d[1] - w[1]) * o : 0), (d[2] - w[2]) * o + vel[1] * this.v, vol, vol * f)) {
-        g.loose[i] -= e; g.ltop[i] = Math.max(0, g.ltop[i] - e * f); g.touch(i % g.nx, (i / g.nx) | 0);
+      if (clods.spawn(w[0], w[1], w[2], (d[0] - w[0]) * o + vel[0] * this.v, 0.2 * r() + (tipped ? (d[1] - w[1]) * o : 0), (d[2] - w[2]) * o + vel[1] * this.v, vol, vol * f, vol * fs)) {
+        g.loose[i] -= e; g.ltop[i] = Math.max(0, g.ltop[i] - e * f); if (fs > 0) g.lsand[i] = Math.max(0, g.lsand[i] - e * fs); g.touch(i % g.nx, (i / g.nx) | 0);
       }
     }
   }
 }
 
-function clearBed(g) { g.loose.fill(0); g.ltop.fill(0); g.act = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; g.dirty = { x0: 0, x1: g.nx - 1, z0: 0, z1: g.nz - 1 }; }
+function clearBed(g) { g.loose.fill(0); g.ltop.fill(0); g.lsand.fill(0); g.act = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; g.dirty = { x0: 0, x1: g.nx - 1, z0: 0, z1: g.nz - 1 }; }
 
 // default box (if the model's box can't be measured): the v2 box from the machines session's game data, box_interior
 // cross sections in the rear frame (hinge at the origin). Each station: x, floor height, flat floor half width, height of
