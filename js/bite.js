@@ -3,7 +3,9 @@
 // real one (autopilot/research/item2_scoop.md) heaves the ground up ahead of and over the mouth and breaks it into slabs
 // that tumble over into the bowl. So for every few litres of firm ground that goes into the bucket, a broken slab (6 to
 // 20 cm long) comes up out of the uncut face just ahead of the mouth, rides on it a moment, rolls over into the bowl and
-// lies on the drawn load (opt.surf) for a second or two, then sinks into it as the load grows.
+// lies on the drawn load (opt.surf). It stays there, the bowl's top a jumble of the broken soil that came in, until the
+// dirt coming in after it rises over it, or the bucket dumps (the owner, 4 Dec, on slabs that sank away on a timer into a
+// smooth rising top: "like pouring water into a cup"). It follows the top down if it drops, never up.
 // makeBite(THREE, opt): opt.geos (slab shapes), opt.mat, opt.max (slabs at once, default 120), opt.vol (m3 of firm ground
 //   per slab, default 0.005), opt.height(x, z) (the drawn ground), opt.colour(x, y, z, out, mix) (a slab's colour; mix:
 //   the load's topsoil and sand shares, { top, sand }, which the slab joins), opt.geosTop (optional: the same shapes
@@ -26,7 +28,7 @@ export function makeBite(THREE, opt) {
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
   const C = new THREE.Color(), M = new THREE.Matrix4(), MB = new THREE.Matrix4(), ML = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), A = new THREE.Vector3();
-  const sv = [0, 0], m2 = [0, 0], mix = { top: 0, sand: 0 };
+  const sv = [0, 0, 0], m2 = [0, 0], mix = { top: 0, sand: 0 };
   // a point on the bucket's mouth line in its own frame: t along it (0 the back top edge, 1 the lip), s out of it
   // (minus: inside the bowl)
   const mouth = (bk, t, s, out) => {
@@ -49,16 +51,17 @@ export function makeBite(THREE, opt) {
   // there yet), clear of the plates whichever way it lies (its longest half-length is 1.15 of its size at most), the
   // steel read along its length and the highest taken: by the lip the floor rises steeply (a slab lying on one spot met
   // it with a corner)
-  const RA = { s: 0, dirt: false, top: 0, floor: 0, none: false };
+  const RA = { s: 0, dirt: false, top: 0, floor: 0, none: false, hv: 0 };
   const restAt = (c) => {
     if (!surf) { RA.s = -0.25; RA.dirt = false; RA.top = RA.floor = -9; RA.none = true; return RA; }
-    let top = -Infinity, floor = -Infinity, dirt = false;
+    let top = -Infinity, floor = -Infinity, dirt = false, hv = 0;
     for (let k = -1; k <= 1; k++) {
+      sv[2] = 0;
       const d = surf(Math.max(0, Math.min(1, c.te + k * c.dt)), c.ze, sv);
-      if (d === null) { RA.s = -0.25; RA.dirt = false; RA.top = RA.floor = -9; RA.none = true; return RA; }
-      floor = Math.max(floor, sv[1]); if (k === 0) { dirt = d; top = sv[0]; }
+      if (d === null) { RA.s = -0.25; RA.dirt = false; RA.top = RA.floor = -9; RA.none = true; RA.hv = 0; return RA; }
+      floor = Math.max(floor, sv[1]); if (k === 0) { dirt = d; top = sv[0]; hv = sv[2] || 0; }
     }
-    RA.s = Math.max(top + 0.55 * c.r, floor + 1.18 * c.r); RA.dirt = dirt; RA.top = top; RA.floor = floor; RA.none = false;
+    RA.s = Math.max(top + 0.55 * c.r, floor + 1.18 * c.r); RA.dirt = dirt; RA.top = top; RA.floor = floor; RA.none = false; RA.hv = hv;
     return RA;
   };
   function cut(bk, time) {
@@ -90,7 +93,11 @@ export function makeBite(THREE, opt) {
     const half = bk.W / 2 - 0.03;   // inside the side plates
     while (carry >= VOL) {
       carry -= VOL;
-      if (live.length >= MAX) { carry = 0; break; }
+      if (live.length >= MAX) {   // all out: the longest lying one sinks away (a slot frees in a moment), none new now
+        let old = null; for (const c of live) if (c.sLand != null && !c.sinkAt && !c.gone && (!old || c.t0 < old.t0)) old = c;
+        if (old) old.sinkAt = time;
+        carry = 0; break;
+      }
       if (rnd() > keep) continue;
       const r = 0.03 + 0.07 * Math.pow(rnd(), 1.6);   // half its length: slabs 6 to 20 cm long, most of them small
       const zMax = Math.max(0.05, half - r - 0.04), z = (rnd() * 2 - 1) * zMax;
@@ -151,17 +158,21 @@ export function makeBite(THREE, opt) {
       const arc = 0.05 * Math.sin(Math.PI * u);
       x = p1[0] + (m2[0] - p1[0]) * e + bk.nOut[0] * arc; y = p1[1] + (m2[1] - p1[1]) * e + bk.nOut[1] * arc; z = p1[2] + (c.ze - p1[2]) * e; ph = 1;
     } else {
-      let s = R.s; ph = 2;
-      if (tau >= c.TA + c.TB + c.TR) {
+      // lying where it landed (down with the top if it drops), until buried or crowded out; with no load drawn (no
+      // opt.surf) it shrinks away as before
+      let s = R.none || c.sLand == null ? R.s : Math.min(c.sLand, R.s); ph = 2;
+      if (!R.none && c.sNow != null) s = Math.min(s, c.sNow);   // down with the top, never back up (draw keeps sNow)
+      const t3 = c.sinkAt ? time - c.sinkAt : R.none && tau >= c.TA + c.TB + c.TR ? tau - c.TA - c.TB - c.TR : -1;
+      if (t3 >= 0) {
         // sinking into the load where it is deep enough to swallow it, else crumbling away where it lies
-        const k = smooth((tau - c.TA - c.TB - c.TR) / c.TS), deep = R.dirt && R.top > R.floor + 1.6 * c.r;
+        const k = smooth(t3 / c.TS), deep = R.dirt && R.top > R.floor + 1.6 * c.r;
         sc = c.r * (1 - (deep ? 0.6 : 1) * k);
-        if (deep) s = Math.max(R.s - 1.45 * c.r * k, R.floor + 1.18 * sc);
+        if (deep) s = Math.max(s - 1.45 * c.r * k, R.floor + 1.18 * sc);   // from where it lies (buried: under the top now)
         ph = 3;
       }
       mouth(bk, c.te, s, m2); x = m2[0]; y = m2[1]; z = c.ze;
     }
-    if (c.gone) { sc *= 1 - smooth((time - c.gone) / 0.25); ph = 3; }   // the dump takes it: gone in a quarter second
+    if (c.gone) { sc *= 1 - smooth((time - c.gone) / (c.goneT || 0.25)); ph = 3; }   // the dump takes it: gone in a quarter second
     const E1 = bk.E1, mx = bk.E2[0] - E1[0], my = bk.E2[1] - E1[1];
     out.x = x; out.y = y; out.z = z; out.sc = sc; out.ph = ph;
     out.s = (x - E1[0]) * bk.nOut[0] + (y - E1[1]) * bk.nOut[1]; out.t = ((x - E1[0]) * mx + (y - E1[1]) * my) / (mx * mx + my * my);
@@ -180,7 +191,24 @@ export function makeBite(THREE, opt) {
         c.fmax = Math.max(c.fmax, bk.fill);
         // the bucket emptying (a dump): its slabs go with it
         if (!c.gone && c.fmax > 0.05 && bk.fill < 0.7 * c.fmax) c.gone = time;
-        if (tau >= c.TA + c.TB + c.TR + c.TS || time < c.t0 || (c.gone && time - c.gone >= 0.25)) live.splice(k, 1);
+        if (time < c.t0 || (c.gone && time - c.gone >= (c.goneT || 0.25)) || (c.sinkAt && time - c.sinkAt >= c.TS) || (!surf && tau >= c.TA + c.TB + c.TR + c.TS)) { live.splice(k, 1); continue; }
+        if (tau >= c.TA + c.TB && !c.gone) {
+          const R = restAt(c);
+          if (R.none) { if (tau >= c.TA + c.TB + c.TR + c.TS) live.splice(k, 1); continue; }
+          if (c.sLand == null) c.sLand = c.sNow = R.s;   // landed: it keeps this height
+          else if (R.hv > 0.5) { c.sNow = R.s; c.sLand = Math.max(c.sLand, R.s); }   // on the heave: it rides it up and down (the heave
+          // moves at most 2 cm a 60th of a second); the heave never buries it (checker, round 3: slabs under the heave)
+          // the dirt under it going out (js/loadlook.js draws the load cut back by gravity, the face sweeping through it at
+          // a metre or more a second): it breaks up with that dirt where it lies, gone in an eighth of a second, rather
+          // than ride the face down into the bowl (11 cm a 60th of a second)
+          else if (R.s < c.sNow - 0.015 && bk.fill < c.fmax - 0.002) { c.gone = time; c.goneT = 0.12; }
+          else {
+            c.sNow = Math.min(c.sNow, R.s);   // (down with the top if it drops; never back up)
+            if (!c.sinkAt && R.top > c.sNow + 0.3 * c.r) c.sinkAt = time;   // the dirt has come up over it: buried
+            // the dirt under it has gone thin (the heap by the lip settling): held up only by the steel, it crumbles away
+            else if (!c.sinkAt && R.floor + 1.18 * c.r > R.top + 0.55 * c.r + 0.02) c.sinkAt = time;
+          }
+        }
       }
       for (const c of live) {
         pose(c, bk, time, po);
