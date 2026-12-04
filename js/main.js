@@ -2,39 +2,43 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, setSeed, rand } from './dirt.js?b=71e69e1bf4';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=71e69e1bf4';
-import { rigFromGltf, Excavator } from './excavator.js?b=71e69e1bf4';
-import { AutoOperator } from './operator.js?b=71e69e1bf4';
-import { Controls } from './controls.js?b=71e69e1bf4';
-import { TouchUI } from './touch.js?b=71e69e1bf4';
-import { Truck } from './truck.js?b=71e69e1bf4';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=71e69e1bf4';
-import { makeHoses } from './hoses.js?b=71e69e1bf4';
-import { makeTracks } from './tracks.js?b=71e69e1bf4';
-import { makeTyres, RIDE } from './tyres.js?b=71e69e1bf4';
-import { cakeMud } from './grime.js?b=71e69e1bf4';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=71e69e1bf4';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=71e69e1bf4';
-import { makeBite } from './bite.js?b=71e69e1bf4';
-import { makeTumble } from './tumble.js?b=71e69e1bf4';
-import { makeStreaks } from './pour.js?b=71e69e1bf4';
-import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=71e69e1bf4';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, setSeed, rand } from './dirt.js?b=07d0aa854c';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=07d0aa854c';
+import { rigFromGltf, Excavator } from './excavator.js?b=07d0aa854c';
+import { AutoOperator } from './operator.js?b=07d0aa854c';
+import { Controls } from './controls.js?b=07d0aa854c';
+import { TouchUI } from './touch.js?b=07d0aa854c';
+import { Truck } from './truck.js?b=07d0aa854c';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=07d0aa854c';
+import { makeHoses } from './hoses.js?b=07d0aa854c';
+import { makeTracks } from './tracks.js?b=07d0aa854c';
+import { makeTyres, RIDE } from './tyres.js?b=07d0aa854c';
+import { cakeMud } from './grime.js?b=07d0aa854c';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=07d0aa854c';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=07d0aa854c';
+import { makeBite } from './bite.js?b=07d0aa854c';
+import { makeTumble } from './tumble.js?b=07d0aa854c';
+import { makeStreaks } from './pour.js?b=07d0aa854c';
+import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=07d0aa854c';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=71e69e1bf4';
-import { ExEngine, TruckEngine } from './engine.js?b=71e69e1bf4';
-import { makeSmoke, makeDust } from './smoke.js?b=71e69e1bf4';
-import { JobSite } from './jobsite.js?b=71e69e1bf4';
-import { Fleet, TRIP_S } from './fleet.js?b=71e69e1bf4';
-import { Menu } from './menu.js?b=71e69e1bf4';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=71e69e1bf4';
-import { rock, unrock, clearRock } from './rock.js?b=71e69e1bf4';
-import { repaintTrackFrames } from './trackframe.js?b=71e69e1bf4';
-import { Steel } from './collide.js?b=71e69e1bf4';
+import { Sounds } from './audio.js?b=07d0aa854c';
+import { ExEngine, TruckEngine } from './engine.js?b=07d0aa854c';
+import { makeSmoke, makeDust } from './smoke.js?b=07d0aa854c';
+import { JobSite } from './jobsite.js?b=07d0aa854c';
+import { Fleet, TRIP_S } from './fleet.js?b=07d0aa854c';
+import { Menu } from './menu.js?b=07d0aa854c';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=07d0aa854c';
+import { rock, unrock, clearRock } from './rock.js?b=07d0aa854c';
+import { repaintTrackFrames } from './trackframe.js?b=07d0aa854c';
+import { Steel } from './collide.js?b=07d0aa854c';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
 const TOUCH = Q.has('touch') || matchMedia('(pointer: coarse)').matches;   // phone or tablet
+// the lighter graphics phones had from 30 Nov (lower sharpness, no smoothed edges, coarser shadows and dirt, a third of
+// the lumps, halved machine paint): now only with ?lite=1. Phones draw what the computer draws (the owner, 4 Dec: the pictures
+// sent to him and his phone must look the same); a phone that can't keep up drops to the lighter sharpness on its own
+const LITE = Q.get('lite') === '1';
 if (SHOT) document.body.classList.add('shot');
 if (Q.has('icon')) document.body.classList.add('icon');   // clean frames for the app icon: no panels
 setSeed(+(Q.get('seed') || 1));
@@ -48,9 +52,9 @@ const YARD = { x0: DUMP.x0 - 2, x1: DUMP.x1 + 2, z0: DUMP.z0 - 2, z1: DUMP.z1 + 
 const MACHINE_AT = [-4, 3], DUMP_HEADING = -90;   // excavator; it loads trucks on its left (cab side), spoil pile on its right
 
 // ------------------------------------------------------------------ renderer, scene, camera
-const renderer = (() => { try { return new THREE.WebGLRenderer({ antialias: !TOUCH, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' }); } catch (e) { if (window.__showErr) window.__showErr('gl', e && e.message); throw e; } })();   // no 3D at all: say so in plain words
+const renderer = (() => { try { return new THREE.WebGLRenderer({ antialias: !LITE, preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' }); } catch (e) { if (window.__showErr) window.__showErr('gl', e && e.message); throw e; } })();   // no 3D at all: say so in plain words
 renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (window.__showErr) window.__showErr('lost', 'WebGL context lost'); });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, TOUCH ? 1.25 : 2));   // phones: lighter, they have far less memory
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, LITE ? 1.25 : 2));   // ?lite=1: lighter
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;   // three r187 dropped the soft kind: it already drew as this, with a console warning
@@ -110,7 +114,7 @@ const sun = new THREE.DirectionalLight(new THREE.Color('#' + (Q.get('sunc') || '
 sun.position.set(-15.3, 11, 13.9);
 if (Q.get('sunel')) { const e = +Q.get('sunel') * Math.PI / 180, r = sun.position.length(), h = Math.hypot(-11, 10); sun.position.set(-11 / h * r * Math.cos(e), r * Math.sin(e), 10 / h * r * Math.cos(e)); }   // tests only
 sun.castShadow = true;
-sun.shadow.mapSize.set(TOUCH ? 1024 : 2048, TOUCH ? 1024 : 2048);
+sun.shadow.mapSize.set(LITE ? 1024 : 2048, LITE ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 70 });
 sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
@@ -146,7 +150,7 @@ function grainTexture(size = 512) {
   return t;
 }
 const GRAIN = grainTexture();
-const SOILS = loadSoils(THREE, 'assets/soil/', TOUCH ? 4 : 8, TOUCH);   // the photo-scanned soils the dirt surfaces are drawn with (js/dirtlook.js)
+const SOILS = loadSoils(THREE, 'assets/soil/', LITE ? 4 : 8, LITE);   // the photo-scanned soils the dirt surfaces are drawn with (js/dirtlook.js)
 
 // ------------------------------------------------------------------ the dirt pad and the dump yard (physics grids + meshes)
 const grid = new DirtGrid({ nx: N, nz: N, dx: DX });
@@ -615,7 +619,7 @@ const CLOD_GEOS = [clodGeometry(3, 6, 0.25), clodGeometry(7, 5, 0.3), clodGeomet
 CLOD_GEOS.forEach((geo, k) => markDirt(geo, k === 2 ? 1 : 0));
 // lumps that land stay lying where they stop until the dirt under them is dug, slides or is covered (drawing only: their
 // dirt is already in the grid's books). Bigger ones roll further, so big clods end up at a pile's foot.
-const REST_MAX = TOUCH ? 200 : 400;
+const REST_MAX = LITE ? 200 : 400;
 const rest = { next: 0, x: new Float32Array(REST_MAX), z: new Float32Array(REST_MAX), y0: new Float32Array(REST_MAX), r: new Float32Array(REST_MAX),
   seed: new Uint32Array(REST_MAX), f: new Float32Array(REST_MAX), s: new Float32Array(REST_MAX), g: new Array(REST_MAX).fill(null) };
 const clodMeshes = CLOD_GEOS.map((geo) => {
@@ -634,14 +638,14 @@ if (Q.get('shed') === '0') SHED.rate = 0;   // ?shed=0: no crumbs off the side p
 // once as topsoil; coloured as the loose dirt of the load they join (its topsoil and sand shares), so they match it
 const BITE_GEOS = [21, 22, 23].map((sd) => brokenClodGeometry(THREE, ConvexGeometry, sd)), BITE_GEOS_TOP = BITE_GEOS.map((geo) => geo.clone());
 BITE_GEOS.forEach((geo) => markDirt(geo, 0)); BITE_GEOS_TOP.forEach((geo) => markDirt(geo, 1));
-const bite = makeBite(THREE, { geos: BITE_GEOS, geosTop: BITE_GEOS_TOP, mat: clodMat, max: TOUCH ? 50 : 120, height: (x, z) => padPatch.drawnAt(x, z),
+const bite = makeBite(THREE, { geos: BITE_GEOS, geosTop: BITE_GEOS_TOP, mat: clodMat, max: LITE ? 50 : 120, height: (x, z) => padPatch.drawnAt(x, z),
   surf: (t, y, out) => (LOADLOOK ? loadLook.surfAt(t, y, out) : null),   // (both set further down; null: the old load drawing, nothing to lie on)
   colour: (x, y, z, out, mix) => looseMix(out, mix.top, mix.sand) });
 for (const m of bite.meshes) scene.add(m);
 // slides throw rolling clods and a puff of dust (js/tumble.js, drawing only): where loose dirt lets go (grid.slides), a few
 // clods roll down the slope and sink in where they stop. ?tumble=0: without
 const TUMBLE_ON = Q.get('tumble') !== '0';
-const tumble = makeTumble(THREE, { geos: [CLOD_GEOS[0], CLOD_GEOS[1]], mat: clodMat, max: TOUCH ? 30 : 60,
+const tumble = makeTumble(THREE, { geos: [CLOD_GEOS[0], CLOD_GEOS[1]], mat: clodMat, max: LITE ? 30 : 60,
   puff: (at, vol) => dust.puff(at, { vel: [0, 0.35, 0], spread: 0.35, size: 0.5, grow: 1.1, life: 2.5, lift: 0.2, thick: 0.2 + 0.25 * Math.min(1, vol / 0.01), color: DUST_COL }) });
 for (const m of tumble.meshes) scene.add(m);
 // a grid's loose dirt colour at a point (black topsoil to clay till by its topsoil share), for the clods that roll off it
@@ -657,7 +661,7 @@ const streakColour = (k, out) => { const v = clods.vol[k], f = v > 0 ? clods.top
 // and bright tops loose dirt shows in sun
 // Clods, not stones: rounder than the flying ones (few broken faces), smooth-shaded, the loose dirt's own colour
 // wearing the same photo soils as the ground (till for the first two shapes, topsoil for the crumb), so they read as dirt
-const LUMP_MAX = TOUCH ? 1500 : 5000, LUMP_MAX_SMALL = TOUCH ? 3000 : 5000, LUMP_GEOS = [clodGeometry(21, 3, 0.35), clodGeometry(23, 2, 0.4), clodGeometry(11, 2, 0.5)];
+const LUMP_MAX = LITE ? 1500 : 5000, LUMP_MAX_SMALL = LITE ? 3000 : 5000, LUMP_GEOS = [clodGeometry(21, 3, 0.35), clodGeometry(23, 2, 0.4), clodGeometry(11, 2, 0.5)];
 const LUMP_SMALL = [clodGeometry(21, 2, 0.35, 0), clodGeometry(23, 2, 0.4, 0), clodGeometry(11, 1, 0.5, 0)];   // 20 faces, for lumps under 3.5 cm (no shadow; ?lumpsr= for tests)
 LUMP_GEOS.concat(LUMP_SMALL).forEach((geo, k) => markDirt(geo, k % 3 === 2 ? 1 : 0));
 const lumpMat = new THREE.MeshStandardMaterial({ roughness: 1, shadowSide: THREE.BackSide });   // back faces into the shadow map: no striped self-shadow on the lit faces under the low sun
@@ -683,7 +687,7 @@ const groundLumps = [[padPatch, 11, 0, 0.7, LUMP_SR], [yardPatch, 29, YARD_LUMPS
 // edge (faceAt) they make a dug wall read broken instead of a smooth strip. Coloured as the cut ground at their height:
 // black topsoil in its top 25 to 37 cm, clay till under it. ?facel=0: without them (tests)
 const FACE_LUMPS_ON = Q.get('facel') !== '0';
-const faceLumps = makeFaceLumps(THREE, grid, { geos: [LUMP_GEOS[0], LUMP_GEOS[1]], small: [LUMP_SMALL[0], LUMP_SMALL[1]], midR: LUMP_MID, mat: lumpMat, max: TOUCH ? 1200 : 3000, seed: 47, height: padPatch.drawnAt,
+const faceLumps = makeFaceLumps(THREE, grid, { geos: [LUMP_GEOS[0], LUMP_GEOS[1]], small: [LUMP_SMALL[0], LUMP_SMALL[1]], midR: LUMP_MID, mat: lumpMat, max: LITE ? 1200 : 3000, seed: 47, height: padPatch.drawnAt,
   colour: (i, y, out) => out.copy(TOP).lerp(TILL, smooth(0.25, 0.37, grid.orig[i] - y)) });
 for (const m of faceLumps.meshes) { scene.add(m); m.visible = FACE_LUMPS_ON && FACE > 0; }
 if (FACE_LUMPS_ON) { padPatch.onDirty.push(faceLumps.update); faceLumps.update({ x0: 0, x1: grid.nx - 1, z0: 0, z1: grid.nz - 1 }); }
@@ -927,7 +931,7 @@ function drawClods() {
 const loader = new GLTFLoader();
 // phones: machine paint pictures bigger than 1024 are halved as they load (a 2048 picture takes about 22 MB of graphics
 // memory, a 1024 one about 5.6 MB). The browser's image decoder does the shrink; a picture it can't shrink stays as it was.
-if (TOUCH) loader.register(() => ({ name: 'phonePictures', afterRoot: (gltf) => {
+if (LITE) loader.register(() => ({ name: 'phonePictures', afterRoot: (gltf) => {
   const users = new Map();   // picture -> the textures that use it (one picture can serve several)
   gltf.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k in m) { const t = m[k]; if (t && t.isTexture && t.image && t.image.width > 1024) users.set(t.image, (users.get(t.image) || new Set()).add(t)); } });
   if (typeof createImageBitmap === 'undefined') return null;
@@ -1060,9 +1064,9 @@ let steel = null;      // js/collide.js: the bucket, arm and boom cannot pass th
 const sounds = new Sounds();
 // the two diesels (js/engine.js): how hard each works drives the engine sound and the exhaust smoke (js/smoke.js)
 let exEngine = new ExEngine(), trEngine = new TruckEngine(), smokeK = 0;
-const smoke = makeSmoke(THREE, scene, renderer, camera, { max: TOUCH ? 300 : 420 });
+const smoke = makeSmoke(THREE, scene, renderer, camera, { max: LITE ? 300 : 420 });
 // dust off dry ground (js/smoke.js makeDust): the truck's tyres and its pour here; anything else can call dust.emit / dust.puff
-const dust = makeDust(THREE, scene, renderer, camera, { max: TOUCH ? 120 : 180 });
+const dust = makeDust(THREE, scene, renderer, camera, { max: LITE ? 120 : 180 });
 const DUST_COL = (() => { const c = col('#a2937e'); return [c.r, c.g, c.b]; })();   // dry till and road dust, lighter in the air than on the ground
 // jobs (js/job.js rules and money, js/jobsite.js marks, GPS and the running job)
 const jobs = new JobSite(THREE, scene, grid);
@@ -1397,12 +1401,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=71e69e1bf4`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=07d0aa854c`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=71e69e1bf4`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=07d0aa854c`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=71e69e1bf4`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=71e69e1bf4`), loadGlb(`./assets/${files.rocktruck}?b=71e69e1bf4`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=07d0aa854c`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=07d0aa854c`), loadGlb(`./assets/${files.rocktruck}?b=07d0aa854c`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
@@ -1729,7 +1733,7 @@ function render() {
   renderer.render(scene, camera);
   if (saved) camera.position.copy(saved);
 }
-let acc = 0, last = performance.now(), fpsT = 0, fpsN = 0, lastHud = 0;
+let acc = 0, last = performance.now(), fpsT = 0, fpsN = 0, lastHud = 0, slowT = 0, lighter = LITE;
 // a slow device: when a frame hits the 10-step cap 3 frames running, settle dirt once a step instead of 3 times until the
 // game catches up (dirt slumps a little slower, the machines stay at real speed); slideN is read by simStep
 let slideN = 3, capRun = 0, slowDevice = false;
@@ -1737,6 +1741,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dtf = Math.min(0.1, (now - last) / 1000); last = now;
   fpsT += dtf; fpsN++; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
+  // a phone under 24 frames a second for 3 s running (after the first 8 s): the lighter sharpness, once
+  if (TOUCH && !lighter) { slowT = fps && fps < 24 && now > 8000 ? slowT + dtf : 0; if (slowT > 3) { lighter = true; renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25)); console.log('slow phone: lighter sharpness'); } }
   handleEvents(); menu.tick();
   acc = menu.running() ? acc + dtf * menu.speed() : 0;   // menu.js: paused = no steps; time-lapse = more steps (same step cap)
   let n = 0;
