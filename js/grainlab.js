@@ -2,7 +2,7 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=be044e0805';
+import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=4070c8c64b';
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
@@ -66,14 +66,28 @@ function drawGrains() {
 
 let moist = ['dry', 'damp', 'wet'].includes(Q.get('m')) ? Q.get('m') : 'damp', T = 0, dumping = false, tDump = 0;
 const CURL = 1.4, CURL_MAX = 2.1;
+// the physics on its own core (a worker), so the drawing never waits for it (?sync=1: on the page, as the tests use)
+let worker = null, busy = false, gen = 0, owed = 0;
+if (!Q.has('sync') && typeof Worker !== 'undefined') {
+  try {
+    worker = new Worker(new URL('./grainworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => {
+      const d = e.data; busy = false; if (d.gen !== gen) return;
+      for (let i = 0; i < d.n; i++) { g.x[i] = d.buf[3 * i]; g.y[i] = d.buf[3 * i + 1]; g.z[i] = d.buf[3 * i + 2]; }
+      bk.ang = d.ang; bk.place(); simMs = simMs * 0.9 + d.ms * 0.1; drawGrains(); drawBucket();
+    };
+    worker.onerror = () => { worker = null; };   // no workers here: back on the page
+  } catch (e) { worker = null; }
+}
 function reset(m = moist) {
   moist = m; bk.pos = [0, 2.4, 0]; loadBucket(g, bk, R, 7, m);
+  gen++; if (worker) { worker.postMessage({ type: 'reset', max: g.max, R, moist: m, gen }); busy = false; owed = 0; }
   dumping = false; T = 0; paint(); drawGrains(); drawBucket();
   for (const b of document.querySelectorAll('[data-m]')) b.classList.toggle('on', b.dataset.m === m);
   go.textContent = 'Dump';
 }
 const go = document.getElementById('go');
-go.onclick = () => { if (dumping || bk.ang > CARRY + 0.01) reset(); else { dumping = true; tDump = 0; go.textContent = 'Again'; } };
+go.onclick = () => { if (dumping || bk.ang > CARRY + 0.01) reset(); else { dumping = true; tDump = 0; go.textContent = 'Again'; if (worker) worker.postMessage({ type: 'dump' }); } };
 for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => reset(b.dataset.m);
 
 // the view: drag to turn, pinch or wheel to zoom
@@ -102,9 +116,12 @@ function tick(dt) {
 }
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); frameMs = frameMs * 0.95 + (now - last) * 0.05; last = now;
-  if (auto) { tick(1 / 60); drawGrains(); drawBucket(); }
+  if (auto && worker) {   // real time, in 1/60 s steps; if the phone's core falls behind, it runs slower, never stutters
+    owed = Math.min(2, owed + dt * 60);
+    if (!busy && owed >= 1) { const k = Math.floor(owed); owed -= k; busy = true; worker.postMessage({ type: 'tick', steps: k }); }
+  } else if (auto) { tick(1 / 60); drawGrains(); drawBucket(); }
   look(); renderer.render(scene, cam);
-  info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${simMs.toFixed(1)} ms a frame\n${(1000 / frameMs).toFixed(0)} frames a second`;
+  info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${simMs.toFixed(1)} ms a frame${worker ? ' (own core)' : ''}\n${(1000 / frameMs).toFixed(0)} frames a second`;
   requestAnimationFrame(frame);
 }
 reset(moist); requestAnimationFrame(frame);
@@ -113,7 +130,7 @@ reset(moist); requestAnimationFrame(frame);
 window.lab = {
   ready: true, g, bk,
   set: (m) => reset(m), dump: () => { dumping = true; tDump = 0; },
-  manual: () => { auto = false; },
+  manual: () => { auto = false; if (worker) { worker.terminate(); worker = null; } },
   advance: (sec) => { for (let t = 0; t < sec - 1e-9; t += 1 / 60) tick(1 / 60); drawGrains(); drawBucket(); look(); renderer.render(scene, cam); return { T, ang: bk.ang, simMs }; },
   view: (y, p, d) => { yaw = y; pitch = p; dist = d; look(); renderer.render(scene, cam); },
 };
