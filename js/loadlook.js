@@ -18,7 +18,7 @@
 const h32 = (n) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n ^= n >>> 16; return (n >>> 0) / 4294967296; };
 const hashN = (i, j, k) => h32(Math.imul(i | 0, 73856093) ^ Math.imul(j | 0, 19349663) ^ Math.imul(k | 0, 83492791) ^ 0x2c1b3c6d);
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-import { makeHeap } from './heapflow.js?b=c0d45a1e16';
+import { makeHeap } from './heapflow.js?b=428756bbfa';
 
 function insidePoly(poly, x, y) {   // even-odd rule: the hollow's outline need not be convex
   let c = false;
@@ -31,7 +31,7 @@ function insidePoly(poly, x, y) {   // even-odd rule: the hollow's outline need 
 
 // packed clod tops: the nearest of a jittered lattice of cells, each a flat plate at its own height and tilt, a little
 // domed; the plates meet in steps and creases. (X, Y) in metres on the load, cell size c, amplitude a.
-function plates(X, Y, c, a, seed) {
+export function plates(X, Y, c, a, seed) {
   const gx = Math.floor(X / c), gy = Math.floor(Y / c);
   let best = 1e9, v = 0;
   for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++) {

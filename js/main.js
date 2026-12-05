@@ -2,36 +2,36 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=c0d45a1e16';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=c0d45a1e16';
-import { rigFromGltf, Excavator } from './excavator.js?b=c0d45a1e16';
-import { AutoOperator } from './operator.js?b=c0d45a1e16';
-import { Controls } from './controls.js?b=c0d45a1e16';
-import { TouchUI } from './touch.js?b=c0d45a1e16';
-import { Truck, TIPMASS } from './truck.js?b=c0d45a1e16';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=c0d45a1e16';
-import { makeHoses } from './hoses.js?b=c0d45a1e16';
-import { makeTracks } from './tracks.js?b=c0d45a1e16';
-import { makeTyres, RIDE } from './tyres.js?b=c0d45a1e16';
-import { cakeMud } from './grime.js?b=c0d45a1e16';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=c0d45a1e16';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=c0d45a1e16';
-import { makeBite } from './bite.js?b=c0d45a1e16';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=c0d45a1e16';
-import { makeTumble } from './tumble.js?b=c0d45a1e16';
-import { makeStreaks } from './pour.js?b=c0d45a1e16';
-import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=c0d45a1e16';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=428756bbfa';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=428756bbfa';
+import { rigFromGltf, Excavator } from './excavator.js?b=428756bbfa';
+import { AutoOperator } from './operator.js?b=428756bbfa';
+import { Controls } from './controls.js?b=428756bbfa';
+import { TouchUI } from './touch.js?b=428756bbfa';
+import { Truck, TIPMASS } from './truck.js?b=428756bbfa';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=428756bbfa';
+import { makeHoses } from './hoses.js?b=428756bbfa';
+import { makeTracks } from './tracks.js?b=428756bbfa';
+import { makeTyres, RIDE } from './tyres.js?b=428756bbfa';
+import { cakeMud } from './grime.js?b=428756bbfa';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=428756bbfa';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=428756bbfa';
+import { makeBite } from './bite.js?b=428756bbfa';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=428756bbfa';
+import { makeTumble } from './tumble.js?b=428756bbfa';
+import { makeStreaks } from './pour.js?b=428756bbfa';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=428756bbfa';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=c0d45a1e16';
-import { ExEngine, TruckEngine } from './engine.js?b=c0d45a1e16';
-import { makeSmoke, makeDust } from './smoke.js?b=c0d45a1e16';
-import { JobSite } from './jobsite.js?b=c0d45a1e16';
-import { Fleet, TRIP_S } from './fleet.js?b=c0d45a1e16';
-import { Menu } from './menu.js?b=c0d45a1e16';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=c0d45a1e16';
-import { rock, unrock, clearRock } from './rock.js?b=c0d45a1e16';
-import { repaintTrackFrames } from './trackframe.js?b=c0d45a1e16';
-import { Steel } from './collide.js?b=c0d45a1e16';
+import { Sounds } from './audio.js?b=428756bbfa';
+import { ExEngine, TruckEngine } from './engine.js?b=428756bbfa';
+import { makeSmoke, makeDust } from './smoke.js?b=428756bbfa';
+import { JobSite } from './jobsite.js?b=428756bbfa';
+import { Fleet, TRIP_S } from './fleet.js?b=428756bbfa';
+import { Menu } from './menu.js?b=428756bbfa';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=428756bbfa';
+import { rock, unrock, clearRock } from './rock.js?b=428756bbfa';
+import { repaintTrackFrames } from './trackframe.js?b=428756bbfa';
+import { Steel } from './collide.js?b=428756bbfa';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -216,8 +216,12 @@ const col = (hex) => new THREE.Color(hex);
 // 3 Dec: the till colours (loose, packed, stripped, road) moved warmer and tanner to match the yardstick's real frames
 // (sunlit loose dirt there about 200/160/110 with deep warm shade, ours read grey); the black topsoil stays as charted.
 // ?lc= ?tlc= ?tc= ?sc= ?rc= ?topc= (hex, no #) for tuning
-const TOP = col('#' + (Q.get('topc') || '544c44')), TOP_LOOSE = col('#' + (Q.get('tlc') || '4b3c2e')), TILL = col('#' + (Q.get('tc') || '96805f')), TILL_LOOSE = col('#' + (Q.get('lc') || '866c4e')), STONE = col('#8a8478');
-const SAND = col('#' + (Q.get('sandc') || 'd0b98a')), SAND_LOOSE = col('#' + (Q.get('sandlc') || 'c2aa7f'));   // the sand pocket: pale yellow-grey, a little darker loose (js/dirt.js setSand)
+// loose dirt is damp, as on a real site (the owner, 5 Dec: the half-sand truck load read as pale sand, 6-7; a real hauler's
+// moist earth renders #746556 in the CC0 clip against our #bea174): damp soil is a third darker than dry, damp sand a
+// mid tan, not pale. ?damp=0: the old dry colours
+const DAMP = Q.get('damp') !== '0';
+const TOP = col('#' + (Q.get('topc') || '544c44')), TOP_LOOSE = col('#' + (Q.get('tlc') || (DAMP ? '3a2e23' : '4b3c2e'))), TILL = col('#' + (Q.get('tc') || '96805f')), TILL_LOOSE = col('#' + (Q.get('lc') || (DAMP ? '6a5440' : '866c4e'))), STONE = col('#8a8478');
+const SAND = col('#' + (Q.get('sandc') || 'd0b98a')), SAND_LOOSE = col('#' + (Q.get('sandlc') || (DAMP ? '8e7a5c' : 'c2aa7f')));   // the sand pocket: pale yellow-grey, a little darker loose (js/dirt.js setSand)
 // loose dirt's colour from what it is: f its topsoil share, s its sand share
 const looseMix = (out, f, s) => { out.copy(TILL_LOOSE).lerp(TOP_LOOSE, f); return s > 0 ? out.lerp(SAND_LOOSE, Math.min(1, s)) : out; };
 const STRIP = col('#' + (Q.get('sc') || 'a48f76')), ROAD = col('#' + (Q.get('rc') || '7d7568'));   // stripped site (topsoil off: dried till), haul roads (packed, dusty, greyer)
@@ -637,7 +641,7 @@ CLOD_GEOS.forEach((geo, k) => markDirt(geo, k === 2 ? 1 : 0));
 const REST_MAX = LITE ? 200 : 900;   // (900: a truck's whole load of chunks lies on its heap, 5 Dec)
 const rest = { next: 0, x: new Float32Array(REST_MAX), z: new Float32Array(REST_MAX), y0: new Float32Array(REST_MAX), r: new Float32Array(REST_MAX),
   seed: new Uint32Array(REST_MAX), f: new Float32Array(REST_MAX), s: new Float32Array(REST_MAX), g: new Array(REST_MAX).fill(null),
-  p: new Uint8Array(REST_MAX), lx: new Float32Array(REST_MAX), ly: new Float32Array(REST_MAX), lz: new Float32Array(REST_MAX), t0: new Float64Array(REST_MAX), v: new Float32Array(REST_MAX) };
+  p: new Uint8Array(REST_MAX), lx: new Float32Array(REST_MAX), ly: new Float32Array(REST_MAX), lz: new Float32Array(REST_MAX), t0: new Float64Array(REST_MAX), v: new Float32Array(REST_MAX), sp: new Float64Array(REST_MAX) };
 const clodMeshes = CLOD_GEOS.map((geo) => {
   const m = new THREE.InstancedMesh(geo, clodMat, clods.max + REST_MAX);
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -695,7 +699,10 @@ function putPlates(sd, x, y, z, vol, f, s, spin) {
 // the plates settling into the dirt where they landed (the ones that melt in): a ring, the oldest (all but gone) first out
 const SETTLE_MAX = LITE ? 150 : 400;
 const settleS = { next: 0, x: new Float32Array(SETTLE_MAX), y: new Float32Array(SETTLE_MAX), z: new Float32Array(SETTLE_MAX), v: new Float32Array(SETTLE_MAX),
-  f: new Float32Array(SETTLE_MAX), s: new Float32Array(SETTLE_MAX), t0: new Float64Array(SETTLE_MAX).fill(-1e9), seed: new Uint32Array(SETTLE_MAX) }, _st = [0, 1];
+  f: new Float32Array(SETTLE_MAX), s: new Float32Array(SETTLE_MAX), t0: new Float64Array(SETTLE_MAX).fill(-1e9), seed: new Uint32Array(SETTLE_MAX), sp: new Float64Array(SETTLE_MAX) }, _st = [0, 1];
+// the yard tip's pieces (tag 2) tumble slowly, a third of the usual rate: the real curtain falls as a sheet, its crumbs
+// turning little, not slabs flipping every frame (the owner, 5 Dec: "forced and glitchy"); a piece keeps its angle as it lands
+const spinOf = (k) => (clods.tag[k] === 2 ? 0.3 : 1) * simTime;
 const plateMeshes = PLATES ? FALL_GEOS.map((geo) => {
   const m = new THREE.InstancedMesh(geo, clodMat, PLATE_MAX);
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -756,10 +763,13 @@ if (FACE_LUMPS_ON) { padPatch.onDirty.push(faceLumps.update); faceLumps.update({
 clods.onLand = (k, g, x, z) => {
   const r = clods.r[k], pl = PLATES && asPlate(k), v = clods.vol[k];
   const lx = clods.px[k], ly = clods.py[k] + reliefLift(clods.px[k], clods.py[k], clods.pz[k]), lz = clods.pz[k];   // where its plates were drawn
-  if (r < 0.06 || (clods.seed[k] & 3) === 0 || clods.sand[k] > 0.5 * v) {   // only the bigger lumps stay out (and not all of them; never sand, which has none); the rest melt in
+  // the yard tip's many small pieces: one in four stays out on the heap (three in four left big slabs standing up all
+  // over it, flickering as newer ones took their places)
+  const out = clods.tag[k] === 2 ? (clods.seed[k] & 3) === 0 : (clods.seed[k] & 3) !== 0;
+  if (r < 0.06 || !out || clods.sand[k] > 0.5 * v) {   // only the bigger lumps stay out (and not all of them; never sand, which has none); the rest melt in
     if (pl) {   // its plates settle in where they landed
       const j = settleS.next; settleS.next = (j + 1) % SETTLE_MAX;
-      settleS.x[j] = lx; settleS.y[j] = ly; settleS.z[j] = lz; settleS.v[j] = v; settleS.t0[j] = simTime; settleS.seed[j] = clods.seed[k];
+      settleS.x[j] = lx; settleS.y[j] = ly; settleS.z[j] = lz; settleS.v[j] = v; settleS.t0[j] = simTime; settleS.seed[j] = clods.seed[k]; settleS.sp[j] = spinOf(k);
       settleS.f[j] = v > 0 ? clods.top[k] / v : 0; settleS.s[j] = v > 0 ? clods.sand[k] / v : 0;
     }
     return;
@@ -774,7 +784,7 @@ clods.onLand = (k, g, x, z) => {
   const j = rest.next; rest.next = (j + 1) % REST_MAX;
   rest.x[j] = px; rest.z[j] = pz; rest.y0[j] = NaN; rest.r[j] = r; rest.seed[j] = clods.seed[k];
   rest.f[j] = clods.vol[k] > 0 ? clods.top[k] / clods.vol[k] : 0; rest.s[j] = clods.vol[k] > 0 ? clods.sand[k] / clods.vol[k] : 0; rest.g[j] = g;
-  rest.p[j] = pl ? 1 : 0; rest.lx[j] = lx; rest.ly[j] = ly; rest.lz[j] = lz; rest.t0[j] = simTime; rest.v[j] = v;   // a plate lies as the same pieces it fell as
+  rest.p[j] = pl ? 1 : 0; rest.lx[j] = lx; rest.ly[j] = ly; rest.lz[j] = lz; rest.t0[j] = simTime; rest.v[j] = v; rest.sp[j] = spinOf(k);   // a plate lies as the same pieces it fell as
 };
 function clearRest() { rest.g.fill(null); rest.next = 0; settleS.t0.fill(-1e9); }
 const NLC = Q.get('loadbump') === '0' ? 44 : 110;   // clods lying on the load (44 before the bumps)
@@ -973,7 +983,7 @@ function drawClods() {
   for (let k = 0; k < n; k++) {
     if (PLATES && asPlate(k)) {   // broken plates holding its own dirt (sand and the trucks' pour: the old way, below)
       const v = clods.vol[k];
-      putPlates(clods.seed[k], clods.px[k], clods.py[k] + reliefLift(clods.px[k], clods.py[k], clods.pz[k]), clods.pz[k], v, v > 0 ? clods.top[k] / v : 0, v > 0 ? clods.sand[k] / v : 0, simTime);
+      putPlates(clods.seed[k], clods.px[k], clods.py[k] + reliefLift(clods.px[k], clods.py[k], clods.pz[k]), clods.pz[k], v, v > 0 ? clods.top[k] / v : 0, v > 0 ? clods.sand[k] / v : 0, spinOf(k));
       continue;
     }
     // with the streaks on, most falling dirt is grains: about one clod in three also shows a solid chunk (?chunks= share)
@@ -986,7 +996,7 @@ function drawClods() {
   if (PLATES) for (let j = 0; j < SETTLE_MAX; j++) {
     const k = (simTime - settleS.t0[j]) / SETTLE; if (!(k >= 0 && k < 1)) continue;
     fall.settle(k, _st);
-    putPlates(settleS.seed[j], settleS.x[j], settleS.y[j] - _st[0] * fall.size(settleS.v[j]), settleS.z[j], settleS.v[j] * _st[1] ** 3, settleS.f[j], settleS.s[j], settleS.t0[j]);
+    putPlates(settleS.seed[j], settleS.x[j], settleS.y[j] - _st[0] * fall.size(settleS.v[j]), settleS.z[j], settleS.v[j] * _st[1] ** 3, settleS.f[j], settleS.s[j], settleS.sp[j]);
   }
   // the ones lying where they stopped: gone once the dirt under them is dug, slides away or covers them
   const boxes = bedsDrawn();
@@ -1002,7 +1012,7 @@ function drawClods() {
     if (rest.p[j]) {   // the same plates it fell as, moving the last few cm from where it landed to where it lies
       const k = simTime < rest.t0[j] ? 1 : Math.min(1, (simTime - rest.t0[j]) / SETTLE), u = k * k * (3 - 2 * k);
       if (u < 1) _w.set(rest.lx[j] + (_w.x - rest.lx[j]) * u, rest.ly[j] + (_w.y - rest.ly[j]) * u, rest.lz[j] + (_w.z - rest.lz[j]) * u);
-      putPlates(rest.seed[j], _w.x, _w.y, _w.z, rest.v[j], rest.f[j], rest.s[j], rest.t0[j]);
+      putPlates(rest.seed[j], _w.x, _w.y, _w.z, rest.v[j], rest.f[j], rest.s[j], rest.sp[j]);
     } else putClod(rest.seed[j], _w.x, _w.y, _w.z, r, rest.f[j], 0, rest.s[j]);
   }
   for (let s = 0; s < 6; s++) {
@@ -1181,13 +1191,13 @@ let truck = null, beds = [], truckAimers = [], wheels = [], spinners = [], bedMe
 // the box's dirt mesh, its engine) are always ONE truck's: the one the machine works with (fleet.focus). Each truck keeps
 // its own set in views[k]; useView(k) swaps them in, so the truck code below runs unchanged for each truck in turn.
 let fleet = null, views = [], vi = 0;
-const viewNow = () => ({ T: { ...T }, beds, truckAimers, wheels, tyres, bedMesh, bedGeo, rear0Y, front0Y, bedWall, bedClip, trEngine, pourWas, truck, steel });
+const viewNow = () => ({ T: { ...T }, beds, truckAimers, wheels, tyres, bedMesh, bedGeo, bedDraw, rear0Y, front0Y, bedWall, bedClip, bedU, trEngine, pourWas, truck, steel });
 function useView(k) {
   if (k === vi || !views[k]) return;
   views[vi] = viewNow(); vi = k; const v = views[k];
   for (const key of Object.keys(T)) delete T[key];
   Object.assign(T, v.T);
-  ({ beds, truckAimers, wheels, tyres, bedMesh, bedGeo, rear0Y, front0Y, bedWall, bedClip, trEngine, pourWas, truck, steel } = v);
+  ({ beds, truckAimers, wheels, tyres, bedMesh, bedGeo, bedDraw, rear0Y, front0Y, bedWall, bedClip, bedU, trEngine, pourWas, truck, steel } = v);
 }
 // run fn(truck) with each truck's view in (all: parked ones too, to hide them), then back to the one the machine works with
 function eachTruck(fn, all = false) {
@@ -1355,18 +1365,40 @@ function makeBedMesh() {
   const g = truck.bed;
   bedWall = null;   // a new box: its wall tops are measured again
   bedGeo = new THREE.BufferGeometry();
-  const idx = [];
-  for (let z = 0; z < g.nz - 1; z++) for (let x = 0; x < g.nx - 1; x++) {
-    const a = g.idx(x, z), b = a + 1, c = a + g.nx, d = c + 1;
-    if (g.solid[a] || g.solid[b] || g.solid[c] || g.solid[d]) continue;
+  // drawn BED_SUB times finer than the 10 cm cells, so the load's top can show broken clods (the owner, 5 Dec: "it looks like
+  // sand in the back but comes out in chunks"): each drawn point is the cells' height, blended, plus clod relief
+  const S = BED_SUB, NX = (g.nx - 1) * S + 1, NZ = (g.nz - 1) * S + 1, nv = NX * NZ, idx = [];
+  // the wall cells next to the dirt ('edge' cells) carry their open neighbours' dirt and are drawn half a cell in, at the
+  // wall's face: without them the drawing stopped half a cell short of every wall and the tail, a slot you saw the
+  // ground and the pile through (the owner, 5 Dec: "you can see the gap on the box ... and the pile seeing through it")
+  const edge = new Int32Array(g.n).fill(-1), nb = [], OX = new Float32Array(g.n), OZ = new Float32Array(g.n);
+  for (let z = 0; z < g.nz; z++) for (let x = 0; x < g.nx; x++) {
+    const i = g.idx(x, z); if (!g.solid[i]) continue;
+    let list = [];
+    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + ox, Z = z + oz; if (X >= 0 && X < g.nx && Z >= 0 && Z < g.nz && !g.solid[g.idx(X, Z)]) list.push([ox, oz]); }
+    if (!list.length) for (const [ox, oz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const X = x + ox, Z = z + oz; if (X >= 0 && X < g.nx && Z >= 0 && Z < g.nz && !g.solid[g.idx(X, Z)]) list.push([ox, oz]); }
+    if (!list.length) continue;
+    let sx = 0, sz = 0; for (const [ox, oz] of list) { sx += ox; sz += oz; }
+    OX[i] = 0.5 * Math.sign(sx); OZ[i] = 0.5 * Math.sign(sz);
+    edge[i] = nb.length; nb.push(list.length, ...list.map(([ox, oz]) => g.idx(x + ox, z + oz)));
+  }
+  const drawn = (i) => !g.solid[i] || edge[i] >= 0;
+  bedDraw = { S, NX, NZ, nv, edge, nb: Int32Array.from(nb), OX, OZ, Bk: new Float32Array(g.n), Dp: new Float32Array(g.n), H: new Float32Array(g.n), F: new Float32Array(g.n), FS: new Float32Array(g.n), L: new Float32Array(g.n) };
+  for (let vz = 0; vz < NZ - 1; vz++) for (let vx = 0; vx < NX - 1; vx++) {
+    const x = Math.floor(vx / S), z = Math.floor(vz / S), a0 = g.idx(x, z), q = [a0, a0 + 1, a0 + g.nx, a0 + g.nx + 1];
+    if (!q.every(drawn) || q.every((i) => g.solid[i])) continue;
+    const a = vz * NX + vx, b = a + 1, c = a + NX, d = c + 1;
     idx.push(a, c, b, b, c, d);
   }
-  const uv = new Float32Array(g.n * 2);
-  for (let i = 0; i < g.n; i++) { uv[2 * i] = g.wx(i % g.nx) / 1.9; uv[2 * i + 1] = g.wz((i / g.nx) | 0) / 1.9; }
-  bedGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(g.n * 3), 3).setUsage(THREE.DynamicDrawUsage));
-  bedGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  const uv = new Float32Array(nv * 2);
+  for (let k = 0; k < nv; k++) {
+    const vx = k % NX, vz = (k / NX) | 0, x = Math.min(g.nx - 2, Math.floor(vx / S)), z = Math.min(g.nz - 2, Math.floor(vz / S)), fx = vx / S - x, fz = vz / S - z;
+    uv[2 * k] = (g.wx(x) + fx * (g.wx(x + 1) - g.wx(x))) / 1.9; uv[2 * k + 1] = (g.wz(z) + fz * (g.wz(z + 1) - g.wz(z))) / 1.9;
+  }
+  bedGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nv * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  bedGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nv * 3), 3).setUsage(THREE.DynamicDrawUsage));
   bedGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  bedGeo.setAttribute('aDirt', new THREE.BufferAttribute(new Float32Array(g.n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  bedGeo.setAttribute('aDirt', new THREE.BufferAttribute(new Float32Array(nv * 3), 3).setUsage(THREE.DynamicDrawUsage));
   bedGeo.setIndex(idx);
   bedMesh = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
   dirtSurface(THREE, bedMesh.material, { soil: SOILS });
@@ -1377,6 +1409,11 @@ function makeBedMesh() {
 }
 // the box's wall tops, station by station along it (the lowest wall a cell's dirt could run over at its station)
 let bedWall = null, bedClip = false; const _bc = new THREE.Color();
+// the box load drawn finer than its cells (3: 3.3 cm), with broken clod relief by material: clay and topsoil heaped as
+// clods 5-12 cm across, a few cm proud (as the bucket's load, js/loadlook.js); sand smooth. ?boxclods=0: the old smooth top
+const BED_SUB = LITE || TOUCH ? 2 : 3,   // (phones 2: a rebuild costs about 4 ms on a desktop at 3)
+      BOX_CLODS = Q.get('boxclods') !== '0', BOX_CLOD_A = [0.05, 0.015];
+let bedDraw = null, bedU = 0;
 function updateBed() {
   const g = truck.bed;
   if (!bedWall) {
@@ -1390,15 +1427,58 @@ function updateBed() {
   // disappear" the moment the box started up: the owner, 5 Dec)
   const clip = truck.tip > 0.1 && !truck.massing();
   if (clip !== bedClip) { bedClip = clip; g.dirty = { x0: 0, x1: g.nx - 1, z0: 0, z1: g.nz - 1 }; }
+  // a mass tip moves the load a whole cell (10 cm) at a time; drawn, it slides the part of a cell it has gone since
+  // (truck.mass.s), so it glides instead of jumping 10 cm every few frames (the owner, 5 Dec: "forced and glitchy")
+  const u = truck.mass ? Math.min(0.999, Math.max(0, truck.mass.s / g.dx)) : 0;
+  if (u !== bedU) { bedU = u; g.dirty = { x0: 0, x1: g.nx - 1, z0: 0, z1: g.nz - 1 }; }
   const r = g.dirty;
   if (!bedGeo || r.x0 > r.x1) return;
   const P = bedGeo.getAttribute('position').array, C = bedGeo.getAttribute('color').array, D = bedGeo.getAttribute('aDirt').array;
+  const { S, NX, nv, H, F, FS, L: LL, Bk, Dp } = bedDraw;
   for (let i = 0; i < g.n; i++) {
     const L = g.loose[i], has = L > 0.004;
-    P[3 * i] = g.wx(i % g.nx); P[3 * i + 1] = has ? (clip ? Math.min(g.bank[i] + L, Math.max(g.bank[i], bedWall[i % g.nx] + 0.03)) : g.bank[i] + L) : g.bank[i] - 0.06; P[3 * i + 2] = g.wz((i / g.nx) | 0);
-    const f = L > 0 ? g.ltop[i] / L : 0, fs = L > 0 ? Math.min(1, g.lsand[i] / L) : 0, v = 0.78 + 0.4 * vHash[i % vHash.length];   // mottled like the loose dirt on the ground
-    D[3 * i] = has ? 1 - 0.8 * fs : 0; D[3 * i + 1] = Math.min(1, f);
-    looseMix(_bc, f, fs); C[3 * i] = _bc.r * v; C[3 * i + 1] = _bc.g * v; C[3 * i + 2] = _bc.b * v;
+    H[i] = has ? (clip ? Math.min(g.bank[i] + L, Math.max(g.bank[i], bedWall[i % g.nx] + 0.03)) : g.bank[i] + L) : g.bank[i] - 0.06;
+    F[i] = L > 0 ? Math.min(1, g.ltop[i] / L) : 0; FS[i] = L > 0 ? Math.min(1, g.lsand[i] / L) : 0; LL[i] = L;
+  }
+  // edge cells: their open neighbours' dirt, averaged
+  const { edge, nb, OX, OZ } = bedDraw;
+  for (let i = 0; i < g.n; i++) {
+    const e = edge[i]; if (e < 0) continue;
+    const m = nb[e]; let h = 0, f = 0, fs = 0, l = 0;
+    for (let k = 1; k <= m; k++) { const j = nb[e + k]; h += H[j]; f += F[j]; fs += FS[j]; l += LL[j]; }
+    H[i] = h / m; F[i] = f / m; FS[i] = fs / m; LL[i] = l / m;
+  }
+  // the box floor (Bk) stays put; the dirt on it (Dp, its depth drawn) is read u cells further in
+  for (let i = 0; i < g.n; i++) {
+    const e = edge[i];
+    if (e < 0) Bk[i] = g.bank[i];
+    else { const m = nb[e]; let b = 0; for (let k = 1; k <= m; k++) b += g.bank[nb[e + k]]; Bk[i] = b / m; }
+    Dp[i] = H[i] - Bk[i];
+  }
+  const at = (A, px, pz) => {
+    const x = Math.max(0, Math.min(g.nx - 2, Math.floor(px))), z = Math.max(0, Math.min(g.nz - 2, Math.floor(pz)));
+    const fx = Math.max(0, Math.min(1, px - x)), fz = Math.max(0, Math.min(1, pz - z)), a = g.idx(x, z);
+    return A[a] * (1 - fx) * (1 - fz) + A[a + 1] * fx * (1 - fz) + A[a + g.nx] * (1 - fx) * fz + A[a + g.nx + 1] * fx * fz;
+  };
+  // the clods ride with the load: their pattern is laid in cells counted from the load's own start, so as the mass tip
+  // shifts it tailward a cell at a time, the clods go with it instead of the dirt sliding under a fixed pattern
+  const n = truck.mass ? truck.mass.n : 0, dx = g.dx;
+  for (let k = 0; k < nv; k++) {
+    const vx = k % NX, vz = (k / NX) | 0, x = Math.min(g.nx - 2, Math.floor(vx / S)), z = Math.min(g.nz - 2, Math.floor(vz / S)), fx = vx / S - x, fz = vz / S - z;
+    const a = g.idx(x, z), w00 = (1 - fx) * (1 - fz), w10 = fx * (1 - fz), w01 = (1 - fx) * fz, w11 = fx * fz;
+    const bl = (A) => A[a] * w00 + A[a + 1] * w10 + A[a + g.nx] * w01 + A[a + g.nx + 1] * w11;
+    const px = vx / S + u, pz = vz / S, L = at(LL, px, pz), f = at(F, px, pz), fs = Math.min(1, at(FS, px, pz)), has = L > 0.004;
+    // clod relief where the dirt is earth (not sand) and deep enough to have a top of its own
+    let rel = 0;
+    if (BOX_CLODS && has) {
+      const kc = (1 - fs) * smooth(0.02, 0.12, L), X = (px + n) * dx, Z = pz * dx;
+      if (kc > 0.01) rel = kc * (plates(X, Z, 0.11, BOX_CLOD_A[0], 41) + plates(X, Z, 0.045, BOX_CLOD_A[1], 57));
+    }
+    P[3 * k] = g.wx(x) + (fx + bl(OX)) * (g.wx(x + 1) - g.wx(x)); P[3 * k + 1] = bl(Bk) + at(Dp, px, pz) + rel; P[3 * k + 2] = g.wz(z) + (fz + bl(OZ)) * (g.wz(z + 1) - g.wz(z));
+    // mottled like the loose dirt on the ground; the creases between clods darker, their tops a touch lighter
+    const v = (0.78 + 0.4 * vHash[(Math.floor(px) + n + z * g.nx) % vHash.length]) * (1 + Math.max(-0.35, Math.min(0.15, 5 * rel)));
+    D[3 * k] = has ? 1 - 0.8 * fs : 0; D[3 * k + 1] = f;
+    looseMix(_bc, f, fs); C[3 * k] = _bc.r * v; C[3 * k + 1] = _bc.g * v; C[3 * k + 2] = _bc.b * v;
   }
   bedGeo.getAttribute('position').needsUpdate = true; bedGeo.getAttribute('color').needsUpdate = true; bedGeo.getAttribute('aDirt').needsUpdate = true;
   bedGeo.computeVertexNormals();
@@ -1548,12 +1628,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=c0d45a1e16`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=428756bbfa`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=c0d45a1e16`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=428756bbfa`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=c0d45a1e16`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=c0d45a1e16`), loadGlb(`./assets/${files.rocktruck}?b=c0d45a1e16`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=428756bbfa`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=428756bbfa`), loadGlb(`./assets/${files.rocktruck}?b=428756bbfa`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
@@ -1598,7 +1678,7 @@ async function loadModels() {
   ex.pos = [MACHINE_AT[0], 0, MACHINE_AT[1]];
   views = []; vi = 0;
   const trucks = [trG.scene, ...copies].map((sc, k) => {
-    if (k) { views[vi] = viewNow(); vi = k; for (const key of Object.keys(T)) delete T[key]; trEngine = new TruckEngine(); bedWall = null; bedClip = false; pourWas = null; bedMesh = null; bedGeo = null; }
+    if (k) { views[vi] = viewNow(); vi = k; for (const key of Object.keys(T)) delete T[key]; trEngine = new TruckEngine(); bedWall = null; bedClip = false; bedU = 0; pourWas = null; bedMesh = null; bedGeo = null; }
     return buildTruck(sc, rigJson, gameData);
   });
   views[vi] = viewNow(); useView(0);
