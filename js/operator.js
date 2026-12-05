@@ -1,6 +1,6 @@
 // Scripted operator for the excavator: aims the teeth with the inverse solver and works the levers through the same
 // flow-limited hydraulics a player gets, so its cycle times are honest.
-import { bucketLowPoint } from './footing.js?b=b311e6f958';
+import { bucketLowPoint } from './footing.js?b=e12fc6b445';
 const wrap = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
 const TEETH = [1.528, 0.04];   // bucket pin -> tooth tips with the bucket's own axes, when the rig does not say (rig.lip: what Excavator.ik aims with)
 

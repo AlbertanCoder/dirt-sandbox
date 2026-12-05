@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=b311e6f958';
-import { DemoCam } from './democam.js?b=b311e6f958';
-import { Lesson } from './lesson.js?b=b311e6f958';
-import { JOBS, RATES } from './job.js?b=b311e6f958';
+import { SOIL } from './dirt.js?b=e12fc6b445';
+import { DemoCam } from './democam.js?b=e12fc6b445';
+import { Lesson } from './lesson.js?b=e12fc6b445';
+import { JOBS, RATES } from './job.js?b=e12fc6b445';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }

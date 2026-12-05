@@ -2,36 +2,36 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=b311e6f958';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=b311e6f958';
-import { rigFromGltf, Excavator } from './excavator.js?b=b311e6f958';
-import { AutoOperator } from './operator.js?b=b311e6f958';
-import { Controls } from './controls.js?b=b311e6f958';
-import { TouchUI } from './touch.js?b=b311e6f958';
-import { Truck } from './truck.js?b=b311e6f958';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=b311e6f958';
-import { makeHoses } from './hoses.js?b=b311e6f958';
-import { makeTracks } from './tracks.js?b=b311e6f958';
-import { makeTyres, RIDE } from './tyres.js?b=b311e6f958';
-import { cakeMud } from './grime.js?b=b311e6f958';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=b311e6f958';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=b311e6f958';
-import { makeBite } from './bite.js?b=b311e6f958';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=b311e6f958';
-import { makeTumble } from './tumble.js?b=b311e6f958';
-import { makeStreaks } from './pour.js?b=b311e6f958';
-import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=b311e6f958';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=e12fc6b445';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=e12fc6b445';
+import { rigFromGltf, Excavator } from './excavator.js?b=e12fc6b445';
+import { AutoOperator } from './operator.js?b=e12fc6b445';
+import { Controls } from './controls.js?b=e12fc6b445';
+import { TouchUI } from './touch.js?b=e12fc6b445';
+import { Truck } from './truck.js?b=e12fc6b445';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=e12fc6b445';
+import { makeHoses } from './hoses.js?b=e12fc6b445';
+import { makeTracks } from './tracks.js?b=e12fc6b445';
+import { makeTyres, RIDE } from './tyres.js?b=e12fc6b445';
+import { cakeMud } from './grime.js?b=e12fc6b445';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=e12fc6b445';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=e12fc6b445';
+import { makeBite } from './bite.js?b=e12fc6b445';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=e12fc6b445';
+import { makeTumble } from './tumble.js?b=e12fc6b445';
+import { makeStreaks } from './pour.js?b=e12fc6b445';
+import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=e12fc6b445';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=b311e6f958';
-import { ExEngine, TruckEngine } from './engine.js?b=b311e6f958';
-import { makeSmoke, makeDust } from './smoke.js?b=b311e6f958';
-import { JobSite } from './jobsite.js?b=b311e6f958';
-import { Fleet, TRIP_S } from './fleet.js?b=b311e6f958';
-import { Menu } from './menu.js?b=b311e6f958';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=b311e6f958';
-import { rock, unrock, clearRock } from './rock.js?b=b311e6f958';
-import { repaintTrackFrames } from './trackframe.js?b=b311e6f958';
-import { Steel } from './collide.js?b=b311e6f958';
+import { Sounds } from './audio.js?b=e12fc6b445';
+import { ExEngine, TruckEngine } from './engine.js?b=e12fc6b445';
+import { makeSmoke, makeDust } from './smoke.js?b=e12fc6b445';
+import { JobSite } from './jobsite.js?b=e12fc6b445';
+import { Fleet, TRIP_S } from './fleet.js?b=e12fc6b445';
+import { Menu } from './menu.js?b=e12fc6b445';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=e12fc6b445';
+import { rock, unrock, clearRock } from './rock.js?b=e12fc6b445';
+import { repaintTrackFrames } from './trackframe.js?b=e12fc6b445';
+import { Steel } from './collide.js?b=e12fc6b445';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
@@ -1085,9 +1085,28 @@ let cab = false, cabYaw = 0, cabPitch = -0.12, bucketCam = false;
 const cabEye = new THREE.Vector3(0.9, 1.25, -0.75);
 let cabEyeNode = null;   // EX_cab_eye in the v3 models: an empty at the seated operator's eyes, looking along its +X
 const _cq = new THREE.Quaternion(), _cq2 = new THREE.Quaternion(), _cq3 = new THREE.Quaternion(), _cm = new THREE.Matrix4(), _cx = new THREE.Vector3(), _cy = new THREE.Vector3(), _cz = new THREE.Vector3();
+// the cab view, clear (the owner, 5 Dec: "posts/frame in the way, too dark/cramped, super dark inside"): the cab itself (the
+// house's own shape, not the boom, arm or bucket) is not drawn within CAB_CLEAR of the eye, so its posts, roof edge and
+// the dark inside by the seat go, and a little more light (CAB_EXP). (Not drawing everything that near cut the arm away
+// and left the bucket floating.) ?cabclear= ?cabexp= (?cabclear=0 ?cabexp=1.5: as before)
+const CAB_CLEAR = +(Q.get('cabclear') ?? 1.8), CAB_EXP = +(Q.get('cabexp') || 1.8), EXP0 = renderer.toneMappingExposure, CAB_NEAR = 0.05;
+const cabClearU = { cabEye: { value: new THREE.Vector3() }, cabR: { value: 0 } };
+function cabClearPatch(root) {   // the house's own meshes: a fragment within cabR of cabEye is not drawn
+  root.traverse((m) => {
+    if (!m.isMesh) return;
+    m.material = m.material.clone();
+    m.material.onBeforeCompile = (sh) => {
+      sh.uniforms.cabEye = cabClearU.cabEye; sh.uniforms.cabR = cabClearU.cabR;
+      sh.vertexShader = 'varying vec3 vCabW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvCabW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'uniform vec3 cabEye; uniform float cabR; varying vec3 vCabW;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n  if (cabR > 0.0 && distance(vCabW, cabEye) < cabR) discard;');
+    };
+    m.material.customProgramCacheKey = () => 'cabclear';
+  });
+}
 function setCab(on) {
   cab = on; bucketCam = false; controls.enabled = !on;
-  camera.fov = on ? (cabEyeNode ? 72 : 68) : 42; camera.updateProjectionMatrix();
+  camera.fov = on ? (cabEyeNode ? 72 : 68) : 42; camera.near = on ? CAB_NEAR : 0.05; camera.updateProjectionMatrix();
+  renderer.toneMappingExposure = on ? CAB_EXP : EXP0; cabClearU.cabR.value = on ? CAB_CLEAR : 0;
   if (input.touch && input.touch.bCab) input.touch.bCab.textContent = 'Cab view';
 }
 // the bucket view (the owner, 4 Dec: his phone should show what the pictures sent to him show): the pictures' camera, above
@@ -1519,12 +1538,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=b311e6f958`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=e12fc6b445`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=b311e6f958`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=e12fc6b445`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=b311e6f958`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=b311e6f958`), loadGlb(`./assets/${files.rocktruck}?b=b311e6f958`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=e12fc6b445`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=e12fc6b445`), loadGlb(`./assets/${files.rocktruck}?b=e12fc6b445`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
@@ -1534,6 +1553,7 @@ async function loadModels() {
   M.stick = M.root.getObjectByName('EX_StickPivot'); M.bucket = M.root.getObjectByName('EX_BucketPivot'); M.link = M.root.getObjectByName('EX_link_pin');
   M.root.traverse((m) => { if (m.isMesh && /glass/i.test(m.material.name) && !/mirror/i.test(m.material.name)) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = 0.32; m.material.depthWrite = false; m.material.roughness = 0.05; m.material.metalness = 0.6; m.castShadow = false; } });
   M.bucket.traverse((m) => { if (m.isMesh && /steel_dark/.test(m.material.name)) { m.material = m.material.clone(); m.material.color.set(0x2e2c29); m.material.metalness = 0.35; m.material.roughness = 0.6; } });
+  { const hm = M.root.getObjectByName('EX_HousePivot_mesh'); if (hm) cabClearPatch(hm); }   // (after the glass is made see-through: its own copy gets the patch too)
   aimers = setupAimers(M.root, rigJson, !rigJson);
   hoses = makeHoses(THREE, M.root, rigJson); for (const m of hoses.meshes) scene.add(m);
   tracks = makeTracks(THREE, M.root, rigJson);   // null on models without a track path: their rigid belts stay
@@ -1871,7 +1891,7 @@ function autoCam() {
 
 function followCamera() {
   if (menu.camera()) return;   // menu and demo: the show camera (js/democam.js) has it
-  if (cab) { placeCab(); return; }
+  if (cab) { placeCab(); cabClearU.cabEye.value.copy(camera.position); return; }
   if (bucketCam && ex) { placeBucketCam(); return; }
   if (!follow || !ex) return;
   if (AUTOCAM && input.touch && bucket && autoCam()) return;
