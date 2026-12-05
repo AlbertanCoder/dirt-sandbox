@@ -1,0 +1,119 @@
+// The grain lab (lab/grains.html): one bucket of dirt dumped as dry, damp or wet grains (js/grains.js), to prove the
+// real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
+// to zoom. window.lab drives it from the tests.
+import * as THREE from 'three';
+import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=be044e0805';
+
+const Q = new URLSearchParams(location.search);
+const PHONE = matchMedia('(pointer: coarse)').matches;
+const R = +(Q.get('r') || 0.045);
+const renderer = new THREE.WebGLRenderer({ antialias: !PHONE });
+renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 2 : 1.5));
+renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xb9c9d6); scene.fog = new THREE.Fog(0xb9c9d6, 25, 70);
+const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 200);
+scene.add(new THREE.HemisphereLight(0xdfe9f2, 0x6b5a45, 1.1));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.position.set(-4, 9, 5); sun.castShadow = true;
+sun.shadow.mapSize.set(PHONE ? 1024 : 2048, PHONE ? 1024 : 2048); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 25 }); sun.shadow.bias = -0.0005;
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x9c8a6c, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// what each moisture looks like (research: wet about half as bright as dry, damp nearly as dark as wet; wet shines a little)
+const LOOK = {
+  dry: { col: [0.56, 0.45, 0.32], rough: 1, var: 0.16 },
+  damp: { col: [0.33, 0.25, 0.17], rough: 0.95, var: 0.2 },
+  wet: { col: [0.25, 0.19, 0.13], rough: 0.55, var: 0.12 },
+};
+
+const g = new Grains(PHONE ? 3000 : 6000), bk = new Bucket();
+// the bucket: thin steel plates on its four panels
+const steel = new THREE.MeshStandardMaterial({ color: 0xd2a72a, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
+const plates = bk.panels().map((p) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.03), steel); m.castShadow = m.receiveShadow = true; scene.add(m); m.userData.p = p; return m; });
+const _m = new THREE.Matrix4(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _n = new THREE.Vector3();
+function drawBucket() {
+  for (const m of plates) {
+    const p = m.userData.p; _u.fromArray(p.u); _v.fromArray(p.v); _n.fromArray(p.n);
+    _v.crossVectors(_n, _u); _m.makeBasis(_u, _v, _n); m.quaternion.setFromRotationMatrix(_m); m.position.fromArray(p.c).addScaledVector(_n, -0.015);
+    m.scale.set(2 * p.hu, 2 * p.hv, 1);
+  }
+}
+// the grains: one shape, drawn many times; lumpy (a squashed, nudged ball) so they don't read as marbles
+const geo = new THREE.IcosahedronGeometry(1, 1);
+{ const a = geo.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), k = 0.85 + 0.3 * (((Math.imul(Math.round(x * 97) + 7, 73856093) ^ Math.imul(Math.round(y * 97) + 3, 19349663) ^ Math.imul(Math.round(z * 97) + 5, 83492791)) >>> 0) % 1000) / 1000; a.setXYZ(i, x * k, y * k * 0.85, z * k); } geo.computeVertexNormals(); }
+const mat = new THREE.MeshStandardMaterial({ roughness: 1 });
+const mesh = new THREE.InstancedMesh(geo, mat, g.max); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; scene.add(mesh);
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
+const hu = (i, s) => { let h = Math.imul(i + 1, 2654435761) ^ Math.imul(s, 40503); h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+function paint() {
+  const L = LOOK[moist];
+  mat.roughness = L.rough;
+  for (let i = 0; i < g.n; i++) {
+    const v = 1 + (hu(g.clump[i] >>> 0, 3) - 0.5) * L.var + (hu(i, 4) - 0.5) * L.var * 0.6;   // a clod a shade of its own
+    _c.setRGB(L.col[0] * v, L.col[1] * v, L.col[2] * v, THREE.SRGBColorSpace); mesh.setColorAt(i, _c);
+  }
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+}
+function drawGrains() {
+  for (let i = 0; i < g.n; i++) {
+    _e.set(hu(i, 1) * 6.28, hu(i, 2) * 6.28, 0); _q.setFromEuler(_e); const r = g.r[i] * 1.12;
+    _s.set(r, r, r); _p.set(g.x[i], g.y[i], g.z[i]); _m.compose(_p, _q, _s); mesh.setMatrixAt(i, _m);
+  }
+  mesh.count = g.n; mesh.instanceMatrix.needsUpdate = true;
+}
+
+let moist = ['dry', 'damp', 'wet'].includes(Q.get('m')) ? Q.get('m') : 'damp', T = 0, dumping = false, tDump = 0;
+const CURL = 1.4, CURL_MAX = 2.1;
+function reset(m = moist) {
+  moist = m; bk.pos = [0, 2.4, 0]; loadBucket(g, bk, R, 7, m);
+  dumping = false; T = 0; paint(); drawGrains(); drawBucket();
+  for (const b of document.querySelectorAll('[data-m]')) b.classList.toggle('on', b.dataset.m === m);
+  go.textContent = 'Dump';
+}
+const go = document.getElementById('go');
+go.onclick = () => { if (dumping || bk.ang > CARRY + 0.01) reset(); else { dumping = true; tDump = 0; go.textContent = 'Again'; } };
+for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => reset(b.dataset.m);
+
+// the view: drag to turn, pinch or wheel to zoom
+let yaw = -0.75, pitch = 0.32, dist = 7.5;
+const look = () => { const tx = 0.9, ty = 0.7, tz = 0; cam.position.set(tx + dist * Math.sin(yaw) * Math.cos(pitch), ty + dist * Math.sin(pitch), tz + dist * Math.cos(yaw) * Math.cos(pitch)); cam.lookAt(tx, ty, tz); };
+const pts = new Map(); let pinch = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointermove', (e) => {
+  const o = pts.get(e.pointerId); if (!o) return;
+  if (pts.size === 1) { yaw -= (e.clientX - o[0]) * 0.008; pitch = Math.min(1.3, Math.max(0.05, pitch + (e.clientY - o[1]) * 0.006)); }
+  pts.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) dist = Math.min(20, Math.max(2.5, dist * pinch / d)); pinch = d; }
+});
+const up = (e) => { pts.delete(e.pointerId); pinch = 0; };
+renderer.domElement.addEventListener('pointerup', up); renderer.domElement.addEventListener('pointercancel', up);
+renderer.domElement.addEventListener('wheel', (e) => { dist = Math.min(20, Math.max(2.5, dist * Math.exp(e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+
+const info = document.getElementById('info');
+let simMs = 0, frameMs = 16, last = performance.now(), auto = true;
+function tick(dt) {
+  if (dumping) { tDump += dt; bk.ang = Math.min(CURL_MAX, CARRY + tDump * CURL); }
+  bk.place();
+  const t0 = performance.now(); g.step(dt); simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
+  T += dt;
+}
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); frameMs = frameMs * 0.95 + (now - last) * 0.05; last = now;
+  if (auto) { tick(1 / 60); drawGrains(); drawBucket(); }
+  look(); renderer.render(scene, cam);
+  info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${simMs.toFixed(1)} ms a frame\n${(1000 / frameMs).toFixed(0)} frames a second`;
+  requestAnimationFrame(frame);
+}
+reset(moist); requestAnimationFrame(frame);
+
+// for the tests: step exactly, look from a set place
+window.lab = {
+  ready: true, g, bk,
+  set: (m) => reset(m), dump: () => { dumping = true; tDump = 0; },
+  manual: () => { auto = false; },
+  advance: (sec) => { for (let t = 0; t < sec - 1e-9; t += 1 / 60) tick(1 / 60); drawGrains(); drawBucket(); look(); renderer.render(scene, cam); return { T, ang: bk.ang, simMs }; },
+  view: (y, p, d) => { yaw = y; pitch = p; dist = d; look(); renderer.render(scene, cam); },
+};
