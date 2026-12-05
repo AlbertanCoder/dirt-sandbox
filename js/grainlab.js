@@ -2,7 +2,7 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=102cec7040';
+import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=a151909502';
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
@@ -129,6 +129,9 @@ renderer.domElement.addEventListener('wheel', (e) => { dist = Math.min(20, Math.
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
 
 const info = document.getElementById('info');
+// can this device run the physics on its graphics chip (WebGPU compute: iOS 26 and newer)? shown, so the owner can say
+let gpu = 'checking';
+(async () => { try { const a = navigator.gpu && await navigator.gpu.requestAdapter(); gpu = a ? 'yes' : 'no'; } catch (e) { gpu = 'no'; } })();
 let simMs = 0, frameMs = 16, last = performance.now(), auto = true;
 function tick(dt) {
   if (dumping) { tDump += dt; bk.ang = Math.min(CURL_MAX, CARRY + tDump * CURL); }
@@ -143,7 +146,7 @@ function frame(now) {
     if (!busy && owed >= 1) { const k = Math.floor(owed); owed -= k; busy = true; worker.postMessage({ type: 'tick', steps: k }); }
   } else if (auto) { tick(1 / 60); drawGrains(); drawBucket(); }
   look(); renderer.render(scene, cam);
-  info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${simMs.toFixed(1)} ms a frame${worker ? ' (own core)' : ''}\n${(1000 / frameMs).toFixed(0)} frames a second`;
+  info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${simMs.toFixed(1)} ms a frame${worker ? ' (own core)' : ''}\n${(1000 / frameMs).toFixed(0)} frames a second\ngraphics chip physics: ${gpu}`;
   requestAnimationFrame(frame);
 }
 reset(moist); requestAnimationFrame(frame);
