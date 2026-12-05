@@ -48,6 +48,19 @@ const TAN_SAND = Math.fround(Math.tan(SAND.faceDeg * D2R));   // as hold[] keeps
 // face: m of the bucket's underside (across its width) that bears when its whole leading face is in firm ground
 // from, full: the sine of how steeply the teeth go down where it starts to count (about 53 deg) and counts fully (72 deg)
 export const PLUNGE = { Nc: 7, relax: 0.25, face: 0.25, from: 0.8, full: 0.95 };
+// INTAKE (Run 3, 4 Dec; the owner: the bucket "fills too fast"). A real bucket doesn't swallow all it cuts: the soil it cuts
+// piles up at the lip and packs back into the bowl, slower the fuller the bowl is, and the rest rides ahead of the teeth
+// until the curl scoops it up. The grain model on our own dig path (dev/study, clay) took 3 s of drag to reach 84% of its
+// final load, slowing as it filled; the game took every bit it cut and was struck-full 1.1 s into the drag, then dragged
+// on full. A share limit alone did nothing (what it pushed ahead was cut again the next step), so it is a RATE: at most
+// rate x struck m3 a second packs in while cutting, times min(1, k x (1 - fill / struck)) as the bowl nears full; the rest
+// rides ahead of the teeth (pushed out like any cut: the books unchanged). k = 0: no limit (the old way, ?intake=0).
+// The curl is different: turning the mouth up through the dirt scoops in what rides ahead (the grain model took the last
+// 16% on the curl), so curling faster than curlFrom deg/s lets more in, up to curlGain more times the rate by curlFrom +
+// curlSpan (the bucket's angle in the world: the auto dig's drag turns it 13-22 deg/s, its curl 30-55; the stick pulled
+// in at full speed alone 28). A ramp, not a switch: at 21x a short 36 deg/s peak of a player's dig let in half a bucket
+// in a tenth of a second (checker, Run 3). Auto dig: about 0.85 of struck by the drag's end, the rest on the curl
+export const INTAKE = { k: 2, rate: 0.32, curlFrom: 30, curlSpan: 20, curlGain: 6 };
 const STILL = 0.01;   // m/s: a bucket slower than this is standing still (cutGrid)
 const HOLD_TAN = Math.tan(SOIL.holdDeg * D2R);   // the steepest face dirt over a buried bucket stands at, cell to cell
 // the highest real top of a cell's eight neighbours: their height, plus the bucket's hollow under it if it has one
@@ -166,6 +179,16 @@ export class DirtGrid {
     const tx = Math.max(0, Math.min(1, fx - ix)), tz = Math.max(0, Math.min(1, fz - iz));
     const i = this.idx(ix, iz), s = (k) => this.bank[k] + this.loose[k];
     return (s(i) * (1 - tx) + s(i + 1) * tx) * (1 - tz) + (s(i + this.nx) * (1 - tx) + s(i + this.nx + 1) * tx) * tz;
+  }
+
+  // the top of the firm ground (the bank) at a world point, without the loose dirt over it (js/bite.js: slabs break out of
+  // the firm ground, not out of what the bucket has just pushed ahead of itself)
+  bankAt(x, z) {
+    const fx = (x - this.x0) / this.dx, fz = (z - this.z0) / this.dx;
+    let ix = Math.floor(fx), iz = Math.floor(fz);
+    ix = Math.max(0, Math.min(this.nx - 2, ix)); iz = Math.max(0, Math.min(this.nz - 2, iz));
+    const tx = Math.max(0, Math.min(1, fx - ix)), tz = Math.max(0, Math.min(1, fz - iz)), b = this.bank, i = this.idx(ix, iz);
+    return (b[i] * (1 - tx) + b[i + 1] * tx) * (1 - tz) + (b[i + this.nx] * (1 - tx) + b[i + this.nx + 1] * tx) * tz;
   }
 
   // how far a world point lies outside this grid's area (0 = over it); picks which ground a falling clod lands on
@@ -1046,7 +1069,16 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
     }
     bk.vPrev = v;
   }
+  const placed = !bk.Pprev;
   bk.Pprev = P.slice();
+  // how fast it curls in (deg/s, smoothed over 0.1 s; INTAKE: a curl scoops in what rides ahead of the teeth). A bucket put
+  // down somewhere new (no last position) starts from still: its last curl elsewhere is no curl
+  if (placed) { bk.curlPrev = null; bk.curlRate = 0; }
+  if (bk.curlPrev != null && dt > 0) {
+    let d = bk.curl - bk.curlPrev; if (d > 180) d -= 360; if (d < -180) d += 360;
+    bk.curlRate = (bk.curlRate || 0) + (d / dt - (bk.curlRate || 0)) * (1 - Math.exp(-dt / 0.1));
+  }
+  bk.curlPrev = bk.curl;
   bk.gEff = [-bk.aSmooth[0], -9.81 - bk.aSmooth[1], -bk.aSmooth[2]];
 
   // lip velocity decides scoop (mouth leading) or push (back leading)
@@ -1059,6 +1091,7 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   const scoop = lead > 0.25;
 
   bk.updateHold();
+  bk.intakeLeft = intakeBudget(bk, dt);   // INTAKE: what may pack in this step (shared by every grid it cuts)
 
   const cut0 = cutGrid(bk, bk, B, grid, vl, scoop);
   // past the grid's edge (3 Dec, Equipment Physics' find): firm ground the bucket bears on but never cuts
@@ -1231,6 +1264,14 @@ function hollows(bk, grid, x0, z0, w, h) {
   st.cur = now; st.step = bk.cutStep; st.P[0] = P[0]; st.P[1] = P[1]; st.P[2] = P[2];
   return { was, now };
 }
+// how much may pack into the bucket this step while it cuts (INTAKE), m3: the rate, slowing as the bowl nears struck
+// (none past it), more on a curl
+function intakeBudget(bk, dt) {
+  if (!(INTAKE.k > 0) || !(bk.struck > 0)) return Infinity;
+  const c = Math.max(0, Math.min(1, ((bk.curlRate || 0) - INTAKE.curlFrom) / INTAKE.curlSpan));
+  const s = Math.max(0, Math.min(1, INTAKE.k * (1 - bk.fill / bk.struck)));
+  return dt * bk.struck * INTAKE.rate * (s + c * INTAKE.curlGain);
+}
 // cut the bucket's shape out of one grid: what it takes goes into the bucket (scooping, if there is room) or is pushed out of
 // its way. bk holds the load; geo is the bucket as seen in this grid's frame (bk itself on the ground grid) and B its basis.
 function cutGrid(bk, geo, B, grid, vl, scoop) {
@@ -1290,7 +1331,8 @@ function cutGrid(bk, geo, B, grid, vl, scoop) {
     res.bankCut += _o.bank; res.looseCut += _o.loose - _o.bank * SOIL.swell;
     // in the ground the surrounding soil holds the load in, so a tilted bucket still fills its whole hollow
     let room = Math.max(0, (scoop ? Math.max(bk.cap, bk.struck) : bk.cap) - bk.fill);
-    let toBucket = scoop ? Math.min(room, _o.loose) : 0;
+    let toBucket = scoop ? Math.min(room, _o.loose, bk.intakeLeft) : 0;
+    bk.intakeLeft -= toBucket;
     if (toBucket > 0) {
       const f = _o.top / _o.loose, fs = _o.sand / _o.loose;
       bk.fill += toBucket; bk.fillTop += toBucket * f; if (fs > 0) bk.fillSand = (bk.fillSand || 0) + toBucket * fs;

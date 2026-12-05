@@ -12,7 +12,7 @@
 // How big: the ground's give under the track shoes (a spring per square metre of shoe), and the machine's real turning
 // weight, worked out from its parts where they are now (a long reach turns slower). Checked 2 Dec: softer springs and a
 // lighter machine than these shook a full bucket hard enough to spill a third of it on the way to the truck.
-import { MASS, TRACK } from './footing.js?b=2a55e1e4f3';
+import { MASS, TRACK } from './footing.js?b=a70c07232a';
 
 const D2R = Math.PI / 180;
 // ks: the ground's give under the shoes, N per m of sink per m2 of shoe (worked dirt, soft: loose sand 5 to 16 million,

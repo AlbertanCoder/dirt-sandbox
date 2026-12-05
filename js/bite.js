@@ -71,7 +71,11 @@ export function makeBite(THREE, opt) {
     // only ground that goes into the bucket breaks into slabs that roll in, and only with the mouth leading the way the
     // teeth go (a sideways swing, the back of the bucket or the bucket upside down push the ground aside; checker 64)
     const no = bk.vecToWorld(bk.nOut[0], bk.nOut[1], B), lead = pl ? (lip[0] - pl[0]) * no[0] + (lip[1] - pl[1]) * no[1] + (lip[2] - pl[2]) * no[2] : 0;
-    const vin = lead > 0 ? Math.min(v, Math.max(0, dIn)) : 0;
+    // (leading as the physics' scoop counts it: a quarter of the way it moves or more, dirt.js bucketStep. Since Run 3 dirt
+    // packs in at a rate, so some still comes in while a bucket upside down drags across with its mouth barely leading)
+    const mv = pl ? Math.hypot(lip[0] - pl[0], lip[1] - pl[1], lip[2] - pl[2]) : 0;
+    // and none with the mouth facing the ground (more than 30 deg past sideways): slabs roll IN, by gravity
+    const vin = lead > 0.25 * mv && mv > 0 && no[1] > -0.5 ? Math.min(v, Math.max(0, dIn)) : 0;
     if (!(vin > 0)) return;
     carry += vin;
     if (carry < VOL) return;
@@ -109,7 +113,10 @@ export function makeBite(THREE, opt) {
       let d0 = -1;
       for (let k = 0; k <= 8; k++) {
         const d = 0.04 * k, w = bk.toWorld(m2[0] + ah.l[0] * d, m2[1] + ah.l[1] * d, z + ah.l[2] * d, B), h = opt.height(w[0], w[2]);
-        if (w[1] <= h + 0.3 * r) {
+        // (since Run 3 under up to 7 cm of the loose dirt there, down toward the firm ground, opt.firm: what the bucket can't
+        // take in is pushed out just ahead as loose dirt and cut again the next step, so the top there drops under a slab
+        // just born; test_bite. Not all the way down: spoil lies deep, and few slabs came up through it)
+        if (w[1] <= (opt.firm ? Math.max(Math.min(h, opt.firm(w[0], w[2])), h - 0.07) : h - 0.04) + 0.3 * r) {
           const w2 = bk.toWorld(m2[0] + ah.l[0] * (d + 0.04), m2[1] + ah.l[1] * (d + 0.04), z + ah.l[2] * (d + 0.04), B), h2 = opt.height(w2[0], w2[2]);
           if (w[1] >= h - 0.25 && w2[1] <= h2 + 0.3 * r && w2[1] >= h2 - 0.25) d0 = d + 0.04;
           break;
@@ -124,7 +131,20 @@ export function makeBite(THREE, opt) {
         sA += 0.02;
       }
       // where it lands: in the part of the bowl you can see (back from where the mouth leaves the ground)
-      const te = Math.max(0.1, Math.min(0.9, tc - 0.05 - 0.4 * rnd())), ze = Math.max(-zMax, Math.min(zMax, z * 0.85));
+      let te = Math.max(0.1, Math.min(0.9, tc - 0.05 - 0.4 * rnd()));
+      const ze = Math.max(-zMax, Math.min(zMax, z * 0.85));
+      // ...on dirt deep enough to bed it: the bowl fills from the lip (since Run 3 at a real pace), so its back can still be
+      // bare steel mid-drag, where a slab lay on the plate over the drawn top (test_bite, 8.6 cm). Moved toward the lip to
+      // the first spot with 1.2 of its size of dirt (or the deepest one on the way)
+      if (surf) {
+        let best = te, bestD = -9;
+        for (let tt = te; tt <= Math.max(te, Math.min(0.9, tc - 0.05)) + 1e-9; tt += 0.04) {
+          sv[2] = 0; surf(tt, ze, sv); const dd = sv[0] - sv[1];
+          if (dd > bestD) { bestD = dd; best = tt; }
+          if (dd >= 1.2 * r) break;
+        }
+        te = best;
+      }
       const ws = bk.toWorld(...mouth(bk, ta, s0, m2), z, B);
       opt.colour(ws[0], ws[1], ws[2], C, mix); C.multiplyScalar(0.8 + 0.3 * rnd());
       const ax = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5], al = Math.hypot(...ax) || 1;
