@@ -2,7 +2,7 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=8dd20182cb';
+import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=102cec7040';
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
@@ -40,28 +40,50 @@ function drawBucket() {
     m.scale.set(2 * p.hu, 2 * p.hv, 1);
   }
 }
-// the grains: one shape, drawn many times; lumpy (a squashed, nudged ball) so they don't read as marbles
-const geo = new THREE.IcosahedronGeometry(1, 1);
-{ const a = geo.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), k = 0.85 + 0.3 * (((Math.imul(Math.round(x * 97) + 7, 73856093) ^ Math.imul(Math.round(y * 97) + 3, 19349663) ^ Math.imul(Math.round(z * 97) + 5, 83492791)) >>> 0) % 1000) / 1000; a.setXYZ(i, x * k, y * k * 0.85, z * k); } geo.computeVertexNormals(); }
-const mat = new THREE.MeshStandardMaterial({ roughness: 1 });
-const mesh = new THREE.InstancedMesh(geo, mat, g.max); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; scene.add(mesh);
+// the grains, drawn as clods, not marbles (5 Dec): three rough shapes (a ball pushed in and out by a coarse noise,
+// knobbly and flattened), each grain a little bigger than its physics ball so neighbours merge into one rough
+// surface, stretched its own way; the hollows of each shape shaded darker
+const SHAPES = 3, DRAW = +(Q.get('draw') || 1.35);
+const vn = (x, y, z, s) => {   // value noise in 3D, about 1 across
+  const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z), tx = x - fx, ty = y - fy, tz = z - fz;
+  const h = (a, b, c) => ((Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791) ^ Math.imul(s, 40503)) >>> 0) % 10007 / 10007;
+  const l = (a, b, t) => a + (b - a) * t * t * (3 - 2 * t);
+  return l(l(l(h(fx, fy, fz), h(fx + 1, fy, fz), tx), l(h(fx, fy + 1, fz), h(fx + 1, fy + 1, fz), tx), ty),
+           l(l(h(fx, fy, fz + 1), h(fx + 1, fy, fz + 1), tx), l(h(fx, fy + 1, fz + 1), h(fx + 1, fy + 1, fz + 1), tx), ty), tz);
+};
+function clodShape(seed) {
+  const geo = new THREE.IcosahedronGeometry(1, 2), a = geo.attributes.position, col = new Float32Array(a.count * 3);
+  for (let i = 0; i < a.count; i++) {
+    const x = a.getX(i), y = a.getY(i), z = a.getZ(i);
+    const k = 0.62 + 0.55 * vn(x * 1.6 + seed * 3.1, y * 1.6, z * 1.6, seed) + 0.18 * vn(x * 4 + 9, y * 4, z * 4, seed + 7);
+    a.setXYZ(i, x * k, y * k * 0.8, z * k);
+    const sh = 0.62 + 0.38 * Math.min(1, Math.max(0, (k - 0.7) / 0.55));   // hollows darker
+    col[3 * i] = col[3 * i + 1] = col[3 * i + 2] = sh;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+  return geo;
+}
+const mat = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true });
+const meshes = [], slot = new Int32Array(g.max), kind = new Uint8Array(g.max);
+for (let k = 0; k < SHAPES; k++) { const m = new THREE.InstancedMesh(clodShape(k + 1), mat, g.max); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); meshes.push(m); }
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
 const hu = (i, s) => { let h = Math.imul(i + 1, 2654435761) ^ Math.imul(s, 40503); h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 function paint() {
-  const L = LOOK[moist];
+  const L = LOOK[moist], cnt = new Int32Array(SHAPES);
   mat.roughness = L.rough;
   for (let i = 0; i < g.n; i++) {
+    const k = Math.floor(hu(i, 5) * SHAPES); kind[i] = k; slot[i] = cnt[k]++;
     const v = 1 + (hu(g.clump[i] >>> 0, 3) - 0.5) * L.var + (hu(i, 4) - 0.5) * L.var * 0.6;   // a clod a shade of its own
-    _c.setRGB(L.col[0] * v, L.col[1] * v, L.col[2] * v, THREE.SRGBColorSpace); mesh.setColorAt(i, _c);
+    _c.setRGB(L.col[0] * v, L.col[1] * v, L.col[2] * v, THREE.SRGBColorSpace); meshes[k].setColorAt(slot[i], _c);
   }
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  meshes.forEach((m, k) => { m.count = cnt[k]; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
 }
 function drawGrains() {
   for (let i = 0; i < g.n; i++) {
-    _e.set(hu(i, 1) * 6.28, hu(i, 2) * 6.28, 0); _q.setFromEuler(_e); const r = g.r[i] * 1.12;
-    _s.set(r, r, r); _p.set(g.x[i], g.y[i], g.z[i]); _m.compose(_p, _q, _s); mesh.setMatrixAt(i, _m);
+    _e.set(hu(i, 1) * 6.28, hu(i, 2) * 6.28, hu(i, 6) * 6.28); _q.setFromEuler(_e); const r = g.r[i] * DRAW;
+    _s.set(r * (0.85 + 0.3 * hu(i, 7)), r * (0.85 + 0.3 * hu(i, 8)), r * (0.85 + 0.3 * hu(i, 9))); _p.set(g.x[i], g.y[i], g.z[i]); _m.compose(_p, _q, _s); meshes[kind[i]].setMatrixAt(slot[i], _m);
   }
-  mesh.count = g.n; mesh.instanceMatrix.needsUpdate = true;
+  for (const m of meshes) m.instanceMatrix.needsUpdate = true;
 }
 
 let moist = ['dry', 'damp', 'wet'].includes(Q.get('m')) ? Q.get('m') : 'damp', T = 0, dumping = false, tDump = 0;
