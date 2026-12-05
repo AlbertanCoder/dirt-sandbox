@@ -24,7 +24,7 @@ export function makeBite(THREE, opt) {
     return m;
   });
   const live = [];
-  let carry = 0, seed = 0x2f6b1, prevFill = 0, prevSand = 0, prevLip = null;
+  let carry = 0, seed = 0x2f6b1, prevFill = 0, prevSand = 0, prevLip = null, prevT = null, approach = 0, dPrevT = null, dPrevLip = null;   // approach: how fast the teeth come on (m/s, the mouth leading; eased)
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
   const C = new THREE.Color(), M = new THREE.Matrix4(), MB = new THREE.Matrix4(), ML = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), A = new THREE.Vector3();
@@ -74,6 +74,7 @@ export function makeBite(THREE, opt) {
     // (leading as the physics' scoop counts it: a quarter of the way it moves or more, dirt.js bucketStep. Since Run 3 dirt
     // packs in at a rate, so some still comes in while a bucket upside down drags across with its mouth barely leading)
     const mv = pl ? Math.hypot(lip[0] - pl[0], lip[1] - pl[1], lip[2] - pl[2]) : 0;
+    { const dtc = prevT == null ? 0 : time - prevT; prevT = time; const fl = Math.hypot(no[0], no[2]), lv = pl && fl > 0.2 ? ((lip[0] - pl[0]) * no[0] + (lip[2] - pl[2]) * no[2]) / fl : 0; if (dtc > 1e-4 && dtc < 0.2) approach += (Math.max(0, lv) / dtc - approach) * Math.min(1, dtc / 0.1); }   // (across the ground, the way the mouth faces: the way the slab lies from it)
     // and none with the mouth facing the ground (more than 30 deg past sideways): slabs roll IN, by gravity
     const vin = lead > 0.25 * mv && mv > 0 && no[1] > -0.5 ? Math.min(v, Math.max(0, dIn)) : 0;
     if (!(vin > 0)) return;
@@ -125,7 +126,7 @@ export function makeBite(THREE, opt) {
       if (d0 < 0) continue;
       // the heave: up onto the face's edge over the mouth, just clear of the ground there
       let sA = s0;
-      for (let k = 0; k < 15; k++) {
+      for (let k = 0; k < 5; k++) {   // (at most 10 cm up: 30 cm threw it out ahead and it came back through the air; checker, 5 Dec)
         const q = bk.toWorld(...mouth(bk, ta - 0.04, sA, m2), z, B);
         if (q[1] >= gnd(q, ah) + 0.35 * r) break;
         sA += 0.02;
@@ -152,9 +153,15 @@ export function makeBite(THREE, opt) {
         TA: 0.25 + 0.3 * rnd(), TR: 0.7 + rnd(), TS: 0.4,
         shape: (GEOS.length > NS && mix.top > 0.5 ? NS : 0) + Math.min(NS - 1, Math.floor(rnd() * NS)), ax: ax.map((a) => a / al),
         spin: (rnd() < 0.5 ? -1 : 1) * (4 + 8 * rnd()), c: [C.r, C.g, C.b], q0: [rnd(), rnd(), rnd()] };
-      // rolling in takes longer the further it has to go (no more than about 4 m/s at its fastest)
+      // PUSHED IN, NOT PULLED (the owner, 5 Dec: "sucked up into the bucket like a vacuum, or a magnet inside it"): it broke out
+      // of the ground up to 36 cm ahead of the teeth and closed that gap in a quarter second, faster than the bucket came
+      // on: over the ground it slid back into the bucket at 1.3 m/s (test_bite). Now it closes the gap (steadily) no
+      // faster than the teeth come on to it, so over the ground it stays where it broke out until they reach it
+      { const w = bk.toWorld(m2[0] + c.d0[0], m2[1] + c.d0[1], z + c.d0[2], B); c.hBorn = opt.height(w[0], w[2]); }
+      c.dd = Math.hypot(...c.d0); c.prog = 0; c.TAmin = c.TA; c.TA = 99;   // (phase 0 ends once the gap is closed: draw() moves prog by the teeth's own approach)
+      // tipping in takes longer the further it has to go (it was up to 4 m/s: now about 1)
       const R = restAt(c), pa = mouth(bk, ta - 0.04, sA, [0, 0]), pe = mouth(bk, te, R.s, [0, 0]);
-      c.TB = 0.3 + 0.2 * rnd() + 0.35 * Math.hypot(pa[0] - pe[0], pa[1] - pe[1], z - ze);
+      c.TB = tipTime(Math.hypot(pa[0] - pe[0], pa[1] - pe[1], z - ze));
       if (R.none) c.TR = 0;
       live.push(c);
     }
@@ -163,13 +170,17 @@ export function makeBite(THREE, opt) {
   // up the face in front of the mouth, 1 rolling in, 2 lying on the load, 3 sinking into it or going with the dump); its
   // turn (radians)
   const pa = [0, 0];
+  function tipTime(dist) { return 0.45 + 0.25 * rnd() + 0.9 * dist; }
   function pose(c, bk, time, out = {}) {
     const tau = time - c.t0, R = restAt(c);
     let x, y, z, sc = c.r, ph;
     if (tau < c.TA) {
-      const u = smooth(tau / c.TA);
+      const u = smooth(Math.min(1, tau / (c.TAmin || c.TA)));
       mouth(bk, c.ta - 0.04 * u, c.s0 + (c.sA - c.s0) * u, m2);
-      x = m2[0] + c.d0[0] * (1 - u); y = m2[1] + c.d0[1] * (1 - u); z = c.z + c.d0[2] * (1 - u); ph = 0;
+      // the gap closed as far as the teeth have come on to it (draw: prog), steadily (eased, it closed half again as fast
+      // in the middle). (Held fixed in the world instead and eased onto the face: worse, 0.8 m/s, and into the steel)
+      const ul = c.prog ?? Math.min(1, tau / c.TA);
+      x = m2[0] + c.d0[0] * (1 - ul); y = m2[1] + c.d0[1] * (1 - ul); z = c.z + c.d0[2] * (1 - ul); ph = 0;
       sc = c.r * (0.6 + 0.4 * smooth(tau / 0.15));   // coming up out of the face
     } else if (tau < c.TA + c.TB) {
       const u = (tau - c.TA) / c.TB, e = smooth(u);
@@ -204,6 +215,18 @@ export function makeBite(THREE, opt) {
     const n = new Array(meshes.length).fill(0);
     if (live.length) {
       const B = bk.basis(), Pn = bk.P, ah = ahead(bk, B, AH);
+      // how far the teeth came on since the last frame, across the ground the way the mouth faces: the slabs out ahead
+      // close their gap by that much, no more (at least 1/1.1 of it a second: never left out there)
+      const lipD = bk.lipWorld(B), noD = bk.vecToWorld(bk.nOut[0], bk.nOut[1], B), flD = Math.hypot(noD[0], noD[2]);
+      const dtd = dPrevT == null ? 0 : Math.max(0, Math.min(0.1, time - dPrevT));
+      const came = dPrevLip && flD > 0.2 ? Math.max(0, ((lipD[0] - dPrevLip[0]) * noD[0] + (lipD[2] - dPrevLip[2]) * noD[2]) / flD) : 0;
+      dPrevT = time; dPrevLip = lipD;
+      for (const c of live) {
+        if (c.prog == null || c.prog >= 1 && c.TA < 99) continue;
+        if (c.prog < 1) c.prog = Math.min(1, c.prog + Math.max(came, c.dd * dtd / 1.1) / Math.max(c.dd, 1e-3));
+        const tau = time - c.t0;
+        if (c.prog >= 1 && tau >= c.TAmin && c.TA >= 99) c.TA = tau;   // closed, and up the face: on to tipping in
+      }
       // the bucket's frame (profile x, y and across, at the pin): the slabs turn with it as it curls
       MB.set(B.ex[0], B.ey[0], B.ez[0], Pn[0], B.ex[1], B.ey[1], B.ez[1], Pn[1], B.ex[2], B.ey[2], B.ez[2], Pn[2], 0, 0, 0, 1);
       for (let k = live.length - 1; k >= 0; k--) {
@@ -240,7 +263,7 @@ export function makeBite(THREE, opt) {
           if (w[1] - gnd(w, ah) > 0.45 * c.r + 0.03) {
             c.p1 = [po.x, po.y, po.z]; c.TA = time - c.t0;
             mouth(bk, c.te, restAt(c).s, m2);
-            c.TB = 0.15 + 0.15 * rnd() + 0.35 * Math.hypot(po.x - m2[0], po.y - m2[1], po.z - c.ze);
+            c.TB = tipTime(Math.hypot(po.x - m2[0], po.y - m2[1], po.z - c.ze));   // (the same slow tip-in: it was the old fast one; checker, 5 Dec)
           }
         }
         const k = c.shape, j = n[k]++, m = meshes[k];
@@ -253,6 +276,6 @@ export function makeBite(THREE, opt) {
     }
     meshes.forEach((m, k) => { if (m.count || n[k]) { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } });
   }
-  const clear = () => { live.length = 0; carry = 0; prevLip = null; };
+  const clear = () => { live.length = 0; carry = 0; prevLip = null; prevT = null; approach = 0; dPrevT = null; dPrevLip = null; };
   return { meshes, live, cut, draw, pose, clear, count: () => live.length, ahead: 0.25 };
 }
