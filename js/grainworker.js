@@ -2,7 +2,7 @@
 // out the grains, so the drawing never waits on the physics. It runs the same js/grains.js as the page does
 // (loadBucket is fully repeatable, so both start from the very same load); each "tick" it steps and sends back
 // where every grain is.
-import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=f8c610bd44';
+import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=2164515e5d';
 
 let g = null, bk = null, dumping = false, tDump = 0, gen = 0;
 onmessage = (e) => {
@@ -19,6 +19,6 @@ onmessage = (e) => {
     }
     const n = g.n, buf = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { buf[3 * i] = g.x[i]; buf[3 * i + 1] = g.y[i]; buf[3 * i + 2] = g.z[i]; }
-    postMessage({ gen, n, buf, ang: bk.ang, ms: performance.now() - t0 }, [buf.buffer]);
+    postMessage({ gen, n, buf, ang: bk.ang, ms: performance.now() - t0, steps: m.steps }, [buf.buffer]);
   }
 };

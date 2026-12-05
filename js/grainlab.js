@@ -2,7 +2,8 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=f8c610bd44';
+import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=2164515e5d';
+import { makeDust } from './smoke.js?b=2164515e5d';
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
@@ -107,6 +108,25 @@ function drawGrains() {
   for (const m of meshes) m.instanceMatrix.needsUpdate = true;
 }
 
+// dust where grains land hard (the game's dust, js/smoke.js): how much follows the moisture (the dust rule in
+// research/run3_step5_dry_damp_wet.md: dust falls off steeply with water, so damp raises little, wet none). A landing:
+// a grain that was falling faster than 2.5 m/s and has been stopped (by the ground or the pile) this update
+const DUSTY = { dry: 1, damp: 0.12, wet: 0 }, DUST_COL = [0.64, 0.58, 0.49];
+const dust = makeDust(THREE, scene, renderer, cam, { max: PHONE ? 120 : 220 });
+const pY = new Float32Array(g.max), pV = new Float32Array(g.max);
+let dustCarry = 0;
+function landings(dt) {
+  if (!(dt > 0)) return;
+  const k = DUSTY[moist] || 0; let hits = 0, hx = 0, hy = 0, hz = 0;
+  for (let i = 0; i < g.n; i++) {
+    const v = (g.y[i] - pY[i]) / dt;
+    if (pV[i] < -2.5 && v > -0.8 && g.y[i] < 1.6) { hits++; if (hu(i, Math.floor(T * 60)) < 0.3) { hx = g.x[i]; hy = g.y[i]; hz = g.z[i]; } }
+    pY[i] = g.y[i]; pV[i] = v;
+  }
+  if (!k || !hits) return;
+  dustCarry += hits * k * 0.06;   // puffs: a share of the grains that landed this update
+  for (; dustCarry >= 1; dustCarry--) dust.puff([hx + (Math.random() - 0.5) * 0.5, hy + 0.15, hz + (Math.random() - 0.5) * 0.5], { vel: [0, 0.6, 0], spread: 0.9, size: 0.7, grow: 1.3, life: 3.5, lift: 0.15, thick: 0.25, color: DUST_COL });
+}
 let moist = ['dry', 'damp', 'wet'].includes(Q.get('m')) ? Q.get('m') : 'damp', T = 0, dumping = false, tDump = 0;
 // the physics on its own core (a worker), so the drawing never waits for it (?sync=1: on the page, as the tests use)
 let worker = null, busy = false, gen = 0, owed = 0;
@@ -116,7 +136,7 @@ if (!Q.has('sync') && typeof Worker !== 'undefined') {
     worker.onmessage = (e) => {
       const d = e.data; busy = false; if (d.gen !== gen) return;
       for (let i = 0; i < d.n; i++) { g.x[i] = d.buf[3 * i]; g.y[i] = d.buf[3 * i + 1]; g.z[i] = d.buf[3 * i + 2]; }
-      bk.ang = d.ang; bk.place(); simMs = simMs * 0.9 + d.ms * 0.1; drawGrains(); drawBucket();
+      bk.ang = d.ang; bk.place(); simMs = simMs * 0.9 + d.ms * 0.1; T += (d.steps || 1) / 60; landings((d.steps || 1) / 60); drawGrains(); drawBucket();
     };
     worker.onerror = () => { worker = null; };   // no workers here: back on the page
   } catch (e) { worker = null; }
@@ -124,7 +144,7 @@ if (!Q.has('sync') && typeof Worker !== 'undefined') {
 function reset(m = moist) {
   moist = m; loadBucket(g, bk, R, 7, m);
   gen++; if (worker) { worker.postMessage({ type: 'reset', max: g.max, R, moist: m, gen, box: BOX }); busy = false; owed = 0; }
-  dumping = false; T = 0; paint(); drawGrains(); drawBucket();
+  dumping = false; T = 0; dust.clear(); for (let i = 0; i < g.n; i++) { pY[i] = g.y[i]; pV[i] = 0; } paint(); drawGrains(); drawBucket();
   for (const b of document.querySelectorAll('[data-m]')) b.classList.toggle('on', b.dataset.m === m);
   go.textContent = 'Dump';
 }
@@ -158,7 +178,7 @@ function tick(dt) {
   if (dumping) { tDump += dt; bk.ang = dumpAngle(bk, tDump); }
   bk.place();
   const t0 = performance.now(); g.step(dt); simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
-  T += dt;
+  T += dt; landings(dt); dust.step(dt);
 }
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); frameMs = frameMs * 0.95 + (now - last) * 0.05; last = now;
@@ -166,6 +186,7 @@ function frame(now) {
     owed = Math.min(2, owed + dt * 60);
     if (!busy && owed >= 1) { const k = Math.floor(owed); owed -= k; busy = true; worker.postMessage({ type: 'tick', steps: k }); }
   } else if (auto) { tick(1 / 60); drawGrains(); drawBucket(); }
+  if (auto && worker) dust.step(dt);
   look(); renderer.render(scene, cam);
   info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${simMs.toFixed(1)} ms a frame${worker ? ' (own core)' : ''}\n${(1000 / frameMs).toFixed(0)} frames a second\ngraphics chip physics: ${gpu}`;
   requestAnimationFrame(frame);
