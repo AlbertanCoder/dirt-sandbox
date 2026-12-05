@@ -18,7 +18,7 @@
 const h32 = (n) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n ^= n >>> 16; return (n >>> 0) / 4294967296; };
 const hashN = (i, j, k) => h32(Math.imul(i | 0, 73856093) ^ Math.imul(j | 0, 19349663) ^ Math.imul(k | 0, 83492791) ^ 0x2c1b3c6d);
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-import { makeHeap } from './heapflow.js?b=428756bbfa';
+import { makeHeap } from './heapflow.js?b=b9217e0095';
 
 function insidePoly(poly, x, y) {   // even-odd rule: the hollow's outline need not be convex
   let c = false;
@@ -31,7 +31,7 @@ function insidePoly(poly, x, y) {   // even-odd rule: the hollow's outline need 
 
 // packed clod tops: the nearest of a jittered lattice of cells, each a flat plate at its own height and tilt, a little
 // domed; the plates meet in steps and creases. (X, Y) in metres on the load, cell size c, amplitude a.
-export function plates(X, Y, c, a, seed) {
+export function plates(X, Y, c, a, seed, tilt = 0.55) {
   const gx = Math.floor(X / c), gy = Math.floor(Y / c);
   let best = 1e9, v = 0;
   for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++) {
@@ -40,7 +40,7 @@ export function plates(X, Y, c, a, seed) {
     if (d < best) {
       best = d;
       const hc = 2 * hashN(i, j, seed + 2) - 1, sx = 2 * hashN(i, j, seed + 3) - 1, sy = 2 * hashN(i, j, seed + 4) - 1;
-      v = a * (0.75 * hc + 0.55 * (sx * (X - cx) + sy * (Y - cy)) / c) - 1.2 * d / c * a;
+      v = a * (0.75 * hc + tilt * (sx * (X - cx) + sy * (Y - cy)) / c) - 1.2 * d / c * a;
     }
   }
   return v;
@@ -58,11 +58,14 @@ function swell(X, Y, c, seed) {
 // Run 3 (the owner 7-8, "too smooth/even"): the top was only 0.8 cm rough at the size of a clod (its 15 cm average taken off,
 // dev/study/rough.mjs), its relief mostly a broad swell; real loads show clods 5-12 cm across (research/item1_load.md).
 // The plates twice as high: 1.5-2 cm rough at a clod's size
-const RELIEF = 1, PLATE_A = [0.065, 0.02];
+// 5 Dec (the owner: like the truck load; the real heaped bucket is a lower rounded crumbly mound): the truck box's clods,
+// 11 cm 5 cm proud and 4.5 cm crumbs 1.5 cm, on a finer mesh (opt.nu, opt.nw; the page gives 64 x 54 on a desktop),
+// so a clod is drawn from several points, not two sharp triangles
+const RELIEF = 1, PLATE_A = [0.05, 0.015];
 
 export function makeLoadLook(opt = {}) {
   const NU = opt.nu || 40, NW = opt.nw || 34, NCLOD = opt.clods ?? 48, P = opt.domeP || 3.2;
-  const relief = opt.relief ?? RELIEF;   // ?loadrelief= for tests (0: the smooth mound)
+  const relief = opt.relief ?? RELIEF, TILT = opt.tilt ?? 0.55;   // ?loadrelief= for tests (0: the smooth mound)
   const RIM_EF = opt.rimEf ?? 0.06;   // the relief fades out over the last 6 cm to the plates
   const HEAP = (opt.heap ?? 1) !== 0;   // the top by gravity (js/heapflow.js); 0: the old shapes picked by the fill
   const HEAP_OUT = HEAP && (opt.heapOut ?? 1) !== 0;   // dirt going out (a dump) by the heap too; 0: the cut-back face
@@ -207,7 +210,7 @@ export function makeLoadLook(opt = {}) {
   // face lurches back (10 to 14 shoves a bowl)
   L.newBite = (nb) => {
     const { T, Y, R, FW, Lc, halfW, floorAt, g } = L, ox = 9.7 * h32(nb * 31 + 1), oy = 7.3 * h32(nb * 31 + 2);
-    const rel = (X, y) => relief * (plates(X + ox, y + oy, 0.11, PLATE_A[0], 11) + plates(X + 3.1 + ox, y + 1.7 + oy, 0.04, PLATE_A[1], 23) + 0.035 * swell(X + ox, y + oy, 0.32, 31));
+    const rel = (X, y) => relief * (plates(X + ox, y + oy, 0.11, PLATE_A[0], 11, TILT) + plates(X + 3.1 + ox, y + 1.7 + oy, 0.045, PLATE_A[1], 23, TILT) + 0.035 * swell(X + ox, y + oy, 0.32, 31));
     const fw = (X, y) => 0.06 * swell(X + 5.3 + ox, y + oy, 0.22, 41) + 0.03 * swell(X + 2.9 + ox, y + oy, 0.09, 43);
     // the heave's own big lumps this bite (a third up or down, 35 cm across)
     // and its lean: real heaves are lopsided, higher to one side and toward the lip or the back

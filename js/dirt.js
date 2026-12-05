@@ -749,7 +749,7 @@ export class Clods {
     this.px = F(); this.py = F(); this.pz = F(); this.vx = F(); this.vy = F(); this.vz = F();
     this.r = F(); this.vol = new Float64Array(max); this.top = new Float64Array(max); this.sand = new Float64Array(max);   // loose m3, of it topsoil, of it sand
     this.bounced = new Uint8Array(max); this.seed = new Uint32Array(max);
-    this.tag = new Uint8Array(max);   // drawing only: who threw it (0 anything, 1 a truck's pour; set by the page)
+    this.tag = new Uint8Array(max);   // drawing only: who threw it (0 anything, 1 a truck's pour, 2 a truck's mass tip, 3 the bucket tipped out)
     this.serial = 0;
     this.landedVol = 0;
     this.onLand = null;   // optional (k, grid, x, z): a clod about to melt in at (x, z) of grid (a bed grid in its own frame); for drawing only
@@ -1409,7 +1409,6 @@ function openNear(grid, mask, cx, cz, R) {
   return best;
 }
 
-const BIG_N = 24;
 function spill(bk, clods, vol, B, vl) {
   if (vol <= 0) return;
   bk.spillCarry += vol;
@@ -1421,11 +1420,14 @@ function spill(bk, clods, vol, B, vl) {
   const over = bk.fill - bk.capHold, sideShare = !pour && bk.sideLost > 1e-6 && over > 1e-9 ? Math.min(1, bk.sideLost / over) : 0;
   let guard = 0;
   while (bk.spillCarry > 0 && guard++ < 400) {
-    // tipped out over the truck the load comes away as it broke in the bowl: about one piece in BIG_N (24) a big chunk (25 to
+    // tipped out over the truck the load comes away as it broke in the bowl: (until 5 Dec) about one piece in 24 a big chunk (25 to
     // 45 cm) among pieces of 7 to 20 cm (the owner, 4 Dec: the dump 6 or 7; the real one drops a few big chunks in its
     // fines). Each piece waits until enough has come over the lip for it (the pour is only so fast a step: no leftover
     // crumbs at the end of each step)
-    if (!(bk.nextR > 0)) bk.nextR = pour ? (rand() < 1 / BIG_N ? 0.125 + 0.1 * rand() : 0.035 + 0.065 * rand()) : 0.045 + rand() * 0.06;
+    // (5 Dec, the owner's plan after the truck tip: the dump falls as the real clay does, a full-width wall of broken plates
+    // and crumbs, 4 to 30 cm: pieces 4 to 15 cm, about one in 40 a chunk of 20 to 30 cm; was 7 to 20 and one in 24 of 25
+    // to 45, a stream of slabs)
+    if (!(bk.nextR > 0)) bk.nextR = pour ? (rand() < 1 / 40 ? 0.1 + 0.05 * rand() : 0.02 + 0.055 * rand()) : 0.045 + rand() * 0.06;
     const r = bk.nextR;
     let v = (4 / 3) * Math.PI * r * r * r;
     if (v > bk.spillCarry) {
@@ -1443,12 +1445,13 @@ function spill(bk, clods, vol, B, vl) {
     const off = 0.06;
     const p = bk.toWorld(lx + bk.nOut[0] * off, ly + bk.nOut[1] * off, lz, B);
     const no = bk.vecToWorld(bk.nOut[0], bk.nOut[1], B);
-    const jit = () => (rand() - 0.5) * 0.25;
+    const jit = () => (rand() - 0.5) * (pour ? 0.12 : 0.25);   // (tipped out it leaves as one wall, not a spray)
     if (sideShare > 0 && rand() < sideShare) {   // off the top of the heap, over the downhill side plate, flung sideways
       const t = rand(), s = bk.sideDown, h = 0.08 + rand() * 0.2, ez = B.ez;
       const q = bk.toWorld(bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t + bk.nOut[0] * h, bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t + bk.nOut[1] * h, s * (bk.halfSide + r), B);
       if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * 0.6 + jit(), vp[1] + jit(), vp[2] + ez[2] * s * 0.6 + jit(), v, v * f, v * fs)) break;
     } else if (!clods.spawn(p[0], p[1], p[2], vp[0] + no[0] * 0.4 + jit(), vp[1] + no[1] * 0.4 + jit(), vp[2] + no[2] * 0.4 + jit(), v, v * f, v * fs)) break;
+    else if (pour) clods.tag[clods.n - 1] = 3;   // drawing: the bucket tipped out (solid pieces, slow tumble; js/main.js)
     bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f); if (fs > 0) bk.fillSand = Math.max(0, bk.fillSand - v * fs);
     bk.spillCarry -= v; bk.nextR = 0;
   }

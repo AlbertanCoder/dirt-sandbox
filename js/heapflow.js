@@ -25,7 +25,8 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 export function makeHeap(L, opt = {}) {
   const NU = L.NU, NW = L.NW, N = NU * NW;
   // the angles: damp dirt stands to STAND before it gives way and slides down to REST; sand (by its share) STAND_S, REST_S
-  const STAND = opt.stand ?? 50, REST = opt.rest ?? 36, STAND_S = opt.standSand ?? 34, REST_S = opt.restSand ?? 30;
+  // (5 Dec: 44 and 34, was 50 and 36: a full real bucket is a rounded mound, its sides 35-45 deg, research/item1_load.md)
+  const STAND = opt.stand ?? 44, REST = opt.rest ?? 34, STAND_S = opt.standSand ?? 34, REST_S = opt.restSand ?? 30;
   const FILM = 0.008;    // the film that sticks to the steel and never slides (m)
   const VMAX = opt.vmax ?? 1.1;   // a top rises or falls at most this fast by sliding (m/s): it slides, it does not jump
   const SWEEPS = 4, SWEEPS_MAX = 16;   // passes a frame: more while a lot is still sliding (a gulp coming in)
