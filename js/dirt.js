@@ -126,7 +126,8 @@ export class DirtGrid {
     // to lmv; lroll and broll: how many times the spot's and its clump's angles were drawn. slides: where dirt let go
     // since the look last took them (x, z, m3 of loose dirt in the spot, flattened; at most 256 kept)
     this.lstand = new Float32Array(n); this.lset = new Float32Array(n); this.lrunT = new Float32Array(n); this.lmv = new Float64Array(n); this.dM = new Float64Array(n);
-    this.bnx = Math.ceil(nx / SOIL.clump); this.lroll = new Uint16Array(n); this.broll = new Uint16Array(this.bnx * Math.ceil(nz / SOIL.clump));
+    this.clump = (this.soilK || SOIL).clump;   // a grid's own clump size (the yard: bigger, so a load slumps in lobes)
+    this.bnx = Math.ceil(nx / this.clump); this.lroll = new Uint16Array(n); this.broll = new Uint16Array(this.bnx * Math.ceil(nz / this.clump));
     this.hn = new Float64Array(8); this.exB2 = new Float64Array(8); this.angSeed = 0x2545F491; this.slides = []; this.tRun = new Uint8Array(((nx + 15) >> 4) * ((nz + 15) >> 4));
     this.nb = [];           // 8 neighbours: [ox, oz, distance]
     for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]])
@@ -479,7 +480,7 @@ export class DirtGrid {
   // spot and draw always give the same angles, so runs repeat exactly
   // floor: the tan of how steep the spot lies now (it locked there, so it stands at least that)
   _roll(i, floor) {
-    const nx = this.nx, C = SOIL.clump, b = ((((i / nx) | 0) / C) | 0) * this.bnx + (((i % nx) / C) | 0);
+    const nx = this.nx, C = this.clump, b = ((((i / nx) | 0) / C) | 0) * this.bnx + (((i % nx) / C) | 0);
     const r = (this.lroll[i] = (this.lroll[i] + 1) & 0xffff);
     const hc = mix32(i, r, this.angSeed), hb = mix32(b, this.broll[b], this.angSeed ^ 0x5bd1e995), hs = mix32(hc, hb, 0x27d4eb2f);
     const u1 = (hc & 0xffff) / 65536, u2 = (hc >>> 16) / 65536, v1 = (hb & 0xffff) / 65536, v2 = (hb >>> 16) / 65536, u3 = (hs >>> 8) / 16777216;
@@ -496,7 +497,7 @@ export class DirtGrid {
   // a spot lets go: it shakes its neighbours (their standing angle drops, never below where they settle) and is noted
   // for the look (rolling clods and a puff of dust where a slide starts)
   _looseGo(i, x, z) {
-    const { nx, nz, nb, loose, lstand, lset } = this, k0 = Math.tan(SOIL.shakeDeg * D2R) * 0.85, C = SOIL.clump;
+    const { nx, nz, nb, loose, lstand, lset } = this, k0 = Math.tan(SOIL.shakeDeg * D2R) * 0.85, C = this.clump;
     const b = (((z / C) | 0) * this.bnx + ((x / C) | 0)); this.broll[b] = (this.broll[b] + 1) & 0xffff;   // the clump breaks up: fresh angles where it stops
     for (let k = 0; k < 8; k++) {
       const xx = x + nb[k][0], zz = z + nb[k][1];

@@ -2,36 +2,37 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=b9217e0095';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=b9217e0095';
-import { rigFromGltf, Excavator } from './excavator.js?b=b9217e0095';
-import { AutoOperator } from './operator.js?b=b9217e0095';
-import { Controls } from './controls.js?b=b9217e0095';
-import { TouchUI } from './touch.js?b=b9217e0095';
-import { Truck, TIPMASS } from './truck.js?b=b9217e0095';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=b9217e0095';
-import { makeHoses } from './hoses.js?b=b9217e0095';
-import { makeTracks } from './tracks.js?b=b9217e0095';
-import { makeTyres, RIDE } from './tyres.js?b=b9217e0095';
-import { cakeMud } from './grime.js?b=b9217e0095';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=b9217e0095';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=b9217e0095';
-import { makeBite } from './bite.js?b=b9217e0095';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=b9217e0095';
-import { makeTumble } from './tumble.js?b=b9217e0095';
-import { makeStreaks } from './pour.js?b=b9217e0095';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=b9217e0095';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=21a510d105';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=21a510d105';
+import { rigFromGltf, Excavator } from './excavator.js?b=21a510d105';
+import { AutoOperator } from './operator.js?b=21a510d105';
+import { Controls } from './controls.js?b=21a510d105';
+import { TouchUI } from './touch.js?b=21a510d105';
+import { Truck, TIPMASS } from './truck.js?b=21a510d105';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=21a510d105';
+import { makeHoses } from './hoses.js?b=21a510d105';
+import { makeTracks } from './tracks.js?b=21a510d105';
+import { makeTyres, RIDE } from './tyres.js?b=21a510d105';
+import { cakeMud } from './grime.js?b=21a510d105';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=21a510d105';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=21a510d105';
+import { makeBite } from './bite.js?b=21a510d105';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=21a510d105';
+import { makeTumble } from './tumble.js?b=21a510d105';
+import { makeStreaks } from './pour.js?b=21a510d105';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=21a510d105';
+import { makePileSkin } from './pileskin.js?b=21a510d105';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=b9217e0095';
-import { ExEngine, TruckEngine } from './engine.js?b=b9217e0095';
-import { makeSmoke, makeDust } from './smoke.js?b=b9217e0095';
-import { JobSite } from './jobsite.js?b=b9217e0095';
-import { Fleet, TRIP_S } from './fleet.js?b=b9217e0095';
-import { Menu } from './menu.js?b=b9217e0095';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=b9217e0095';
-import { rock, unrock, clearRock } from './rock.js?b=b9217e0095';
-import { repaintTrackFrames } from './trackframe.js?b=b9217e0095';
-import { Steel } from './collide.js?b=b9217e0095';
+import { Sounds } from './audio.js?b=21a510d105';
+import { ExEngine, TruckEngine } from './engine.js?b=21a510d105';
+import { makeSmoke, makeDust } from './smoke.js?b=21a510d105';
+import { JobSite } from './jobsite.js?b=21a510d105';
+import { Fleet, TRIP_S } from './fleet.js?b=21a510d105';
+import { Menu } from './menu.js?b=21a510d105';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=21a510d105';
+import { rock, unrock, clearRock } from './rock.js?b=21a510d105';
+import { repaintTrackFrames } from './trackframe.js?b=21a510d105';
+import { Steel } from './collide.js?b=21a510d105';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -189,8 +190,17 @@ if (Q.get('sand') !== '0') {
 // dump yard: a far corner of the site on the stripped ground, where the truck end-dumps its loads (demo mode)
 // (with the yard tip as one mass, js/truck.js TIPMASS: the dumped damp clay lands as chunks that stand up steeper and
 // rougher than loose dry dirt, so a load stands as a tall lumpy heap, not a low smooth sandy cone: the owner, 5 Dec)
+// ?ysoil=looseDeg,settleJit,standMax,clump (tuning the yard's piles)
+function yardSoil() {
+  // (5 Dec, the pile look: 40 deg with small 40 cm clumps stood up as a tall even cone; real dumped loads are 3-4x as
+  // wide as tall, sides 30-35 deg, lopsided with slumped lobes: run3_step4_piles_real.md. 36 deg, settling 9 deg either
+  // side, standing up to 16 deg steeper, in 1 m clumps: 1.8 m high, 35 deg sides, lumpy and lopsided)
+  const k = { looseDeg: 36, settleJit: 9, standMin: 3, standMax: 16, clump: 10 };
+  if (Q.has('ysoil')) { const v = Q.get('ysoil').split(',').map(Number); k.looseDeg = v[0]; k.settleJit = v[1]; k.standMax = v[2]; if (v[3]) k.clump = v[3]; }
+  return k;
+}
 const yard = new DirtGrid({ nx: Math.round((YARD.x1 - YARD.x0) / YARD.dx) + 1, nz: Math.round((YARD.z1 - YARD.z0) / YARD.dx) + 1, dx: YARD.dx,
-  cx: (YARD.x0 + YARD.x1) / 2, cz: (YARD.z0 + YARD.z1) / 2, soil: TIPMASS.on ? { looseDeg: 40, settleJit: 4, standMin: 3, standMax: 14 } : null });
+  cx: (YARD.x0 + YARD.x1) / 2, cz: (YARD.z0 + YARD.z1) / 2, soil: TIPMASS.on ? yardSoil() : null });
 function shapeYard() {
   for (let cz = 0; cz < yard.nz; cz++) for (let cx = 0; cx < yard.nx; cx++) {
     const x = yard.wx(cx), z = yard.wz(cz), i = yard.idx(cx, cz);
@@ -453,13 +463,20 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
     g.dirty = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
   }
   const onDirty = [];   // more drawing to redo where the dirt changed: f(dirty rectangle in cells)
-  return { g, pos, mesh, skirt, update, vHash, onEdge, onDirty, base, drawnAt };
+  return { g, pos, mesh, skirt, update, vHash, onEdge, onDirty, base, drawnAt, hd, cols, dl, ao };
 }
 const padPatch = groundPatch(grid, -HALF, HALF, -HALF, HALF);
 const yardPatch = groundPatch(yard, YARD.x0, YARD.x1, YARD.z0, YARD.z1, 1e6, true, ROAD);   // the yard: stripped ground packed by the trucks, like the roads into it
 const vHash = padPatch.vHash;
 const pilesPatch = groundPatch(piles, PILES.x0, PILES.x1, PILES.z0, PILES.z1, 2e6, true, STRIP);   // on the stripped ground north of the pad
-function updateGround() { padPatch.update(); yardPatch.update(); pilesPatch.update(); }
+// the yard's piles drawn finer, lumpy with clods (js/pileskin.js; ?skin=0 off): 3.3 cm points on a desktop, 5 cm on phones
+const pileSkin = Q.get('skin') === '0' ? null : makePileSkin(THREE, scene, yardPatch, { sub: LITE || TOUCH ? 2 : 3, perFrame: LITE || TOUCH ? 2 : 4, budget: LITE || TOUCH ? 2 : 3,
+  a: Q.has('skinA') ? Q.get('skinA').split(',').map(Number) : null, c: Q.has('skinC') ? Q.get('skinC').split(',').map(Number) : null, dark: Q.has('skinD') ? +Q.get('skinD') : null, tilt: Q.has('skinT') ? +Q.get('skinT') : null, mode: Q.has('skinM') ? +Q.get('skinM') : null, keep: Q.has('skinK') ? +Q.get('skinK') : null,
+  crack: Q.has('skinX') ? +Q.get('skinX') : null, push: Q.has('skinP') ? +Q.get('skinP') : null,
+  bulge: Q.has('bulge') ? Q.get('bulge').split(',').map(Number) : null,
+  colour: Q.has('pcol') ? (([d, m, u, y]) => ({ damp: d, mottle: m, sub: u, dry: y }))(Q.get('pcol').split(',').map(Number)) : null });
+if (pileSkin) { const flat = yardPatch.drawnAt; yardPatch.drawnAt = (x, z) => (x < YARD.x0 || x > YARD.x1 || z < YARD.z0 || z > YARD.z1 ? flat(x, z) : pileSkin.surfaceAt(x, z)); }   // lumps and resting clods sit on the skin
+function updateGround() { padPatch.update(); yardPatch.update(); pilesPatch.update(); if (pileSkin) pileSkin.update(); }
 
 // ------------------------------------------------------------------ surroundings: stripped site, dry grass, trees
 // 0 = stripped site (the pad, the dump yard, the pile area and a margin round them), 1 = dry grass; the drawn ground and groundAt() share it
@@ -703,6 +720,7 @@ const settleS = { next: 0, x: new Float32Array(SETTLE_MAX), y: new Float32Array(
   f: new Float32Array(SETTLE_MAX), s: new Float32Array(SETTLE_MAX), t0: new Float64Array(SETTLE_MAX).fill(-1e9), seed: new Uint32Array(SETTLE_MAX), sp: new Float64Array(SETTLE_MAX) }, _st = [0, 1];
 // the yard tip's pieces (tag 2) tumble slowly, a third of the usual rate: the real curtain falls as a sheet, its crumbs
 // turning little, not slabs flipping every frame (the owner, 5 Dec: "forced and glitchy"); a piece keeps its angle as it lands
+const ROLL_OUT = Q.get('rollout') !== '0';   // ?rollout=0: the yard's loose clods stop on the pile's face as before
 const spinOf = (k) => (clods.tag[k] >= 2 ? 0.3 : 1) * simTime;   // (3: the bucket's dump, the same)
 const plateMeshes = PLATES ? FALL_GEOS.map((geo) => {
   const m = new THREE.InstancedMesh(geo, clodMat, PLATE_MAX);
@@ -776,16 +794,28 @@ clods.onLand = (k, g, x, z) => {
     return;
   }
   let px = x, pz = z;
-  const d = 0.04, steps = Math.round(6 + r * 150);
-  for (let s = 0; s < steps; s++) {   // roll down while the slope is steeper than about 37 degrees
+  // a load tipped in the yard (tags 2, 3): its loose clods roll on down the pile and out past its foot, the big ones
+  // furthest (real dumped loads: run3_step4_piles_real.md, up to about a pile's height past the toe; the owner, 5 Dec: no
+  // sharp shards lying on the face), and lie as rounded lumps
+  const roll = ROLL_OUT && clods.tag[k] >= 2 && g === yard;
+  const d = 0.04, steps = Math.round(6 + r * 150) * (roll ? 4 : 1);
+  let ux = 0, uz = 0;
+  for (let s = 0; s < steps; s++) {   // roll down while the slope is steeper than about 37 degrees (rolling out: 24)
     const gx = g.heightAt(px + d, pz) - g.heightAt(px - d, pz), gz = g.heightAt(px, pz + d) - g.heightAt(px, pz - d), l = Math.hypot(gx, gz);
-    if (l / (2 * d) < 0.75) break;
-    px -= gx / l * d; pz -= gz / l * d;
+    if (l / (2 * d) < (roll ? 0.45 : 0.75)) break;
+    ux = -gx / l; uz = -gz / l; px += ux * d; pz += uz * d;
+  }
+  if (roll && (ux || uz)) {   // its speed carries it on over the flatter foot and the ground beyond: 0.3 to 1.8 m, more for a big one
+    const run = (0.3 + 0.6 * (((clods.seed[k] >>> 4) & 255) / 255)) * Math.min(2, r / 0.06);
+    for (let s = 0, h0 = g.heightAt(px, pz); s * d < run; s++) {
+      const h1 = g.heightAt(px + ux * d, pz + uz * d); if (h1 > h0 + 0.01) break;   // stops against a rise
+      px += ux * d; pz += uz * d; h0 = h1;
+    }
   }
   const j = rest.next; rest.next = (j + 1) % REST_MAX;
   rest.x[j] = px; rest.z[j] = pz; rest.y0[j] = NaN; rest.r[j] = r; rest.seed[j] = clods.seed[k];
   rest.f[j] = clods.vol[k] > 0 ? clods.top[k] / clods.vol[k] : 0; rest.s[j] = clods.vol[k] > 0 ? clods.sand[k] / clods.vol[k] : 0; rest.g[j] = g;
-  rest.p[j] = pl ? 1 : 0; rest.lx[j] = lx; rest.ly[j] = ly; rest.lz[j] = lz; rest.t0[j] = simTime; rest.v[j] = v; rest.sp[j] = spinOf(k);   // a plate lies as the same pieces it fell as
+  rest.p[j] = pl && !roll ? 1 : 0; rest.lx[j] = lx; rest.ly[j] = ly; rest.lz[j] = lz; rest.t0[j] = simTime; rest.v[j] = v; rest.sp[j] = spinOf(k);   // a plate lies as the same pieces it fell as
 };
 function clearRest() { rest.g.fill(null); rest.next = 0; settleS.t0.fill(-1e9); }
 const NLC = Q.get('loadbump') === '0' ? 44 : 110;   // clods lying on the load (44 before the bumps)
@@ -1629,12 +1659,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=b9217e0095`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=21a510d105`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=b9217e0095`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=21a510d105`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=b9217e0095`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=b9217e0095`), loadGlb(`./assets/${files.rocktruck}?b=b9217e0095`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=21a510d105`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=21a510d105`), loadGlb(`./assets/${files.rocktruck}?b=21a510d105`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
