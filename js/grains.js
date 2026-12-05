@@ -21,8 +21,8 @@ let SCALE = 1, SLEEP = 0.04, STILL = 20, CRUSH = 1;
 // stands steeper and comes in clods, soaked earth slumps to 15-20 deg and sticks to steel)
 export const MOIST = {   // (each measured by pouring 1200 grains on one spot, dev/test_grains.mjs: dry 32 deg, damp 43, wet the flattest)
   dry:  { mu: 0.45, muK: 0.38, coh: 0,    cohGap: 0,    clump: 0,    linkShare: 0,   linkK: 0,   linkBreak: 0,    plastic: 0,   stick: 0,    stickGap: 0,    visc: 0 },
-  damp: { mu: 0.8,  muK: 0.65, coh: 0.03, cohGap: 0.15, clump: 0.22, linkShare: 0.9, linkK: 0.9, linkBreak: 0.06, plastic: 0,   stick: 0.04, stickGap: 0.15, visc: 0 },
-  wet:  { mu: 0.05, muK: 0.03, coh: 0,    cohGap: 0.1,  clump: 0.5,  linkShare: 1,   linkK: 0.3, linkBreak: 0.12, plastic: 0.3, stick: 1,  stickGap: 1, visc: 0.15 },
+  damp: { mu: 0.8,  muK: 0.65, coh: 0.03, cohGap: 0.05, clump: 0.22, linkShare: 0.9, linkK: 0.9, linkBreak: 0.06, plastic: 0,   stick: 0.04, stickGap: 0.15, visc: 0 },
+  wet:  { mu: 0.05, muK: 0.03, coh: 0,    cohGap: 0.1,  clump: 0.25,  linkShare: 1,   linkK: 0.3, linkBreak: 0.12, plastic: 0.3, stick: 1,  stickGap: 1, visc: 0.15 },
 };
 
 const hu = (a, b, c, s) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791) ^ s; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };

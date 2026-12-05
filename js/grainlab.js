@@ -2,7 +2,7 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=4070c8c64b';
+import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=8dd20182cb';
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
