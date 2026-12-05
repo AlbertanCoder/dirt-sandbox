@@ -7,6 +7,9 @@
 //   - its top is broken dirt: packed plates with flat, tilted faces and creases between them (clod tops), plus a few
 //     angular lumps of every size set into it, the same colour as the mass. No round beads, no black gaps.
 // Everything here is plain numbers (no THREE), so dev/test_load.mjs checks the same code the page draws with.
+// Since the study of 4 Dec evening the top is no longer a shape picked by the fill: it lies where gravity puts it
+// (js/heapflow.js: comes in at the lip, slides downhill where steeper than the dirt can stand, holds below that); ?heap=0
+// on the page (opt.heap 0) draws the old fill shapes, for comparing.
 //
 // Frame: the bucket's profile frame (x, y as in dirt.js's bucket profile; z across the width). The load is built on the
 // mouth line E1 -> E2 (t = 0..1 along it) and its outward normal n (s = distance out of the mouth along n; the hollow
@@ -15,6 +18,7 @@
 const h32 = (n) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n ^= n >>> 16; return (n >>> 0) / 4294967296; };
 const hashN = (i, j, k) => h32(Math.imul(i | 0, 73856093) ^ Math.imul(j | 0, 19349663) ^ Math.imul(k | 0, 83492791) ^ 0x2c1b3c6d);
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+import { makeHeap } from './heapflow.js?b=2a55e1e4f3';
 
 function insidePoly(poly, x, y) {   // even-odd rule: the hollow's outline need not be convex
   let c = false;
@@ -53,6 +57,8 @@ function swell(X, Y, c, seed) {
 export function makeLoadLook(opt = {}) {
   const NU = opt.nu || 40, NW = opt.nw || 34, NCLOD = opt.clods ?? 48, P = opt.domeP || 3.2;
   const relief = opt.relief ?? 1;   // ?loadrelief= for tests (0: the smooth mound)
+  const HEAP = (opt.heap ?? 1) !== 0;   // the top by gravity (js/heapflow.js); 0: the old shapes picked by the fill
+  const HEAP_OUT = HEAP && (opt.heapOut ?? 1) !== 0;   // dirt going out (a dump) by the heap too; 0: the cut-back face
   // filling: the dirt comes in over the teeth and piles from the lip end, its face a broken slope FILLDEG off the mouth
   // line running back into the bowl (the owner, 4 Dec: "magically fills up", not "starts with nothing and slowly fills up from
   // curling the bucket in"); emptying (after a full bucket) it drains as before
@@ -89,6 +95,16 @@ export function makeLoadLook(opt = {}) {
   // back still counts (a short gap between shoves). Sand runs in smooth: no heave (checker, round 3)
   // (and IN_HOLD seconds of no dirt coming in still count: it comes in shoves, the heave does not drop between them)
   const HEAVE = opt.heave ?? 0.15, HA_UP = 2.5, HA_DN = 1.8, HA_DRAIN = 5, HEAVE_F = 0.25, CUT_HOLD = 0.33, IN_MIN = 0.015, IN_HOLD = 0.5;
+  // With the top by gravity (HEAP) the heave is off (opt.heaveOn 1 brings it back). the owner, 4 Dec, on the study clip: "in 1
+  // second it immediately fills, that's not possible". The heap already stands 30-49 cm proud by the lip while it cuts,
+  // higher than the heave, so the heave only ever showed over the back, where the heap is low: it hid the back of the bowl
+  // and then uncovered it. The bucket ran level-full for 2.3 s while still cutting (nothing more getting in), the heave
+  // faded after IN_HOLD and the back dropped 45 cm in half a second, then the curl took dirt in, the heave came back in
+  // 0.3 s and the back rose 45 cm: the jump he saw. Neither was dirt moving. The grain model's back is open while it cuts
+  // and fills gradually (5.5 -> 6.1 s: 43 cm under the mouth line -> 15 cm), the soil standing over the mouth by the lip
+  // half only, which is what the heap draws.
+  const HEAVE_ON = (opt.heaveOn ?? (HEAP ? 0 : 1)) !== 0;
+  L.heaveOn = HEAVE_ON;
   // while it cuts, the drawn fill follows the real one at most FJ_RATE m3 a second: a gulp of dirt (the fill jumps 20
   // litres or more in a 60th of a second) comes in over a few frames, not as an 8 cm jump of the face (checker, round 3)
   const FJ_RATE = 0.5;
@@ -136,6 +152,13 @@ export function makeLoadLook(opt = {}) {
       D[i] = g(2 * T[i] - 1) * g(Y[i] / halfW);   // the mound's shape, 1 in the middle, 0 at the mouth's edges
       Ed[i] = Math.max(0, Math.min(T[i] * Lc, (1 - T[i]) * Lc, halfW - Math.abs(Y[i])));   // metres in from the mouth's edge
     }
+    // how high over the mouth line the rim lets a heap stand at each point: from the back top edge and the side plates it
+    // rises from the rim no steeper than RIM_DEG; at the lip end the lip plate and teeth stand LIP_H proud of the mouth
+    // line (they lean out past it: the grain model's load stood 30 cm proud there) and the heap leans on them
+    const tooth = bk.lipLocal || bk.E2, LIP_H = Math.max(0, Math.min(0.3, 0.85 * ((tooth[0] - E1[0]) * n[0] + (tooth[1] - E1[1]) * n[1])));
+    const RT = Math.tan((opt.rimDeg ?? 50) * Math.PI / 180), rimS = new Float32Array(NU * NW);
+    for (let i = 0; i < NU * NW; i++) rimS[i] = Math.min(0.01 + RT * T[i] * Lc, LIP_H + RT * (1 - T[i]) * Lc, 0.01 + RT * Math.max(0, halfW - Math.abs(Y[i])));
+    L.rimS = rimS; L.lipH = LIP_H;
     const GY = new Float32Array(NU * NW), GT = new Float32Array(NU * NW);
     for (let i = 0; i < NU * NW; i++) { GY[i] = g(Y[i] / halfW); GT[i] = g(2 * T[i] - 1); }
     Object.assign(L, { T, Y, F, D, R, Ed, ca, sa, g, GY, GT });
@@ -169,6 +192,7 @@ export function makeLoadLook(opt = {}) {
       return k + 1 < cavP.length ? cavP[k] + (cavP[k + 1] - cavP[k]) * r : cavP[k];
     };
     L.FW = new Float32Array(NU * NW); L.LB = new Float32Array(NU * NW); L.HF = new Float32Array(NU * NW); L.HB = new Float32Array(NU * NW); L.HV = new Float32Array(NU * NW); L.SHV = new Float32Array(NCLOD); L.spots = []; L.cuts = []; L.lw = [];
+    L.heap = makeHeap(L, opt.heapOpt || {}); L.heapSync = false;
     L.newBite(0);
   };
   // a bite's own broken top (the plates pattern moved over), the ragged line of its face (metres of x cos + s sin, two
@@ -186,6 +210,7 @@ export function makeLoadLook(opt = {}) {
     const hb = (X, y) => 0.15 + 0.85 * Math.max(0, hb0(X, y)) / hbMax;   // 1 at the bite's highest spot of the heave, 0.15 at its lowest
     for (let i = 0; i < NU * NW; i++) { R[i] = rel(T[i] * Lc, Y[i]); FW[i] = fw(T[i] * Lc, Y[i]); L.LB[i] = smooth(0.3, 0.8, T[i]) * g(Y[i] / halfW); L.HB[i] = hb(T[i] * Lc, Y[i]); }
     L.lipVar = 0.75 + 0.5 * h32(nb * 31 + 5); L.heaveVar = 0.6 + 0.9 * h32(nb * 31 + 6);
+    if (L.heap) L.heap.newBite(nb);
     L.spots.length = 0;
     for (let k = 0; k < NCLOD; k++) {
       const h = hashN(k, 7, 3), r = 0.015 + 0.05 * h * h * h;
@@ -264,8 +289,20 @@ export function makeLoadLook(opt = {}) {
     // the real (swung) gravity rising from the edge it spills over into the bucket: the top on the high side and the
     // front by the teeth go first, the rest keeps its broken top. The face sits where the drawn dirt left matches the fill.
     // (not while it cuts: a dip in the fill as it digs is the cut's own noise, and the heave is drawn then)
-    const going = has0(L.fill) && fill > 1e-4 && fill < L.fill - 1e-7 && L.cutT >= CUT_HOLD, easing = L.grav > 0 && L.grav < 1;
-    if (fill === L.fill && fs === L.sand && beta === L.beta && ha === L.ha && L.hvStill && L.fjIn === L.fjDrawn && !easing) return false;
+    const going = !HEAP_OUT && has0(L.fill) && fill > 1e-4 && fill < L.fill - 1e-7 && L.cutT >= CUT_HOLD, easing = L.grav > 0 && L.grav < 1;
+    // the top by gravity: stepped every frame (it slides while the bucket turns, the fill the same); not while a dump cuts the
+    // load back (that has its own face), and taken up again from what the dump left
+    const hp = L.heap;
+    if (HEAP) {
+      if (going || L.grav >= 1) L.heapSync = true;
+      else {
+        if (L.heapSync) { for (let i = 0; i < NU * NW; i++) hp.H[i] = Math.max(L.F[i], Math.min(L.G[i], L.S[i])); L.heapSync = false; }
+        L.push = L.cutT < CUT_HOLD && fP > 1e-4 ? Math.min(1, (L.push || 0) + dt / 0.1) : Math.max(0, (L.push || 0) - dt / 0.4);   // the shove, eased in and out
+        hp.step(bk, fill, dt, fs, L.push);
+      }
+      if (fill <= 1e-4) hp.reset();
+    }
+    if (fill === L.fill && fs === L.sand && beta === L.beta && ha === L.ha && L.hvStill && L.fjIn === L.fjDrawn && !easing && (!HEAP || hp.still)) return false;
     L.fjDrawn = L.fjIn;
     if (going && L.grav < 1) {   // starting to go: from exactly what is drawn now
       L.G.set(L.S); L.G0.set(L.S); L.gF0 = L.fill; L.gL0.set(L.lumpS);
@@ -315,15 +352,15 @@ export function makeLoadLook(opt = {}) {
     const ra = 1 - 0.7 * smooth(0.2, 0.7, fs);   // sand runs smooth: little of the broken plates
     for (let i = 0; i < NU * NW; i++) {
       const dome = H * D[i];
-      let s = proud(base(T[i], D[i], FW[i]), L.LB[i], Ed[i]);
+      let s = HEAP ? hp.H[i] : proud(base(T[i], D[i], FW[i]), L.LB[i], Ed[i]);
       // broken plates on top, faded out where the dirt is thin (so a thin load never cuts a pit to the steel)
       const fade = smooth(0.0, 0.07, s - F[i]);
       s += R[i] * fade * ra;
-      s = heave(s, T[i], F[i], L.GY[i], L.GT[i], L.HB[i], L.HV, i, R[i] * ra, Math.min(S[i], s));   // (its own broken top inside its speed limit)
-      L.HF[i] = onHeave ? 1 : 0;   // the heave is the top here (js/bite.js: a slab on it rides it, it is not buried by it)
+      if (HEAVE_ON) s = heave(s, T[i], F[i], L.GY[i], L.GT[i], L.HB[i], L.HV, i, R[i] * ra, Math.min(S[i], s));   // (its own broken top inside its speed limit)
+      L.HF[i] = HEAVE_ON && onHeave ? 1 : 0;   // the heave is the top here (js/bite.js: a slab on it rides it, it is not buried by it)
       // at the mouth's edge the dirt meets the rim: no higher than 1 cm over it there, rising at most 30 degrees inward
       // (a broken edge standing proud of the rim left a dark slit under it, the sheet look; checker 62)
-      s = Math.min(s, Math.max(dome + 0.01 + 0.6 * Ed[i], lipH > 0 || ha > 0 ? 0.01 + LIPE * Ed[i] : -9));
+      s = HEAP ? Math.min(s, L.rimS[i] + 0.01) : Math.min(s, Math.max(dome + 0.01 + 0.6 * Ed[i], lipH > 0 || ha > 0 ? 0.01 + LIPE * Ed[i] : -9));
       const t = T[i], b = i % NW, a = (i - b) / NW, ring = a === 0 || a === NU - 1 || b === 0 || b === NW - 1;
       if (ring) s = Math.min(s, -0.005);   // the outer ring sits just under the rim, against the steel all round: closed
       s = Math.min(s, F[i] - 0.012 + 10 * fill);   // the first litres come in as a thin layer
@@ -342,9 +379,9 @@ export function makeLoadLook(opt = {}) {
     const lumpIn = smooth(0, 0.04 * L.vCav, fill);   // the first 30 litres or so are crumbs: lumps grow in after them
     for (let k = 0; k < L.spots.length; k++) {
       const sp = L.spots[k];
-      let s = proud(base(sp.t, sp.d, sp.fw), sp.lb, sp.ed);
+      let s = HEAP ? gridAt(hp.H, sp.t, sp.y) : proud(base(sp.t, sp.d, sp.fw), sp.lb, sp.ed);
       s += sp.rel * smooth(0.0, 0.07, s - sp.fMax) * ra;
-      s = heave(s, sp.t, sp.fMax, sp.gy, sp.gt, sp.hb, L.SHV, k, sp.rel * ra);
+      if (HEAVE_ON) s = heave(s, sp.t, sp.fMax, sp.gy, sp.gt, sp.hb, L.SHV, k, sp.rel * ra);
       s = Math.min(s, sp.fMax - 0.012 + 5 * fill);   // lumps come in slower still (a big one grows over 13 litres or more)
       if (gw > 0) s = Math.min(gw * (L.gL0[k] + Math.min(0, gridAt(L.G, sp.t, sp.y) - L.gG0[k])) + (1 - gw) * s, sp.fMax - 0.012 + 5 * fill);   // going: sinks with the dirt under it
       L.surfAt(sp.t, sp.y, _sv); s = Math.min(s, _sv[0] + 0.01);   // never over the drawn top under it (checker: lumps floating over the heave)

@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=6505dfcda9';
-import { DemoCam } from './democam.js?b=6505dfcda9';
-import { Lesson } from './lesson.js?b=6505dfcda9';
-import { JOBS, RATES } from './job.js?b=6505dfcda9';
+import { SOIL } from './dirt.js?b=2a55e1e4f3';
+import { DemoCam } from './democam.js?b=2a55e1e4f3';
+import { Lesson } from './lesson.js?b=2a55e1e4f3';
+import { JOBS, RATES } from './job.js?b=2a55e1e4f3';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
@@ -229,6 +229,8 @@ export class Menu {
     else if (k === 'dev') { this.howDev = v; this.show('howto', true); }
     else if (k === 'resume') this.resume();
     else if (k === 'over') { this.back = 'pause'; this.show('confirm'); }
+    else if (k === 'pattern') { this.settings.pattern = this.settings.pattern === 'ISO' ? 'SAE' : 'ISO'; this.applySettings(); this.store(); this.show('pause', true); }
+    else if (k === 'full') { if (this.a.input.touch) this.a.input.touch.fullScreen(); this.resume(); }
     else if (k === 'yes') this.startRun(this.under === 'demo' ? 'demo' : this.kind);
     else if (k === 'no') { if (this.back === 'pause') this.show('pause'); else this.resume(); }
     else if (k === 'take') this.takeOverNow();
@@ -293,10 +295,13 @@ export class Menu {
       <div class="row"><button class="mid" data-act="main">Back</button></div></div>`;
   }
   page_pause() {
+    const T = this.a.input.touch;   // a phone: the stick pattern and Full screen live here (the top bar keeps three buttons)
     return `<div class="col"><h3>Paused</h3><div class="list">
       <button class="big" data-act="resume">Resume</button>
       ${this.kind === 'job' ? '<button class="big" data-act="finish">Finish the job<small>the builder checks the floor and pays</small></button>' : ''}
       <button class="big" data-act="over">Start over<small>asks first</small></button>
+      ${T ? `<button class="big" data-act="pattern">Stick pattern: ${this.settings.pattern}<small>tap to switch to ${this.settings.pattern === 'ISO' ? 'SAE' : 'ISO'}</small></button>` : ''}
+      ${T && T.canFull ? '<button class="big" data-act="full">Full screen</button>' : ''}
       <button class="big" data-act="menu">Main menu</button></div></div>`;
   }
   page_confirm() {
@@ -366,7 +371,7 @@ export class Menu {
       ? ['<kbd>Tab</kbd> switch to driving the tracks (W / S drive, A / D turn)', '<kbd>T</kbd> travel speed: fast or slow', '<kbd>H</kbd> horn', '<kbd>Shift</kbd> held: slow, fine moves', '<kbd>C</kbd> cab view, again: bucket view', '<kbd>P</kbd> other lever pattern', '<kbd>Esc</kbd> pause', 'Right mouse button: look around · wheel: zoom']
       : dev === 'pad'
         ? ['<kbd>Y</kbd> switch to driving the tracks', '<kbd>X</kbd> travel speed: fast or slow', '<kbd>A</kbd> horn', 'Either trigger held: slow, fine moves', '<kbd>B</kbd> cab view, again: bucket view', '<kbd>Back</kbd> other lever pattern (hold it to start over)', '<kbd>Start</kbd> pause', 'Shoulder buttons: zoom']
-        : ['The two tall levers in the middle drive the tracks: push up to go forward', 'Red <kbd>HONK</kbd> button: the horn', 'Round <kbd>Fast</kbd> / <kbd>Slow</kbd> button left of the track levers: travel speed', '<kbd>Cab view</kbd> (tap again: bucket view) and <kbd>Layout</kbd> buttons at the top', '<kbd>Pause</kbd> button at the top', 'One finger on the picture: look around'];
+        : ['The two small foot pedals (bottom middle) drive the tracks: push one up and that track goes forward', 'Or tap <kbd>Drive</kbd>: the two sticks drive the tracks, the left stick the left track and the right stick the right. <kbd>Dig</kbd> turns them back', 'Red <kbd>HONK</kbd> button: the horn', 'Round <kbd>Fast</kbd> / <kbd>Slow</kbd> button: travel speed', '<kbd>Cab view</kbd> at the top (tap again: bucket view)', '<kbd>Pause</kbd> at the top: start over, the stick pattern, full screen', 'One finger on the picture: look around'];
     const horn = keys ? 'H' : dev === 'pad' ? 'A' : 'HONK';
     const tab = (d, label) => `<button class="opt${dev === d ? ' on' : ''}" data-act="dev:${d}">${label}</button>`;
     return `<div class="col wide"><h3>How to play</h3>

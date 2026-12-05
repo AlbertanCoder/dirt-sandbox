@@ -196,8 +196,9 @@ export function makeBite(THREE, opt) {
           const R = restAt(c);
           if (R.none) { if (tau >= c.TA + c.TB + c.TR + c.TS) live.splice(k, 1); continue; }
           if (c.sLand == null) c.sLand = c.sNow = R.s;   // landed: it keeps this height
-          else if (R.hv > 0.5) { c.sNow = R.s; c.sLand = Math.max(c.sLand, R.s); }   // on the heave: it rides it up and down (the heave
-          // moves at most 2 cm a 60th of a second); the heave never buries it (checker, round 3: slabs under the heave)
+          else if (R.hv > 0.5 && !c.sinkAt) { c.sNow = R.s; c.sLand = Math.max(c.sLand, R.s); }   // on the heave: it rides it up and down (the heave
+          // moves at most 2 cm a 60th of a second); the heave never buries it (checker, round 3: slabs under the heave). One
+          // already buried (the top rose over it: the load slides now, js/heapflow.js) stays under: it is not lifted back out
           // the dirt under it going out (js/loadlook.js draws the load cut back by gravity, the face sweeping through it at
           // a metre or more a second): it breaks up with that dirt where it lies, gone in an eighth of a second, rather
           // than ride the face down into the bowl (11 cm a 60th of a second)

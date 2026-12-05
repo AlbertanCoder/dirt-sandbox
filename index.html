@@ -48,39 +48,93 @@
     #buttons { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 48px); } body:not(.touch) #hud { top: 62px; } }
   /* phones and tablets */
   body.touch #help { display: none; }
-  body.touch #hud { font-size: 11px; min-width: 0; max-width: 240px; padding: 7px 9px; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); cursor: pointer; }
-  body.touch #hud { max-height: calc(100vh - 256px); max-height: calc(100dvh - 256px); overflow: auto; }   /* the open panel stays above the sticks, the track levers and the Fast/Slow button */
-  body.touch #hud .row span:last-child { text-align: right; }   /* long truck hints wrap instead of running off the panel */
-  body.touch #hud h1 { font-size: 12px; }
+  /* ===== the phone controls, laid out as an excavator cab (the owner, 4 Dec: "Try a little harder with a layout design")
+     IDEA   the operator's seat: the cab monitor top left, the switch panel top right, two joysticks in rubber boots,
+            a steel floor plate with the stick mode rocker, the two travel pedals, the travel speed switch (the ISO
+            rabbit and turtle) and the red horn button
+     COLOUR rubber black and steel, see-through so the site shows; safety yellow for what is on or held; red for the horn
+     TYPE   the system sans, sentence case, 12 px at the least
+     LAYOUT phone on its side: monitor and switch panel along the top, sticks in the bottom corners with their words
+            round the outside, the floor plate between them; nothing floats over the dig; under 800 px wide
+            the words sit inside the rings */
+  :root { --cab: rgba(14, 14, 14, 0.46); --cab-solid: rgba(14, 14, 14, 0.8); --edge: rgba(255, 255, 255, 0.2); --yellow: #f5b400; --ink: #f6f2ea; --ink-dim: rgba(246, 242, 234, 0.72); }
+  /* the cab monitor: the bucket load with its gauge and the truck; tap it for everything */
+  body.touch #hud { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); min-width: 0; width: 236px; max-width: 236px; box-sizing: border-box; padding: 7px 10px 8px; border-radius: 12px;
+    background: var(--cab); border: 1px solid var(--edge); box-shadow: inset 0 0 0 2px rgba(0,0,0,0.25); font-size: 12px; line-height: 1.35; cursor: pointer; backdrop-filter: none; }
+  body.touch #hud { max-height: calc(100vh - 200px); max-height: calc(100dvh - 200px); overflow: auto; }
+  body.touch #hud h1 { font-size: 13px; }
+  body.touch #hud .row span:first-child { color: var(--ink-dim); }
+  body.touch #hud .row span:last-child { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .gauge { display: none; } body.touch #hud .gauge { display: block; height: 6px; margin: 3px 0 5px; border-radius: 2px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  body.touch #hud .gauge i { display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--yellow) 0 9px, transparent 9px 11px); }
   body.hudmin #hud .row:not(.key), body.hudmin #hud .bar { display: none; }
-  body.touch #buttons { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); padding: 6px; gap: 10px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 290px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
-  body.touch button { min-height: 40px; padding: 10px 12px; font-size: 13px; }
-  body.touch #bReset { order: 9; margin-left: 16px; }   /* Start over sits at the far end, away from the others */
-  body.touch #buttons .pat::before { content: 'Pattern '; }
+  body.touch.hudmin #hud .row:not(.brief), body.touch.hudmin #hud h1 { display: none; }
+  /* the switch panel: Pause, Auto dig, the camera; lit yellow when on */
+  body.touch #buttons { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); padding: 5px; gap: 5px; flex-wrap: nowrap; border-radius: 14px; background: var(--cab); border: 1px solid var(--edge); backdrop-filter: none; max-width: none; }
+  body.touch #buttons button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 48px; min-width: 62px; padding: 5px 9px 4px; border-radius: 10px;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14); color: var(--ink); font: 600 12px system-ui, sans-serif; box-shadow: none; text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+  body.touch #buttons button::before { content: ''; width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
+  body.touch #bPause { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='5' width='4.2' height='14' rx='1.2'/%3E%3Crect x='13.8' y='5' width='4.2' height='14' rx='1.2'/%3E%3C/svg%3E"); } body.touch #bAuto { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19.5 12a7.5 7.5 0 1 1-2.2-5.3'/%3E%3Cpath d='M19.8 4.2v4.6h-4.6'/%3E%3C/svg%3E"); } body.touch #bCabT { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linejoin='round'%3E%3Crect x='3' y='7.5' width='18' height='12' rx='2.5'/%3E%3Ccircle cx='12' cy='13.5' r='3.4'/%3E%3Cpath d='M8.5 7.5l1.4-2.5h4.2l1.4 2.5'/%3E%3C/svg%3E"); }
+  body.touch #bAuto:not(.off), body.touch #bCabT:not(.off) { background: var(--yellow); border-color: var(--yellow); color: #17120a; text-shadow: none; }
+  body.touch #buttons #bReset { display: none; }   /* phone: Start over is on the Pause card (it asks first), with the stick pattern */
   #touch { position: fixed; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
-  .stick, .lever { position: absolute; pointer-events: auto; touch-action: none; background: rgba(20, 16, 12, 0.32); border: 2px solid rgba(255, 255, 255, 0.38); }
-  .stick { bottom: calc(16px + env(safe-area-inset-bottom)); width: 150px; height: 150px; border-radius: 50%; }
-  #stickL { left: calc(20px + env(safe-area-inset-left)); } #stickR { right: calc(20px + env(safe-area-inset-right)); }
-  .knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; background: rgba(240, 178, 50, 0.92); box-shadow: 0 2px 6px rgba(0,0,0,0.45); pointer-events: none; }
-  #levers { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 22px; }
-  .lever { position: relative; width: 58px; height: 150px; border-radius: 14px; }
-  .lever .knob { width: 52px; height: 40px; margin: -20px 0 0 -26px; border-radius: 9px; }
-  .lab { position: absolute; color: #fff; font: 600 10px system-ui, sans-serif; text-shadow: 0 1px 2px #000, 0 0 3px #000; white-space: nowrap; pointer-events: none; }
+  /* the joysticks: a rubber boot with yellow marks at the four pushes, a black grip with a yellow ring (see-through
+     until a thumb is on it) */
+  .stick { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; }
+  body.touch .stick { width: 128px; height: 128px; bottom: calc(12px + env(safe-area-inset-bottom)); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='g' cx='50%' cy='44%' r='56%'%3E%3Cstop offset='0' stop-color='%232c2c2c' stop-opacity='.5'/%3E%3Cstop offset='1' stop-color='%23050505' stop-opacity='.42'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='48.6' fill='url(%23g)' stroke='%23fff' stroke-opacity='.4' stroke-width='1.2'/%3E%3Ccircle cx='50' cy='50' r='40' fill='none' stroke='%23fff' stroke-opacity='.1'/%3E%3Ccircle cx='50' cy='50' r='32' fill='none' stroke='%23fff' stroke-opacity='.1'/%3E%3Ccircle cx='50' cy='50' r='24' fill='none' stroke='%23000' stroke-opacity='.3' stroke-width='1.5'/%3E%3Cpath d='M50 4.6l4.2 5.2h-8.4zM50 95.4l4.2-5.2h-8.4zM4.6 50l5.2-4.2v8.4zM95.4 50l-5.2-4.2v8.4z' fill='%23f5b400' fill-opacity='.9'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  body.touch #stickL { left: calc(12px + env(safe-area-inset-left)); } body.touch #stickR { right: calc(12px + env(safe-area-inset-right)); }
+  body.touch .stick.held { box-shadow: 0 0 0 2px rgba(245,180,0,0.75); }
+  .knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; pointer-events: none; box-sizing: border-box;
+    background: radial-gradient(circle at 40% 34%, #5c5c5c 0, #222 55%, #0b0b0b 100%); border: 3px solid var(--yellow); box-shadow: 0 4px 9px rgba(0,0,0,0.5); opacity: 0.72; }
+  .held .knob { opacity: 1; }
+  .lab { position: absolute; color: #fff; font: 600 12px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+  /* the words: on small dark tags; the one pushed lights up, and the stick names what it does while held */
+  .stick .lab { line-height: 1.15; text-align: center; background: rgba(10,10,10,0.5); border-radius: 6px; padding: 2px 6px; text-shadow: 0 1px 2px #000; }
+  .stick .lab.on { background: var(--yellow); color: #17120a; text-shadow: none; }
+  .stick .lab:empty { display: none; }
   .stick .lab.up { top: 5px; left: 50%; transform: translateX(-50%); }
   .stick .lab.down { bottom: 5px; left: 50%; transform: translateX(-50%); }
-  .stick .lab.left { left: 6px; top: 50%; transform: translateY(-50%); }
-  .stick .lab.right { right: 6px; top: 50%; transform: translateY(-50%); }
-  .lever .lab.up { top: 4px; left: 50%; transform: translateX(-50%); }
-  .lever .lab.down { bottom: 4px; left: 50%; transform: translateX(-50%); }
-  .lever .name { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); color: #fff; font: 600 10px system-ui, sans-serif; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  .stick .lab.left { left: 3px; top: 50%; transform: translateY(-50%); white-space: normal; width: min-content; padding: 2px 3px; }
+  .stick .lab.right { right: 3px; top: 50%; transform: translateY(-50%); white-space: normal; width: min-content; padding: 2px 3px; }
+  .stick .say, #pedalSay { display: none; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+    background: var(--cab-solid); border: 1px solid rgba(245,180,0,0.55); color: #ffd36a; font: 700 15px system-ui, sans-serif; padding: 5px 10px; border-radius: 8px; }
+  #stickL .say { left: 0; transform: none; } #stickR .say { left: auto; right: 0; transform: none; }   /* kept on the screen at the edges */
+  @media (min-width: 800px) {   /* room for the words round the outside of the rings, where a thumb never covers them */
+    body.touch .stick { width: 132px; height: 132px; bottom: calc(30px + env(safe-area-inset-bottom)); }
+    body.touch #stickL { left: calc(74px + env(safe-area-inset-left)); } body.touch #stickR { right: calc(74px + env(safe-area-inset-right)); }
+    .stick .lab.up { top: auto; bottom: calc(100% + 4px); } .stick .lab.down { bottom: auto; top: calc(100% + 4px); }
+    .stick .lab.left { left: auto; right: calc(100% + 6px); } .stick .lab.right { right: auto; left: calc(100% + 6px); }
+    .stick .say { bottom: calc(100% + 32px); }
+  }
+  /* the floor plate: diamond-plate steel holding the stick mode rocker, the two travel pedals and the speed switch */
+  #midRow { position: absolute; left: 50%; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px 8px; border-radius: 16px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cg fill='%23fff' fill-opacity='.09'%3E%3Cpath d='M1.5 5.5l3.5-3.5 1.2 1.2-3.5 3.5zM8.5 12.5l3.5-3.5 1.2 1.2-3.5 3.5z'/%3E%3Cpath d='M8.5 2l3.5 3.5-1.2 1.2-3.5-3.5zM1.5 9l3.5 3.5-1.2 1.2-3.5-3.5z'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 14px 14px, var(--cab); border: 1px solid var(--edge); }
+  #driveBtn { position: relative; flex: none; width: 66px; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,0.28); background: rgba(0,0,0,0.3); pointer-events: auto; touch-action: none; }
+  #driveBtn .cap { font: 600 12px system-ui, sans-serif; color: var(--ink-dim); text-align: center; padding: 3px 0 2px; background: rgba(0,0,0,0.3); }
+  #driveBtn .seg { height: 33px; display: flex; align-items: center; justify-content: center; font: 700 14px system-ui, sans-serif; color: var(--ink-dim); text-shadow: 0 1px 2px #000; }
+  #driveBtn .seg.on { background: var(--yellow); color: #17120a; text-shadow: none; }
+  #pedals { position: relative; display: flex; gap: 6px; }
+  .pedal { position: relative; width: 42px; height: 68px; margin-bottom: 18px; border-radius: 7px 7px 11px 11px; pointer-events: auto; touch-action: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 14 14'%3E%3Cg fill='%23fff' fill-opacity='.22'%3E%3Cpath d='M1.5 5.5l3.5-3.5 1.2 1.2-3.5 3.5zM8.5 12.5l3.5-3.5 1.2 1.2-3.5 3.5z'/%3E%3Cpath d='M8.5 2l3.5 3.5-1.2 1.2-3.5-3.5zM1.5 9l3.5 3.5-1.2 1.2-3.5-3.5z'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 10px 10px, linear-gradient(180deg, rgba(190,194,198,0.42), rgba(70,74,78,0.42)); border: 1.5px solid rgba(255,255,255,0.4); box-shadow: inset 0 2px 0 rgba(255,255,255,0.16); }
+  .pedal .knob { width: 32px; height: 16px; margin: -8px 0 0 -16px; border-radius: 4px; border: none; background: linear-gradient(180deg, #ffd34d, #db9600); box-shadow: 0 2px 4px rgba(0,0,0,0.45); }
+  .pedal .arr { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 10px; text-shadow: 0 1px 2px #000; pointer-events: none; }
+  .pedal .arr.up { top: 2px; } .pedal .arr.down { bottom: 2px; }
+  .pedal .name { position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%); color: var(--ink); font: 600 12px system-ui, sans-serif; text-transform: capitalize; text-shadow: 0 1px 2px #000; pointer-events: none; }
+  .pedal.held { box-shadow: 0 0 0 2px rgba(245,180,0,0.75); }
+  #pedalSay { bottom: calc(100% + 26px); }
+  #travelBtn { position: relative; flex: none; width: 58px; height: 86px; box-sizing: border-box; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.28); color: var(--ink); font: 600 12px system-ui, sans-serif; text-shadow: 0 1px 2px #000; pointer-events: auto; touch-action: none; }
+  #travelBtn svg { width: 34px; height: 26px; color: var(--yellow); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.6)); }
+  #travelBtn.slow svg { color: #8fd98f; }
+  /* the horn: a red push-button with a steel ring, at the right end of the floor plate (never over the dig) */
+  #honkBtn { position: relative; flex: none; align-self: center; margin-bottom: 6px; width: 58px; height: 58px; box-sizing: border-box; border-radius: 50%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: #fff; font: 800 12px system-ui, sans-serif; text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    background: radial-gradient(circle at 40% 32%, rgba(255,120,100,0.85), rgba(200,48,32,0.78) 55%, rgba(130,24,14,0.82)); border: 3px solid rgba(225,228,232,0.6); box-shadow: 0 3px 8px rgba(0,0,0,0.45); pointer-events: auto; touch-action: none; }
+  #honkBtn svg { width: 22px; height: 18px; } #honkBtn:active { transform: scale(0.94); }
+  /* messages: an alert on the monitor's style, top middle */
   #msg { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(18,16,13,0.8); color: #ffd27a; font: 700 15px system-ui, sans-serif; padding: 8px 14px; border-radius: 8px; pointer-events: none; max-width: 70vw; text-align: center; }
-  body.touch #msg { top: 64px; max-width: 58vw; }
-  @media (max-width: 800px) { body.touch #msg { top: 124px; max-width: 80vw; } }
-  #honkBtn { position: absolute; right: calc(186px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); width: 64px; height: 64px; border-radius: 50%; background: rgba(200, 60, 40, 0.9); color: #fff; font: 800 13px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; pointer-events: auto; touch-action: none; box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.6); }
-  #travelBtn { position: absolute; left: calc(50% - 69px); bottom: calc(192px + env(safe-area-inset-bottom)); width: 58px; height: 58px; border-radius: 50%; background: rgba(40, 34, 28, 0.85); color: #fff; font: 700 12px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; pointer-events: auto; touch-action: none; box-shadow: 0 2px 6px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.6); }
-  /* the Fast/Slow button sits right above the left track lever, clear of its travel at any screen width (the owner, 3 Dec: it
-     covered the top of the left lever); the levers are 58 px wide, 22 px apart, centred, 150 px tall, 16 px up */
-  #travelBtn span:first-child { font-size: 18px; line-height: 1; } #travelBtn.slow { background: rgba(60, 110, 70, 0.9); }
+  body.touch #msg { top: calc(8px + env(safe-area-inset-top)); max-width: calc(100vw - 560px); font: 700 13px system-ui, sans-serif; padding: 7px 12px 7px 10px; border-radius: 10px; background: var(--cab-solid); border: 1px solid var(--edge); border-left: 4px solid var(--yellow); color: #ffd36a; text-align: left; }
+  @media (max-width: 900px) { body.touch #msg { top: calc(72px + env(safe-area-inset-top)); max-width: 70vw; } }
   #rotate { display: none; position: fixed; inset: 0; height: 100vh; height: 100dvh; min-height: -webkit-fill-available; box-sizing: border-box; z-index: 9; background: #2a2118; color: #f3ede4; font: 600 18px system-ui, sans-serif; align-items: center; justify-content: center; text-align: center; padding: 24px 24px calc(24px + env(safe-area-inset-bottom)); }
   @media (orientation: portrait) { body.touch #rotate { display: flex; } }
   /* game states (js/menu.js sets body[data-mode]): the menu hides the player's panels; cards stop the sim and sit over a dimmed picture */
@@ -118,7 +172,7 @@
   #gps .gpsTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--dim); }
   #gps b { font-size: 20px; color: var(--text); } #gps b.on { color: #7fe07f; } #gps b.deep { color: #ff5a4a; }
   #gps canvas { width: 100%; height: 84px; display: block; margin-top: 4px; border-radius: 4px; background: rgba(150,190,225,0.14); }
-  body.touch #gps { top: calc(60px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); width: 160px; padding: 5px 6px; }
+  body.touch #gps { top: calc(74px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); width: 160px; padding: 5px 6px; background: var(--cab); border: 1px solid var(--edge); border-radius: 12px; }
   body.touch #gps b { font-size: 16px; } body.touch #gps canvas { height: 58px; }
   body[data-mode=menu] #gps, body[data-mode=paused] #gps, body[data-mode=ended] #gps, body[data-mode=demo] #gps, body.shot #gps { display: none !important; }
   #ov .job { border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 8px 10px; margin: 10px 0; }
@@ -154,15 +208,18 @@
   #lesson .mini i.lit { background: #e0a040; color: #1d160e; } #lesson .mini i.mid { background: none; color: #e0a040; }
   #lesson button { min-height: 44px; }
   body.touch.lesson #hud { display: none; }   /* phone: the lesson takes the panel's corner, so the machine in the middle stays in view */
-  body.touch #lesson { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; transform: none; width: max(250px, calc(100vw - 620px)); padding: 8px 10px; gap: 8px; }
+  body.touch #lesson { background: var(--cab-solid); border: 1px solid var(--edge); border-radius: 14px; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); bottom: auto; transform: none; width: max(250px, calc(100vw - 620px)); padding: 8px 10px; gap: 8px; }
   body.touch #lesson .lpic { display: none; } body.touch #lesson .lsay { font-size: 16px; } body.touch #lesson .lhow { font-size: 13px; }
   #ov .row.first { margin: 0 0 10px; }
+  .stick .ring { display: none; }
   /* phones on their side: the five menu buttons in two columns, smaller title */
   @media (max-height: 500px) {
     #ov.side { padding-left: calc(16px + env(safe-area-inset-left)); }
     #ov .col { padding: 14px 16px; }
     #ov.s-main .col { width: min(560px, 64vw); }
     #ov.s-main .list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    #ov.s-pause .col { width: min(560px, calc(100vw - 32px)); }
+    #ov.s-pause .list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } #ov.s-pause .list > :first-child { grid-column: 1 / -1; }   /* five or six buttons fit a phone on its side */
     #ov .title img { width: 44px; height: 44px; border-radius: 10px; } #ov h2 { font-size: 24px; } #ov h3 { font-size: 20px; }
     #ov button.big { min-height: 52px; font-size: 17px; }
     #ov .stick2 .g { grid-template-columns: repeat(3, 78px); grid-auto-rows: 48px; }
@@ -212,6 +269,6 @@
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
 </script>
-<script type="module" src="./js/main.js?b=6505dfcda9"></script>
+<script type="module" src="./js/main.js?b=2a55e1e4f3"></script>
 </body>
 </html>

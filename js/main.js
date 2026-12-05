@@ -2,36 +2,36 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, setSeed, rand } from './dirt.js?b=6505dfcda9';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=6505dfcda9';
-import { rigFromGltf, Excavator } from './excavator.js?b=6505dfcda9';
-import { AutoOperator } from './operator.js?b=6505dfcda9';
-import { Controls } from './controls.js?b=6505dfcda9';
-import { TouchUI } from './touch.js?b=6505dfcda9';
-import { Truck } from './truck.js?b=6505dfcda9';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=6505dfcda9';
-import { makeHoses } from './hoses.js?b=6505dfcda9';
-import { makeTracks } from './tracks.js?b=6505dfcda9';
-import { makeTyres, RIDE } from './tyres.js?b=6505dfcda9';
-import { cakeMud } from './grime.js?b=6505dfcda9';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=6505dfcda9';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=6505dfcda9';
-import { makeBite } from './bite.js?b=6505dfcda9';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=6505dfcda9';
-import { makeTumble } from './tumble.js?b=6505dfcda9';
-import { makeStreaks } from './pour.js?b=6505dfcda9';
-import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=6505dfcda9';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, setSeed, rand } from './dirt.js?b=2a55e1e4f3';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=2a55e1e4f3';
+import { rigFromGltf, Excavator } from './excavator.js?b=2a55e1e4f3';
+import { AutoOperator } from './operator.js?b=2a55e1e4f3';
+import { Controls } from './controls.js?b=2a55e1e4f3';
+import { TouchUI } from './touch.js?b=2a55e1e4f3';
+import { Truck } from './truck.js?b=2a55e1e4f3';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=2a55e1e4f3';
+import { makeHoses } from './hoses.js?b=2a55e1e4f3';
+import { makeTracks } from './tracks.js?b=2a55e1e4f3';
+import { makeTyres, RIDE } from './tyres.js?b=2a55e1e4f3';
+import { cakeMud } from './grime.js?b=2a55e1e4f3';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=2a55e1e4f3';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=2a55e1e4f3';
+import { makeBite } from './bite.js?b=2a55e1e4f3';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=2a55e1e4f3';
+import { makeTumble } from './tumble.js?b=2a55e1e4f3';
+import { makeStreaks } from './pour.js?b=2a55e1e4f3';
+import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=2a55e1e4f3';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=6505dfcda9';
-import { ExEngine, TruckEngine } from './engine.js?b=6505dfcda9';
-import { makeSmoke, makeDust } from './smoke.js?b=6505dfcda9';
-import { JobSite } from './jobsite.js?b=6505dfcda9';
-import { Fleet, TRIP_S } from './fleet.js?b=6505dfcda9';
-import { Menu } from './menu.js?b=6505dfcda9';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=6505dfcda9';
-import { rock, unrock, clearRock } from './rock.js?b=6505dfcda9';
-import { repaintTrackFrames } from './trackframe.js?b=6505dfcda9';
-import { Steel } from './collide.js?b=6505dfcda9';
+import { Sounds } from './audio.js?b=2a55e1e4f3';
+import { ExEngine, TruckEngine } from './engine.js?b=2a55e1e4f3';
+import { makeSmoke, makeDust } from './smoke.js?b=2a55e1e4f3';
+import { JobSite } from './jobsite.js?b=2a55e1e4f3';
+import { Fleet, TRIP_S } from './fleet.js?b=2a55e1e4f3';
+import { Menu } from './menu.js?b=2a55e1e4f3';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=2a55e1e4f3';
+import { rock, unrock, clearRock } from './rock.js?b=2a55e1e4f3';
+import { repaintTrackFrames } from './trackframe.js?b=2a55e1e4f3';
+import { Steel } from './collide.js?b=2a55e1e4f3';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
@@ -95,12 +95,20 @@ const VIEWS = {
   loading: [[6.5, 3.2, -4.5], [-2.5, 1.8, 0.0]],
 };
 let follow = true;
+const PHONE_NEAR = +(Q.get('near') || 0.75), PHONE_UP = +(Q.get('up') || 0.06), PHONE_ELEV = +(Q.get('elev') || 32);   // a phone's outside view: how much closer, how far up the screen the work sits
 function view(name) {
   if (name === 'bucket') { setBucketCam(); return; }
   setCab(name === 'cab');
   if (name === 'cab') return;
   const v = VIEWS[name] || VIEWS.overview;
-  camera.position.set(...v[0]); controls.target.set(...v[1]); controls.update();
+  camera.position.set(...v[0]); controls.target.set(...v[1]);
+  // a phone, outside: 40% closer (the owner, 4 Dec: "can't see the bucket well", the machine small and far off on a phone)
+  // and higher, looking down more steeply, so a raised boom and bucket stay on the screen and the hole shows
+  if (TOUCH && name === 'overview') {
+    const o = camera.position.clone().sub(controls.target), flat = Math.hypot(o.x, o.z), r = o.length() * PHONE_NEAR, e = PHONE_ELEV * Math.PI / 180;
+    camera.position.set(controls.target.x + o.x / flat * r * Math.cos(e), controls.target.y + r * Math.sin(e), controls.target.z + o.z / flat * r * Math.cos(e));
+  }
+  controls.update();
   follow = name === 'overview';
 }
 
@@ -853,7 +861,8 @@ function drawLoadOld() {
 // it, the lumps the dirt's own colour. Drawn in the bucket's own frame: the mesh rides on the bucket's matrix and its
 // points change only when the fill does. ?loadlook=0: the old drawing (green-61) for comparing
 const LOADLOOK = Q.get('loadlook') !== '0';
-const loadLook = makeLoadLook({ relief: +(Q.get('loadrelief') ?? 1), outRate: +(Q.get('outrate') ?? 1.2) });   // ?outrate=: m3 a second (1000: the drawing at the physics' fill at once)
+// ?heap=0: the top picked by the fill as before (green-74), not moved by gravity (js/heapflow.js, the study of 4 Dec)
+const loadLook = makeLoadLook({ relief: +(Q.get('loadrelief') ?? 1), outRate: +(Q.get('outrate') ?? 1.2), heap: +(Q.get('heap') ?? 1), heaveOn: Q.get('heave') == null ? undefined : +Q.get('heave') });   // ?heave=1: the heave over the heap   // ?outrate=: m3 a second (1000: the drawing at the physics' fill at once)
 const llGeo = new THREE.BufferGeometry();
 {
   const n = loadLook.NU * loadLook.NW, idx = [];
@@ -1081,9 +1090,8 @@ function setCab(on) {
 // the bucket view (the owner, 4 Dec: his phone should show what the pictures sent to him show): the pictures' camera, above
 // and beside the bucket looking down into the bowl, from further back so the bucket and its dirt fit a phone's short
 // screen (3.6 m up, 3 m to the side away from the truck, 2.3 m back toward the machine: about 5 m off), eased so it
-// never jumps. On a phone the middle of the screen is taken by the Fast button and the track levers and the top by the
-// buttons: the view turns so the bucket sits in the clear gap left of the levers (about a third across, a little under
-// halfway down); on a computer it is in the middle.
+// never jumps. On a phone the bottom middle is taken by the low row of Fast, Drive and HONK and the top by the buttons:
+// the view turns so the bucket sits a little under halfway down; on a computer it is in the middle.
 // The Cab view button steps outside, cab, bucket.
 const bcP = new THREE.Vector3(), bcT = new THREE.Vector3(), _bw = new THREE.Vector3(), _bt = new THREE.Vector3();
 let bcSide = 1, bcInit = false;
@@ -1103,9 +1111,9 @@ function placeBucketCam() {
   const gy = groundAt(_bw.x, _bw.z) + 0.6; if (_bw.y < gy) _bw.y = gy;   // never under the ground beside a deep hole
   if (!bcInit) { bcP.copy(_bw); bcT.copy(_bt); bcInit = true; } else { bcP.lerp(_bw, 0.15); bcT.lerp(_bt, 0.2); }
   camera.position.copy(bcP); camera.lookAt(bcT);
-  if (input.touch) {   // the bucket to a third across, 58% down: turn right and up by those parts of the field of view
-    const tv = Math.tan(camera.fov * Math.PI / 360), th = tv * camera.aspect;
-    camera.rotateY(-Math.atan(0.38 * th)); camera.rotateX(Math.atan(0.16 * tv));
+  if (input.touch) {   // the bucket in the middle, 58% down (above the low row of Fast, Drive, HONK): turn up by that part of the field of view
+    const tv = Math.tan(camera.fov * Math.PI / 360);
+    camera.rotateX(Math.atan(0.16 * tv));
   }
 }
 function placeCab() {
@@ -1502,12 +1510,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=6505dfcda9`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=2a55e1e4f3`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=6505dfcda9`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=2a55e1e4f3`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=6505dfcda9`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=6505dfcda9`), loadGlb(`./assets/${files.rocktruck}?b=6505dfcda9`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=2a55e1e4f3`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=2a55e1e4f3`), loadGlb(`./assets/${files.rocktruck}?b=2a55e1e4f3`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
@@ -1765,12 +1773,12 @@ function pileRows(row, p) {
 function jobRows(row) {
   const so = jobs.sofar(fleet ? fleet.loads : truck ? truck.loads : 0), f = so.floor, d = jobs.def, h = Math.floor(so.hours), m = Math.floor((so.hours - h) * 60);
   return row('Job', d.name, '', true) +
-    row('Floor on grade', `${(f.share * 100).toFixed(0)}%${f.deep ? ` · too deep in ${(f.deep * jobs.grid.A).toFixed(1)} m²` : ''}`, f.deep ? 'warn' : f.share >= 0.95 ? 'ok' : '', true) +
+    row('Floor on grade', `${(f.share * 100).toFixed(0)}%${f.deep ? ` · too deep in ${(f.deep * jobs.grid.A).toFixed(1)} m²` : ''}`, f.deep ? 'warn' : f.share >= 0.95 ? 'ok' : '', true, true) +
     row('Still to dig', `${f.toDig.toFixed(0)} m³ above grade`) +
     (so.piles ? pileRows(row, so.piles) : '') +
     row('Time on the job', `${h} h ${String(m).padStart(2, '0')} min of ${d.hours} h`, so.hours > d.hours ? 'warn' : '') +
     row('Spent so far', `$${Math.round(so.spent).toLocaleString('en-CA')} (contract $${d.price.toLocaleString('en-CA')})`) +
-    (f.share >= 0.95 ? row('Floor done', 'pause and pick Finish the job to get paid', 'ok', true) : '');
+    (f.share >= 0.95 ? row('Floor done', 'pause and pick Finish the job to get paid', 'ok', true, true) : '');
 }
 function hud() {
   if (!ex) return;
@@ -1778,7 +1786,7 @@ function hud() {
   const dh = (ex.heading + DUMP_HEADING) * Math.PI / 180;
   pile = measurePile(grid, ex.pos[0] + Math.cos(dh) * 5.8, ex.pos[2] - Math.sin(dh) * 5.8, 3.4);
   const F = bucket.forceSmooth / 1000, Fm = ex.Fmax / 1000, stalled = F >= Fm * 0.94;
-  const row = (a, b, cls = '', key = false) => `<div class="row${key ? ' key' : ''}"><span>${a}</span><span class="${cls}">${b}</span></div>`;
+  const row = (a, b, cls = '', key = false, brief = false) => `<div class="row${key ? ' key' : ''}${brief ? ' brief' : ''}"><span>${a}</span><span class="${cls}">${b}</span></div>`;   // brief: on a phone's two-line panel
   const bar = (f) => `<div class="bar"><i style="width:${Math.min(100, f * 100).toFixed(0)}%"></i></div>`;
   const slowNote = input.slow < 1 ? ', slow' : '';
   const who = autoOn ? `digging by itself (scoop ${op.pass + 1})` : input.drive ? `you: driving the tracks${slowNote}` : `you: digging (${input.pattern} pattern)${slowNote}`;
@@ -1787,9 +1795,10 @@ function hud() {
   hudBody.innerHTML =
     row('Operator', who, '', true) +
     row('Travel speed', travelSays, '', true) +
-    row('Bucket load', `${bucket.fill.toFixed(2)} m³ loose · ${(bucket.fill * SOIL.bankDensity / SOIL.swell / 1000).toFixed(2)} t`, '', true) +
+    row('Bucket load', `${bucket.fill.toFixed(2)} m³ loose · ${(bucket.fill * SOIL.bankDensity / SOIL.swell / 1000).toFixed(2)} t`, '', true, true) +
+    (TOUCH ? `<div class="gauge"><i style="width:${Math.min(100, bucket.fill / ((op && op.heaped) || 0.92) * 100).toFixed(0)}%"></i></div>` : '') +   // a phone: the load against a full heaped bucket
     (bench ? row('Digging force', stalled ? `${Fm.toFixed(0)} kN: at its limit, dig shallower` : `${F.toFixed(0)} kN of ${Fm.toFixed(0)}`, stalled ? 'warn' : '') + bar(F / Fm) : '') +
-    (truck ? row('Rock truck', truckSays(truck), truck.state === 'backing' && !autoOn ? 'warn' : '', true) +
+    (truck ? row('Rock truck', truckSays(truck), truck.state === 'backing' && !autoOn ? 'warn' : '', true, true) +
       (truck.yardMode ? row('Loads dumped in the yard', `${truck.yardLoads}${truck.yardLoads ? ` (${(truck.yardM3 * SOIL.bankDensity / SOIL.swell / 1000).toFixed(1)} t)` : ''} · ${truck.spotsLeft()} of ${truck.yard.spots.length} spots left`)
         : row('Loads hauled away', (() => { const L = fleet ? fleet.loads : truck.loads, H = fleet ? fleet.hauled : truck.hauled, B = fleet ? fleet.active.reduce((a, t) => a + t.bumps, 0) : truck.bumps;   // every truck's
           return `${L}${L ? ` (${(H * SOIL.bankDensity / 1000).toFixed(1)} t)` : ''}${B ? ` · bumped ${B}x` : ''}${fleet && fleet.n > 1 ? ` · ${fleet.n} trucks` : ''}`; })())) : '') +
@@ -1813,6 +1822,9 @@ function followCamera() {
   camT.lerp(want, 0.04);
   const d = camT.clone().sub(controls.target);
   controls.target.add(d); camera.position.add(d);
+  // a phone: the sticks and the lever row fill the bottom 40% of the screen, so the work goes in the open part above them:
+  // the camera turned down until what it follows sits PHONE_UP of the screen's height above the middle (as the bucket view does)
+  if (input.touch) { camera.lookAt(controls.target); camera.rotateX(-Math.atan(PHONE_UP * 2 * Math.tan(camera.fov * Math.PI / 360))); }
 }
 const sunOff = sun.position.clone(), shadowAt = new THREE.Vector3();
 function placeSun() {   // the shadow map covers 36 m: keep it centred where the camera looks (moved in steps, so edges don't shimmer)

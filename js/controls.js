@@ -90,7 +90,7 @@ export class Controls {
     if (this.drive) { t.left = c(LY + LX); t.right = c(LY - LX); }
     else if (this.pattern === 'ISO') { t.stick = -LY; t.swing = -LX; t.boom = -RY; t.bucket = -RX; }
     else { t.boom = -LY; t.swing = -LX; t.stick = -RY; t.bucket = -RX; }
-    // touch track levers work any time (no drive mode needed): push forward = that track drives forward
+    // a phone: the two foot pedals, or in drive mode the sticks, one per track (push forward = that track drives forward)
     if (TL || TR) { t.left = c(t.left + TL); t.right = c(t.right + TR); }
     // only a short safety limiter now (about 0.07 s, so a mode or pattern switch cannot slam a lever): the key build-up above is the real ramp
     for (const j in t) { const d = t[j] - this.lv[j], m = 15 * dt; this.lv[j] += Math.max(-m, Math.min(m, d)); }
