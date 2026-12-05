@@ -13,7 +13,7 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=dd71bfccba';
+import { bucketProfile } from './dirt.js?b=f8c610bd44';
 
 const G = 9.81;
 export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002 };
@@ -373,7 +373,7 @@ export function inPoly(poly, x, y) {
 // pos + the profile turned by ang): CARRY_SHELL holds the mouth up, a dump turns it on until the mouth faces down.
 // one bucket for the lab and the tests: the game's (the default) or the old box (box = true); where it hangs and how
 // it dumps: from its carry angle, turned at CURL rad/s until its end angle
-export const CURL = 1.4;
+export const CURL = 2.6;   // rad/s (a real bucket rolls over in about 0.75 s: "ex loading a truck", research/item3_dump.md)
 export function makeBucket(box = false) {
   const bk = box ? new Bucket() : new ShellBucket();
   bk.pos = box ? [0, 2.4, 0] : [0, 3.0, 0]; bk.carry = box ? CARRY : CARRY_SHELL; bk.end = box ? 2.1 : DUMP_SHELL;
