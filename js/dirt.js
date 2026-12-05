@@ -94,7 +94,8 @@ const grow = (r, x, z, m = 0) => {
 
 // ------------------------------------------------------------------ 1. ground grid
 export class DirtGrid {
-  constructor({ nx, nz, dx, cx = 0, cz = 0, ground = 0 }) {
+  // soil: optional angles for this grid's loose dirt in place of SOIL's (looseDeg, settleJit, standMin, standMax)
+  constructor({ nx, nz, dx, cx = 0, cz = 0, ground = 0, soil = null }) {
     Object.assign(this, { nx, nz, dx, n: nx * nz, A: dx * dx });
     this.x0 = cx - (nx - 1) * dx / 2;
     this.z0 = cz - (nz - 1) * dx / 2;
@@ -109,7 +110,8 @@ export class DirtGrid {
     this.dL = new Float64Array(n); this.dB = new Float64Array(n); this.dT = new Float64Array(n); this.dS = new Float64Array(n);
     this.act = EMPTY();     // cells that may still slide
     this.dirty = EMPTY();   // cells changed since the renderer last looked
-    this.tanL = Math.tan(SOIL.looseDeg * D2R);
+    this.soilK = soil ? { ...SOIL, ...soil } : null;
+    this.tanL = Math.tan((this.soilK || SOIL).looseDeg * D2R);
     this.tanB = Math.tan(SOIL.bankDeg * D2R);
     // hold[i]: the steepest bank face cell i will stand at (tan of the angle; slide() caves bank only past it).
     // 1e9 = fresh clay till: a cut wall stands until something lowers its hold. Loose dirt still rests at tanL.
@@ -482,7 +484,7 @@ export class DirtGrid {
     const hc = mix32(i, r, this.angSeed), hb = mix32(b, this.broll[b], this.angSeed ^ 0x5bd1e995), hs = mix32(hc, hb, 0x27d4eb2f);
     const u1 = (hc & 0xffff) / 65536, u2 = (hc >>> 16) / 65536, v1 = (hb & 0xffff) / 65536, v2 = (hb >>> 16) / 65536, u3 = (hs >>> 8) / 16777216;
     const v3 = (mix32(hb, 7, 0x165667b1) >>> 8) / 16777216;
-    const K = this.sandOn && this.lsand[i] > SAND.share * this.loose[i] ? SAND : SOIL;   // mostly sand: it rests flatter
+    const K = this.sandOn && this.lsand[i] > SAND.share * this.loose[i] ? SAND : (this.soilK || SOIL);   // mostly sand: it rests flatter
     const set = K.looseDeg + (0.75 * v1 + 0.25 * u1 - 0.5) * 2 * K.settleJit;
     const stand = set + K.standMin + (K.standMax - K.standMin) * (0.7 * v2 + 0.3 * u2);
     // where it breaks down to when it lets go: anywhere from its settling angle to partway up to its standing angle (a

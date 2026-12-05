@@ -6,11 +6,28 @@
 // With a dump yard (yardMode, demo): loading --honk--> drives to the yard, backs up to the next free spot in a row of
 // end-dumps, tips (pulling ahead while it pours), lowers, loops back round to its waiting spot. No free spot = yard full.
 // The box carries its own little dirt grid, so loads heap at the resting angle and spill over the rim.
-import { DirtGrid, SOIL } from './dirt.js?b=e12fc6b445';
+import { DirtGrid, SOIL } from './dirt.js?b=c0d45a1e16';
 
 const D2R = Math.PI / 180;
 const fwd = (h) => [Math.cos(h), -Math.sin(h)];        // heading (rad, +left about +Y) -> forward (x, z)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// The yard tip (the owner, 5 Dec: "in the beginning it's a heaping pile, then the top heaping part disappears and looks dusty
+// when dumped"): a cohesive load rides up with the box holding its heap, and once the box is steep enough it breaks
+// loose and slides out the open tail as one mass, its tail end first, leaving as lumps. brk: the box angle it lets go
+// at; mu: its sliding friction on the steel once moving; vmax: its fastest slide (m/s). on: false = the old way (the
+// dirt runs grain by grain from the first degree of tip). pull: while it slides out the driver eases ahead at this
+// speed (m/s), as real end dumps are done, so the load lays down as a long heap behind the truck, not a tower against
+// the tail that spreads in under the tyres (the owner, 5 Dec, frame by frame: "pile shape wrong"). The page sets on from ?tipmass=0.
+// face: the load's leading face at the tail stands this steep in the world (deg from level): what overhangs it breaks
+// off over the lip as chunks, with a broken uneven edge, so the load's end is a rough near-upright break, not a sheet
+// lying out past the floor (the owner, 5 Dec: "the bottom coming out has a flat part that looks weird"; and "comes out too
+// late": it lets go at 28 deg, not 38)
+// Matched to a real hauler end-dumping moist earth (CC0 drone clip, "Articulated hauler dump truck", Wikimedia Commons;
+// autopilot/research/run3_step3_truck_tip_study.md): the heap rides up whole, a dribble starts at about 22-25 deg,
+// then a thick dark curtain of crumbly earth the width of the tail pours for 12-15 s while the box goes on up; the
+// truck stands still and the pile builds up against the tail. So: a slow steady slide (vmax), lumps one or two cells
+// across (a curtain of small pieces, not slabs), no pulling ahead (pull 0; it still creeps when the pile dams the tail).
+export const TIPMASS = { on: true, brk: 23 * D2R, mu: Math.tan(21 * D2R), vmax: 0.5, pull: 0, face: 78, rows: [1, 2] };
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));   // an angle into -pi..pi
 // 3 x 3 turns, row by row (the same senses as three.js: Y turns +x toward -z, Z turns +x toward +y, X turns +y toward +z)
 const rotY = (a) => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
@@ -428,12 +445,102 @@ export class Truck {
     if (Math.abs(this.v) > 0.05 || ['tipping', 'lowering', 'coming', 'backing', 'leaving', 'returning', 'away'].includes(this.state)) return false;
     this.state = 'tipping'; this.tipT = this.p.tipMax; this.dumpT = 0; this.topT = 0; this.dumpStart = this.loadLoose();
     this.crept = 0; this.creepMax = creepMax; this.creep = 0; this.dammed = 0;
+    this.mass = { on: false, v: 0, s: 0, n: 0 };
     return true;
   }
   // the box's dirt slides with the box: tipped, and the truck's lean along it (to 0.001 rad: a jiggle wakes the whole box)
+  lean() { return this.pitch || this.rollF || this.rollR ? Math.round(Math.asin(clamp(this.frame().M[3], -1, 1)) * 1000) / 1000 : 0; }
+  // (tipping with TIPMASS on: the load holds together in the box, so the box's own dirt sees only the truck's lean;
+  // massSlide() moves it out)
+  // (and while the box comes back down after a mass tip: what is left stays in as carry-back, not run out grain by grain)
+  massing() { return TIPMASS.on && !!this.mass && (this.state === 'tipping' || (this.state === 'lowering' && this.mass.on)); }
   tiltBed() {
-    const lean = this.pitch || this.rollF || this.rollR ? Math.round(Math.asin(clamp(this.frame().M[3], -1, 1)) * 1000) / 1000 : 0;
-    this.bed.setTilt(Math.tan(this.tip + lean), this.p.hinge[0]);
+    const lean = this.lean();
+    this.bed.setTilt(Math.tan((this.massing() ? 0 : this.tip) + lean), this.p.hinge[0]);
+  }
+  // the load breaks loose once the box passes TIPMASS.brk and slides toward the tail as one body (gravity along the
+  // floor less its friction); every grid cell it travels, the whole load moves one cell tailward and the column at the
+  // lip leaves as lumps. The pile behind up to the lip dams it (the truck then creeps ahead, as before).
+  massSlide(dt, clods) {
+    const m = this.mass, g = this.bed, th = this.tip + this.lean();
+    this.dammed = 0;
+    if (!m.on && th >= TIPMASS.brk) m.on = true;
+    if (!m.on || !clods) return;
+    const lip = this.lipCells(), zm = g.nz >> 1, im = g.idx(lip[zm], zm), w = this.boxToWorld(g.wx(lip[zm]) - 0.1, g.bank[im] + 0.02, g.wz(zm));
+    // the pile behind reaching the lip does not stop it (what comes out rolls down the pile's face and spreads it, as in
+    // the real clip); only a pile well up over the lip dams it, and then the truck creeps ahead to free it
+    if (this.ground(w[0], w[2]) > w[1] + 0.25) { this.dammed = 1; m.v = 0; m.s = 0; if (this.state === 'tipping' && this.crept < this.creepMax) this.creep = 0.5; return; }
+    m.v = clamp(m.v + 9.81 * (Math.sin(th) - TIPMASS.mu * Math.cos(th)) * dt, 0, TIPMASS.vmax);
+    if (TIPMASS.pull > 0) this.creep = m.v > 0.2 && this.loadLoose() > 0.03 * this.dumpStart && this.crept < this.creepMax ? TIPMASS.pull : 0;
+    // at full raise with dirt still in: drive ahead a few metres so the rest slides out (gravel haulers' guide; HSE: only
+    // a few metres, never to shake a stuck load loose)
+    else if (this.topT > 0.5 && this.loadLoose() > 0.03 * this.dumpStart && this.crept < 3) this.creep = Math.max(this.creep, 0.6);
+    m.s += m.v * dt;
+    while (m.s >= g.dx) { if (!this.shiftOut(clods)) { m.s = 0; break; } m.s -= g.dx; }
+  }
+  // per row of the box grid, the cell at the open tail (the first inside the box from the tail end; the grid's tail
+  // columns may be all wall); a row whose first cell is well forward of the tail has no way out there (-1)
+  lipCells() {
+    const g = this.bed;
+    if (g._lip) return g._lip;
+    const lip = new Int32Array(g.nz).fill(-1);
+    for (let z = 0; z < g.nz; z++) for (let x = 0; x < g.nx; x++) if (!g.solid[g.idx(x, z)]) { lip[z] = x; break; }
+    const m = Math.min(...Array.from(lip).filter((x) => x >= 0));
+    for (let z = 0; z < g.nz; z++) if (lip[z] > m + 4) lip[z] = -1;
+    if (lip[g.nz >> 1] < 0) lip[g.nz >> 1] = m;
+    return (g._lip = lip);
+  }
+  // move the box's loose dirt one cell toward the tail; the column at the lip leaves as lumps TIPMASS.rows cells across
+  shiftOut(clods) {
+    const g = this.bed, nx = g.nx, nz = g.nz, L = g.loose, T = g.ltop, S = g.lsand, sol = g.solid, r = () => this.rnd(), lip = this.lipCells();
+    if (clods.n + nz > clods.max) return false;   // no room for the lumps this step: wait
+    const u = fwd(this.hf), a = this.boxToWorld(0, 0, 0), b = this.boxToWorld(-1, 0, 0), v = this.mass.v;
+    const faceK = Math.tan(Math.max(6 * D2R, TIPMASS.face * D2R - this.tip - this.lean()));
+    this.mass.n++;   // cells the load has moved since it let go
+    let x0 = 0;
+    const R0 = TIPMASS.rows[0], RN = TIPMASS.rows[1] - R0 + 1;
+    let acc = 0, accT = 0, accS = 0, accY = 0, accZ = 0, rows = 0, want = R0 + ((r() * RN) | 0);
+    const flush = () => {
+      if (acc > 0) {
+        const lz = accZ / rows + (r() - 0.5) * g.dx, ly = accY / rows, p = this.boxToWorld(x0 / rows - 0.12, ly, lz), o = v * (0.8 + 0.4 * r());
+        clods.spawn(p[0], p[1], p[2], (b[0] - a[0]) * o + u[0] * this.v + (r() - 0.5) * 0.3, (b[1] - a[1]) * o + 0.25 * r(),
+          (b[2] - a[2]) * o + u[1] * this.v + (r() - 0.5) * 0.3, acc * g.A, accT * g.A, accS * g.A);
+      }
+      acc = accT = accS = accY = accZ = 0; x0 = 0; rows = 0; want = R0 + ((r() * RN) | 0);
+    };
+    for (let z = 0; z < nz; z++) {
+      if (lip[z] < 0) { flush(); continue; }
+      const i0 = z * nx + lip[z];
+      // the leading face: cells near the lip hold no more than TIPMASS.face allows; the rest breaks off with the lip's
+      // own dirt, in the same lump
+      let fe = 0, fT = 0, fS = 0;
+      for (let k = 1; lip[z] + k < nx; k++) {
+        // the face's rise per metre back along the floor for TIPMASS.face in the world; each bit of dirt keeps its own
+        // roughness (hashed on where it sat in the box at the start, so the break does not flicker as it moves)
+        const n0 = this.mass.n + lip[z] + k, hz = Math.imul(n0 * 73856093 ^ z * 19349663, 0x27d4eb2d) >>> 0;
+        const i = i0 + k, cap = 0.05 + k * g.dx * faceK + 0.18 * ((hz >>> 8) / 16777216), e = L[i] - cap;
+        if (cap > 3) break;
+        if (sol[i] || !(e > 0.02)) continue;
+        const f = T[i] / L[i], fs = S[i] / L[i];
+        fe += e; fT += e * f; fS += e * fs; L[i] -= e; T[i] -= e * f; S[i] -= e * fs;
+      }
+      if (L[i0] + fe > 0) {
+        const h = L[i0] + fe;
+        acc += h; accT += T[i0] + fT; accS += S[i0] + fS; accY += g.bank[i0] + Math.min(h, 1.2) * (0.25 + 0.5 * r()); accZ += g.wz(z); x0 += g.wx(lip[z]); rows++;
+        L[i0] = 0; T[i0] = 0; S[i0] = 0;
+        if (rows >= want) flush();
+      } else flush();   // a gap in the lip: the lump ends there
+      let open = true;   // the cell behind is empty and may take the next one's dirt
+      for (let x = lip[z]; x < nx - 1; x++) {
+        const i = z * nx + x, j = i + 1;
+        if (sol[j]) { open = false; continue; }
+        if (open) { L[i] = L[j]; T[i] = T[j]; S[i] = S[j]; L[j] = 0; T[j] = 0; S[j] = 0; }
+        else open = L[j] <= 0;
+      }
+    }
+    flush();
+    g.lmv.fill(0); g.touch(0, 0); g.touch(nx - 1, nz - 1); g.wakeCells(0, 0, nx - 1, nz - 1);
+    return true;
   }
   hoist(dt) {
     const p = this.p, to = this.tipT - this.tip, left = Math.abs(to), dir = Math.sign(to);
@@ -673,10 +780,12 @@ export class Truck {
     }
     // the box: hoist, dirt settles (and runs to the tail when tipped), anything heaped over the rim falls off
     this.hoist(dt);
+    if (this.massing()) this.massSlide(dt, clods);
     this.bed.slide(2);
     // a heap over the rim runs off while the truck stands (being loaded, or at the dump spot) or with the box up; on the move
     // the settled load rides as it is (dirt only ran over the headboard and fell back in, and dribbled along the roads)
-    if (clods && (this._sp = (this._sp || 0) + 1) % (this.tip > 0.05 ? 2 : 6) === 0 && (this.tip > 0.05 || Math.abs(this.v) < 0.05)) this.spill(clods);
+    // (tipping with TIPMASS on: massSlide() takes it out the tail; nothing pours over the rim on its own)
+    if (clods && !this.massing() && (this._sp = (this._sp || 0) + 1) % (this.tip > 0.05 ? 2 : 6) === 0 && (this.tip > 0.05 || Math.abs(this.v) < 0.05)) this.spill(clods);
     // "dumped in the yard" is what really reached it: all that left the box at the spot, before, while and after tipping
     // (less anything that fell back in)
     const L = this.loadLoose(), d = (this._yl ?? L) - L; this._yl = L;
