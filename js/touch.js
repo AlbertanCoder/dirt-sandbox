@@ -7,10 +7,12 @@
 // filled the top. Now one low row along the bottom middle (Fast, Drive, HONK), three buttons at the top (Pause,
 // Auto dig, Cab view; the stick pattern and Full screen are on the Pause card) and a two-line panel (tap it for all).
 const LABELS = {
-  ISO: { L: ['arm out', 'arm in', 'swing left', 'swing right'], R: ['boom down', 'boom up', 'curl', 'dump'] },
-  SAE: { L: ['boom down', 'boom up', 'swing left', 'swing right'], R: ['arm out', 'arm in', 'curl', 'dump'] },
+  ISO: { L: ['arm out', 'arm in', 'swing left', 'swing right'], R: ['boom down', 'boom up', 'bucket in', 'bucket out'] },
+  SAE: { L: ['boom down', 'boom up', 'swing left', 'swing right'], R: ['arm out', 'arm in', 'bucket in', 'bucket out'] },
   drive: { L: ['left track fwd', 'left track back', '', ''], R: ['right track fwd', 'right track back', '', ''] },
 };
+// what each stick moves, named inside its ring (the owner, 5 Dec: "which stick does what"; and "bucket in / out", not curl / dump)
+const TITLES = { ISO: ['ARM + SWING', 'BOOM + BUCKET'], SAE: ['BOOM + SWING', 'ARM + BUCKET'], drive: ['LEFT TRACK', 'RIGHT TRACK'] };
 
 const DEAD = 0.12;
 // the travel speed symbols every excavator's switch panel uses (ISO 7000: rabbit fast, turtle slow) and the horn
@@ -19,7 +21,7 @@ const TURTLE = `<svg viewBox="0 0 34 26" fill="currentColor"><path d="M5 18.5a11
 const HORN = `<svg viewBox="0 0 24 20"><path d="M2 7.5h4l7-5v15l-7-5H2z" fill="currentColor"/><path d="M16.5 6.5a5 5 0 0 1 0 7M19.3 4a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 function stick(id, side) {
   const el = document.createElement('div'); el.className = 'stick'; el.id = id;
-  el.innerHTML = '<div class="knob"></div><div class="ring"></div>' + ['up', 'down', 'left', 'right'].map((d) => `<span class="lab ${d}"></span>`).join('') + '<div class="say"></div>';
+  el.innerHTML = '<div class="knob"></div><div class="ring"></div>' + ['up', 'down', 'left', 'right'].map((d) => `<span class="lab ${d}"></span>`).join('') + '<div class="say"></div><span class="ttl"></span>';
   const knob = el.firstChild, ring = el.children[1], v = { x: 0, y: 0 }, labs = [...el.querySelectorAll('.lab')], say = el.querySelector('.say');
   // what the stick is doing now, lit on its label and named over the ring (the owner, 4 Dec: "the sticks are confusing": the thumb covers the labels)
   const show = () => {
@@ -116,6 +118,7 @@ export class TouchUI {
     this.bDrive.innerHTML = `<span class="cap">Sticks</span><span class="seg${this.drive ? '' : ' on'}">Dig</span><span class="seg${this.drive ? ' on' : ''}">Drive</span>`;
     this.bDrive.classList.toggle('on', this.drive);
     for (const [s, names] of [[this.L, p.L], [this.R, p.R]]) ['up', 'down', 'left', 'right'].forEach((d, i) => { s.el.querySelector(`.lab.${d}`).textContent = names[i]; });
+    const t = TITLES[this.drive ? 'drive' : this.controls.pattern] || ['', '']; this.L.el.querySelector('.ttl').textContent = t[0]; this.R.el.querySelector('.ttl').textContent = t[1];
   }
   values() {
     if (this.drive !== this.controls.drive) this.labels();   // Tab on a keyboard, or a new run, switched it

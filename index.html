@@ -105,7 +105,11 @@
     .stick .lab.up { top: auto; bottom: calc(100% + 4px); } .stick .lab.down { bottom: auto; top: calc(100% + 4px); }
     .stick .lab.left { left: auto; right: calc(100% + 6px); } .stick .lab.right { right: auto; left: calc(100% + 6px); }
     .stick .say { bottom: calc(100% + 32px); }
+    body.touch .stick .ttl { display: block; }
   }
+  /* what the stick moves, inside the top of its ring (no more of the screen covered); only where the words sit outside the ring */
+  .stick .ttl { display: none; position: absolute; top: 19px; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+    font: 800 10px system-ui, sans-serif; letter-spacing: 0.04em; color: #ffd36a; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
   /* the floor plate: diamond-plate steel holding the stick mode rocker, the two travel pedals and the speed switch */
   #midRow { position: absolute; left: 50%; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px 8px; border-radius: 16px;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cg fill='%23fff' fill-opacity='.09'%3E%3Cpath d='M1.5 5.5l3.5-3.5 1.2 1.2-3.5 3.5zM8.5 12.5l3.5-3.5 1.2 1.2-3.5 3.5z'/%3E%3Cpath d='M8.5 2l3.5 3.5-1.2 1.2-3.5-3.5zM1.5 9l3.5 3.5-1.2 1.2-3.5-3.5z'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 14px 14px, var(--cab); border: 1px solid var(--edge); }
@@ -269,6 +273,6 @@
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
 </script>
-<script type="module" src="./js/main.js?b=a70c07232a"></script>
+<script type="module" src="./js/main.js?b=c028d214fa"></script>
 </body>
 </html>

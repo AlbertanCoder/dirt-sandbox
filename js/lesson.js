@@ -15,7 +15,7 @@ function words(dev, iso) {
     { say: 'Lower the boom until the teeth touch the dirt', how: `${k ? 'Hold ' : ''}${boomDown}.`, lit: [[boom, 'up']] },
     { say: 'Dig: pull the arm in with the teeth in the dirt', how: `${k ? 'Hold ' : ''}${armIn}. If it stalls, lift the boom a touch.`, lit: [[arm, 'down']] },
     { say: 'Curl the bucket shut and lift it clear', how: `Curl: ${k ? 'J' : p ? 'right stick left' : 'right on-screen stick left'}. Then boom up: ${boomUp}.`, lit: [['R', 'left'], [boom, 'down']] },
-    { say: 'Swing to the side and dump the bucket', how: `Swing: ${k ? 'A or D' : st('left', 'sideways')}. Dump: ${k ? 'L' : p ? 'right stick right' : 'right on-screen stick right'}.`, lit: [['L', 'right'], ['R', 'right']] },
+    { say: 'Swing to the side and dump the bucket', how: `Swing: ${k ? 'A or D' : st('left', 'sideways')}. Bucket out: ${k ? 'L' : p ? 'right stick right' : 'right on-screen stick right'}.`, lit: [['L', 'right'], ['R', 'right']] },
     { say: 'Call the truck in with the horn', how: `Honk once: ${horn}. It comes round and backs up to you.`, lit: [] },
     { say: 'Stop the truck where you want it', how: `While it backs up, honk again (${horn}) to stop it. Wait too long and it backs right past you: honk and it comes in again.`, lit: [] },
     { say: 'Load a bucket into the truck', how: 'Fill the bucket, swing over the box and dump it in.', lit: [['L', 'left'], ['R', 'right']] },

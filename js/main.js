@@ -2,36 +2,36 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=a70c07232a';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=a70c07232a';
-import { rigFromGltf, Excavator } from './excavator.js?b=a70c07232a';
-import { AutoOperator } from './operator.js?b=a70c07232a';
-import { Controls } from './controls.js?b=a70c07232a';
-import { TouchUI } from './touch.js?b=a70c07232a';
-import { Truck } from './truck.js?b=a70c07232a';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=a70c07232a';
-import { makeHoses } from './hoses.js?b=a70c07232a';
-import { makeTracks } from './tracks.js?b=a70c07232a';
-import { makeTyres, RIDE } from './tyres.js?b=a70c07232a';
-import { cakeMud } from './grime.js?b=a70c07232a';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=a70c07232a';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=a70c07232a';
-import { makeBite } from './bite.js?b=a70c07232a';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=a70c07232a';
-import { makeTumble } from './tumble.js?b=a70c07232a';
-import { makeStreaks } from './pour.js?b=a70c07232a';
-import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=a70c07232a';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=c028d214fa';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=c028d214fa';
+import { rigFromGltf, Excavator } from './excavator.js?b=c028d214fa';
+import { AutoOperator } from './operator.js?b=c028d214fa';
+import { Controls } from './controls.js?b=c028d214fa';
+import { TouchUI } from './touch.js?b=c028d214fa';
+import { Truck } from './truck.js?b=c028d214fa';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=c028d214fa';
+import { makeHoses } from './hoses.js?b=c028d214fa';
+import { makeTracks } from './tracks.js?b=c028d214fa';
+import { makeTyres, RIDE } from './tyres.js?b=c028d214fa';
+import { cakeMud } from './grime.js?b=c028d214fa';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=c028d214fa';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=c028d214fa';
+import { makeBite } from './bite.js?b=c028d214fa';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=c028d214fa';
+import { makeTumble } from './tumble.js?b=c028d214fa';
+import { makeStreaks } from './pour.js?b=c028d214fa';
+import { makeLoadLook, brokenClodGeometry } from './loadlook.js?b=c028d214fa';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=a70c07232a';
-import { ExEngine, TruckEngine } from './engine.js?b=a70c07232a';
-import { makeSmoke, makeDust } from './smoke.js?b=a70c07232a';
-import { JobSite } from './jobsite.js?b=a70c07232a';
-import { Fleet, TRIP_S } from './fleet.js?b=a70c07232a';
-import { Menu } from './menu.js?b=a70c07232a';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=a70c07232a';
-import { rock, unrock, clearRock } from './rock.js?b=a70c07232a';
-import { repaintTrackFrames } from './trackframe.js?b=a70c07232a';
-import { Steel } from './collide.js?b=a70c07232a';
+import { Sounds } from './audio.js?b=c028d214fa';
+import { ExEngine, TruckEngine } from './engine.js?b=c028d214fa';
+import { makeSmoke, makeDust } from './smoke.js?b=c028d214fa';
+import { JobSite } from './jobsite.js?b=c028d214fa';
+import { Fleet, TRIP_S } from './fleet.js?b=c028d214fa';
+import { Menu } from './menu.js?b=c028d214fa';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=c028d214fa';
+import { rock, unrock, clearRock } from './rock.js?b=c028d214fa';
+import { repaintTrackFrames } from './trackframe.js?b=c028d214fa';
+import { Steel } from './collide.js?b=c028d214fa';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
@@ -95,7 +95,8 @@ const VIEWS = {
   loading: [[6.5, 3.2, -4.5], [-2.5, 1.8, 0.0]],
 };
 let follow = true;
-const PHONE_NEAR = +(Q.get('near') || 0.75), PHONE_UP = +(Q.get('up') || 0.06), PHONE_ELEV = +(Q.get('elev') || 32);   // a phone's outside view: how much closer, how far up the screen the work sits
+const PHONE_NEAR = +(Q.get('near') || (Q.get('phonecam') === '0' ? 0.75 : 0.5)),   // (0.5 since Run 3 step 0b, the work view; 0.75 before)
+      PHONE_UP = +(Q.get('up') || (Q.get('phonecam') === '0' ? 0.06 : 0.13)), PHONE_ELEV = +(Q.get('elev') || 32);   // a phone's outside view: how much closer, how far up the screen the work sits
 function view(name) {
   if (name === 'bucket') { setBucketCam(); return; }
   setCab(name === 'cab');
@@ -110,6 +111,7 @@ function view(name) {
   }
   controls.update();
   follow = name === 'overview';
+  autoB = false; autoS = 0; autoHold = 0; autoKept = 9; autoT = -1; bcInit = false;   // the phone's auto switch starts outside
 }
 
 // the sky's soft light, from a free sky photo (dev/sky_light.mjs makes these numbers): blue-white from above, brighter
@@ -1094,13 +1096,16 @@ function setCab(on) {
 // never jumps. On a phone the bottom middle is taken by the low row of Fast, Drive and HONK and the top by the buttons:
 // the view turns so the bucket sits a little under halfway down; on a computer it is in the middle.
 // The Cab view button steps outside, cab, bucket.
+// BC_UP: the bucket's place on a phone, below the middle by that share of half the screen (0.16 = 58% down, then under
+// the floor plate's top 8% of the auto switch's frames; -0.1 since Run 3 step 0b: 45% down, above the middle)
+const BC_UP = +(Q.get('bcup') || (Q.get('phonecam') === '0' ? 0.16 : -0.1));
 const bcP = new THREE.Vector3(), bcT = new THREE.Vector3(), _bw = new THREE.Vector3(), _bt = new THREE.Vector3();
 let bcSide = 1, bcInit = false;
 function setBucketCam() {
   setCab(false); bucketCam = true; controls.enabled = false; bcInit = false;
   if (input.touch && input.touch.bCab) input.touch.bCab.textContent = 'Bucket view';
 }
-function placeBucketCam() {
+function placeBucketCam(cam = camera, kP = 0.15, kT = 0.2) {   // (k: the easing each call; the auto switch gives it by time)
   const B = bucket.basis(), P = bucket.P, L = bucket.lipWorld(B), cx = (P[0] + L[0]) / 2, cy = (P[1] + L[1]) / 2, cz = (P[2] + L[2]) / 2;
   let dx = cx - ex.pos[0], dz = cz - ex.pos[2]; const n = Math.hypot(dx, dz) || 1; dx /= n; dz /= n;
   let sx = -dz * bcSide, sz = dx * bcSide;
@@ -1108,13 +1113,16 @@ function placeBucketCam() {
     const H = truck.hinge();
     if (Math.hypot(cx + sx - H[0], cz + sz - H[1]) + 0.5 < Math.hypot(cx - sx - H[0], cz - sz - H[1])) { bcSide = -bcSide; sx = -sx; sz = -sz; }
   }
-  _bw.set(cx + sx * 3.0 - dx * 2.3, cy + 3.6, cz + sz * 3.0 - dz * 2.3); _bt.set(cx, cy, cz);
+  // raised (over the truck or the pile, 0.8 to 2 m up) it comes round in front of the bucket instead of back toward the
+  // machine: from back there the stick and boom filled half a phone's screen (Run 3 step 0b, the auto switch's dump)
+  const up = Q.get('phonecam') === '0' ? 0 : Math.max(0, Math.min(1, (cy - groundAt(cx, cz) - 0.8) / 1.2)), back = 2.3 - 3.3 * up * up * (3 - 2 * up);
+  _bw.set(cx + sx * 3.0 - dx * back, cy + 3.6, cz + sz * 3.0 - dz * back); _bt.set(cx, cy, cz);
   const gy = groundAt(_bw.x, _bw.z) + 0.6; if (_bw.y < gy) _bw.y = gy;   // never under the ground beside a deep hole
-  if (!bcInit) { bcP.copy(_bw); bcT.copy(_bt); bcInit = true; } else { bcP.lerp(_bw, 0.15); bcT.lerp(_bt, 0.2); }
-  camera.position.copy(bcP); camera.lookAt(bcT);
-  if (input.touch) {   // the bucket in the middle, 58% down (above the low row of Fast, Drive, HONK): turn up by that part of the field of view
+  if (!bcInit) { bcP.copy(_bw); bcT.copy(_bt); bcInit = true; } else { bcP.lerp(_bw, kP); bcT.lerp(_bt, kT); }
+  cam.position.copy(bcP); cam.lookAt(bcT);
+  if (input.touch) {   // the bucket in the middle, BC_UP below it (45% down: above the floor plate of Fast, Drive, HONK)
     const tv = Math.tan(camera.fov * Math.PI / 360);
-    camera.rotateX(Math.atan(0.16 * tv));
+    cam.rotateX(Math.atan(BC_UP * tv));
   }
 }
 function placeCab() {
@@ -1511,12 +1519,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=a70c07232a`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=c028d214fa`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=a70c07232a`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=c028d214fa`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=a70c07232a`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=a70c07232a`), loadGlb(`./assets/${files.rocktruck}?b=a70c07232a`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=c028d214fa`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=c028d214fa`), loadGlb(`./assets/${files.rocktruck}?b=c028d214fa`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
@@ -1814,12 +1822,62 @@ function hud() {
 
 // ------------------------------------------------------------------ loop
 const camT = new THREE.Vector3();
+// THE PHONE'S WORK VIEW (Run 3 step 0b; the owner 7-8 on the cab layout, "mostly can't see the bucket"). Measured on green-76
+// (dev/bucket_on_screen.mjs, a landscape phone, the auto dig): the bucket was in the clear 95% of the time and hardly ever
+// behind the machine, but tiny, 49 px pin to teeth on an 844 px screen, the dirt in it unreadable. (A view riding behind
+// the cab and turning with the swing put the cab and boom in the way half the time.) So the same view, nearer, and
+// following a point most of the way out to the bucket: PC_W of the way (0.4 before), PC_NEAR of the old distance.
+// ?phonecam=0: the old outside view
+const PHONECAM = Q.get('phonecam') !== '0', PC_W = PHONECAM ? +(Q.get('pcw') || 0.7) : 0.4;
+// the owner's pick (5 Dec, from the picture of both): the phone SWITCHES by itself: the bucket view (as the Cab view button's
+// third step) while digging and dumping, this closer outside view while swinging or driving. Blended over BLEND_S
+// seconds so it never jumps; a swing or drive has to last a moment before it switches (no flicker), and each view is
+// kept at least 1 s. ?autocam=0: no switching
+const AUTOCAM = PHONECAM && Q.get('autocam') !== '0', BLEND_S = 0.6;
+const _ocOff = new THREE.Vector3(3, 6, 8), _bCam = new THREE.PerspectiveCamera();
+let autoB = false, autoS = 0, autoHold = 0, autoKept = 9, autoT = -1, autoSw = 0, autoRate = 0, autoN = 0;
+function autoCam() {
+  const dt = autoT < 0 ? 0 : Math.max(0, Math.min(0.25, simTime - autoT)); autoT = simTime;
+  if (dt > 0) { autoRate = Math.abs(ex.q.swing - autoSw) / dt; }
+  autoSw = ex.q.swing;
+  const V = ex.foot && ex.foot.V ? Math.abs(ex.foot.V[0]) + Math.abs(ex.foot.V[1]) : 0;
+  const wantOut = autoRate > 12 || V > 0.2;   // swinging (deg/s) or driving (m/s, either track: a turn on the spot too)
+  autoKept += dt;
+  if (wantOut === autoB) autoHold += dt; else autoHold = 0;   // wantOut while in the bucket view (or not, in the outside one)
+  if (autoKept >= 1 && autoHold >= (autoB ? 0.25 : 0.5)) {
+    autoB = !autoB; autoHold = 0; autoKept = 0; autoN++;
+    if (autoB && autoS === 0) {
+      bcInit = false;   // the bucket view starts from where the bucket is now, not where it was last time
+      if (controls._sphericalDelta) controls._sphericalDelta.set(0, 0, 0);   // a flick of the outside view does not play out on the way back
+    }
+  }
+  autoS = Math.max(0, Math.min(1, autoS + (autoB ? 1 : -1) * dt / BLEND_S));
+  // the outside view's place goes on following the work (as below) even while the bucket view shows
+  const b = bucket.P, w = PC_W, wy = 0.85, y0 = ex.pos[1] + 1.2;
+  const k = (a) => 1 - Math.pow(1 - a, dt * 60);   // the easing by time (the same as before at 60 frames a second)
+  camT.lerp(_v.set(ex.pos[0] * (1 - w) + b[0] * w, y0 + (b[1] - y0) * wy, ex.pos[2] * (1 - w) + b[2] * w), k(0.04));
+  if (autoS === 0 && !autoB) { controls.enabled = true; return false; }   // all outside: as before (the player can still turn it)
+  controls.enabled = false;
+  controls.target.copy(camT);
+  _bCam.fov = camera.fov; placeBucketCam(_bCam, k(0.15), k(0.2));   // (keeps bcP, bcT, where the bucket view would be)
+  // blended by where it stands AND where it looks (blending the two turns could swing the bucket off the screen on the way)
+  const e = autoS * autoS * (3 - 2 * autoS), tv = Math.tan(camera.fov * Math.PI / 360);
+  camera.position.copy(camT).add(_ocOff).lerp(bcP, e);
+  camera.lookAt(_v.copy(camT).lerp(bcT, e));
+  camera.rotateX(-Math.atan(PHONE_UP * 2 * tv) * (1 - e) + Math.atan(BC_UP * tv) * e);
+  if (autoS === 0) controls.enabled = true;
+  return true;
+}
+
 function followCamera() {
   if (menu.camera()) return;   // menu and demo: the show camera (js/democam.js) has it
   if (cab) { placeCab(); return; }
   if (bucketCam && ex) { placeBucketCam(); return; }
   if (!follow || !ex) return;
-  const b = bucket.P, want = new THREE.Vector3(ex.pos[0] * 0.6 + b[0] * 0.4, ex.pos[1] + 1.2, ex.pos[2] * 0.6 + b[2] * 0.4);
+  if (AUTOCAM && input.touch && bucket && autoCam()) return;
+  if (AUTOCAM && input.touch) { const d = camT.clone().sub(controls.target); controls.target.add(d); camera.position.add(d); camera.lookAt(controls.target); camera.rotateX(-Math.atan(PHONE_UP * 2 * Math.tan(camera.fov * Math.PI / 360))); _ocOff.copy(camera.position).sub(controls.target); return; }
+  const b = bucket.P, w = input.touch ? PC_W : 0.4, wy = input.touch && PHONECAM ? 0.85 : 0, y0 = ex.pos[1] + 1.2;   // (a phone: nearer the bucket, and up and down with it)
+  const want = new THREE.Vector3(ex.pos[0] * (1 - w) + b[0] * w, y0 + (b[1] - y0) * wy, ex.pos[2] * (1 - w) + b[2] * w);
   camT.lerp(want, 0.04);
   const d = camT.clone().sub(controls.target);
   controls.target.add(d); camera.position.add(d);
@@ -1865,7 +1923,7 @@ function frame(now) {
   if (n === 10) acc = Math.min(acc, DT * 10);   // still at most 10 steps a frame; one slow frame no longer throws away time-lapse time
   if (n === 10) { if (++capRun >= 3) slowDevice = true; } else { capRun = 0; if (n <= 4) slowDevice = false; }
   slideN = slowDevice ? 1 : 3;
-  if (!cab && !bucketCam) controls.update();
+  if (!cab && !bucketCam && !(autoS > 0 || autoB)) controls.update();
   welcomeT = Math.max(0, welcomeT - dtf); shake = Math.max(0, shake - dtf); honkFlash = Math.max(0, honkFlash - dtf);
   if (truck) { const nb = nearTruck(); sounds.update(dtf, menu.running() && !!nb && nb.t.reversing, nb ? nb.d : 1e3); }   // the beeper of the nearest truck in sight
   if (ex) sounds.engines(dtf, ...engineVoices(menu.running() && menu.mode !== 'menu'));   // engine sound; quiet while paused or in the main menu
@@ -1893,6 +1951,11 @@ window.sim = {
   view(name) { view(name); render(); },
   dig(x, z, r, depth) { const c0 = grid.cellX(x - r), c1 = grid.cellX(x + r), d0 = grid.cellZ(z - r), d1 = grid.cellZ(z + r); for (let cz = Math.max(0, d0); cz <= Math.min(N - 1, d1); cz++) for (let cx = Math.max(0, c0); cx <= Math.min(N - 1, c1); cx++) { const i = grid.idx(cx, cz); grid.bank[i] -= depth; grid.touch(cx, cz); } render(); },
   loadShape() { return { fill: loadLook.fill, grav: loadLook.grav, ha: loadLook.ha, S: Array.from(loadLook.S), pos: Array.from(loadLook.pos), dirt: Array.from(loadLook.dirt), clod: Array.from(loadLook.clod) }; },   // the drawn load, bucket frame (probes)
+  // tests only (Run 3 step 0b): a world point on the screen (CSS px), and whether the machine itself (not its bucket) stands
+  // between the camera and it
+  project(p) { const v = new THREE.Vector3(p[0], p[1], p[2]).project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1 }; },
+  occluded(p) { if (!M.root) return false; const to = new THREE.Vector3(p[0], p[1], p[2]), d = to.clone().sub(camera.position), L = d.length(); const rc = new THREE.Raycaster(camera.position.clone(), d.normalize(), 0.05, L - 0.05); const skip = new Set(); if (M.bucket) M.bucket.traverse((m) => skip.add(m)); return rc.intersectObject(M.root, true).some((h) => !skip.has(h.object) && h.object.visible); },
+  camMode() { return { auto: AUTOCAM && !!input.touch, bucket: autoB, blend: autoS, switches: autoN, follow, rate: autoRate, V: ex && ex.foot && ex.foot.V ? Math.abs(ex.foot.V[0]) + Math.abs(ex.foot.V[1]) : 0, phase: op ? op.phase : '' }; },   // tests: the phone's auto switch
   bucketInfo() { return { P: bucket.P, lip: bucket.lipWorld(bucket.basis()), yaw: bucket.yaw, curl: bucket.curl, fill: bucket.fill, phase: op.phase, pass: op.pass }; },
   // dev/check_load.mjs: the bucket's load drawn flat green (on) or as itself (off), to find its pixels
   loadMask(on) {

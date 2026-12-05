@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=a70c07232a';
-import { DemoCam } from './democam.js?b=a70c07232a';
-import { Lesson } from './lesson.js?b=a70c07232a';
-import { JOBS, RATES } from './job.js?b=a70c07232a';
+import { SOIL } from './dirt.js?b=c028d214fa';
+import { DemoCam } from './democam.js?b=c028d214fa';
+import { Lesson } from './lesson.js?b=c028d214fa';
+import { JOBS, RATES } from './job.js?b=c028d214fa';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
@@ -366,7 +366,7 @@ export class Menu {
       <span class="c">${k ? `<kbd>${k[1]}</kbd>` : '◀'}<br>${lr[0]}</span><span class="mid">${k ? '' : '●'}</span><span class="c">${k ? `<kbd>${k[3]}</kbd>` : '▶'}<br>${lr[1]}</span>
       <span></span><span class="c">${k ? `<kbd>${k[2]}</kbd>` : '▼'}<br>${ud[1]}</span><span></span></div></div>`;
     const names = keys ? ['Left hand', 'Right hand'] : dev === 'pad' ? ['Left stick', 'Right stick'] : ['Left stick (on screen)', 'Right stick (on screen)'];
-    const pic = stick(names[0], keys && ['W', 'A', 'S', 'D'], L, ['swing left', 'swing right']) + stick(names[1], keys && ['I', 'J', 'K', 'L'], R, ['curl in', 'dump']);
+    const pic = stick(names[0], keys && ['W', 'A', 'S', 'D'], L, ['swing left', 'swing right']) + stick(names[1], keys && ['I', 'J', 'K', 'L'], R, ['bucket in', 'bucket out']);
     const more = keys
       ? ['<kbd>Tab</kbd> switch to driving the tracks (W / S drive, A / D turn)', '<kbd>T</kbd> travel speed: fast or slow', '<kbd>H</kbd> horn', '<kbd>Shift</kbd> held: slow, fine moves', '<kbd>C</kbd> cab view, again: bucket view', '<kbd>P</kbd> other lever pattern', '<kbd>Esc</kbd> pause', 'Right mouse button: look around · wheel: zoom']
       : dev === 'pad'
