@@ -2,7 +2,7 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, Bucket, loadBucket, CARRY } from './grains.js?b=a151909502';
+import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=dd71bfccba';
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
@@ -28,12 +28,32 @@ const LOOK = {
   wet: { col: [0.25, 0.19, 0.13], rough: 0.55, var: 0.12 },
 };
 
-const g = new Grains(PHONE ? 3000 : 6000), bk = new Bucket();
-// the bucket: thin steel plates on its four panels
+const BOX = Q.get('box') === '1';
+const g = new Grains(PHONE ? 3000 : 6000), bk = makeBucket(BOX);
+// the bucket drawn: the game's shape (its curved back as a 5 cm shell, side plates cut to its outline, teeth at the lip),
+// one group turned about the pin; the old box as plates
 const steel = new THREE.MeshStandardMaterial({ color: 0xd2a72a, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
-const plates = bk.panels().map((p) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.03), steel); m.castShadow = m.receiveShadow = true; scene.add(m); m.userData.p = p; return m; });
+const bucketGroup = new THREE.Group(); scene.add(bucketGroup);
+let plates = [];
+if (BOX) {
+  plates = bk.panels().map((p) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.03), steel); m.castShadow = m.receiveShadow = true; scene.add(m); m.userData.p = p; return m; });
+} else {
+  const pr = bk.prof, W = bk.W;
+  const shell = new THREE.Shape(pr.outer.map(([x, y]) => new THREE.Vector2(x, y)).concat(pr.inner.slice().reverse().map(([x, y]) => new THREE.Vector2(x, y))));
+  const back = new THREE.Mesh(new THREE.ExtrudeGeometry(shell, { depth: W, bevelEnabled: false }), steel); back.position.z = -W / 2;
+  const sideShape = new THREE.Shape(pr.outer.concat(pr.teeth.slice(1, 2)).map(([x, y]) => new THREE.Vector2(x, y)));
+  const sideGeo = new THREE.ExtrudeGeometry(sideShape, { depth: 0.03, bevelEnabled: false });
+  const sA = new THREE.Mesh(sideGeo, steel); sA.position.z = -W / 2 - 0.03;
+  const sB = new THREE.Mesh(sideGeo, steel); sB.position.z = W / 2;
+  const tooth = new THREE.Shape(pr.teeth.map(([x, y]) => new THREE.Vector2(x, y))), tGeo = new THREE.ExtrudeGeometry(tooth, { depth: 0.09, bevelEnabled: false });
+  const darkSteel = new THREE.MeshStandardMaterial({ color: 0x5a5148, roughness: 0.5, metalness: 0.5 });
+  for (let k = 0; k < 5; k++) { const t = new THREE.Mesh(tGeo, darkSteel); t.position.z = -W / 2 + 0.08 + k * (W - 0.25) / 4; bucketGroup.add(t); }
+  for (const m of [back, sA, sB]) bucketGroup.add(m);
+  bucketGroup.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
+}
 const _m = new THREE.Matrix4(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _n = new THREE.Vector3();
 function drawBucket() {
+  if (!BOX) { bucketGroup.position.fromArray(bk.pos); bucketGroup.rotation.set(0, 0, bk.ang); return; }
   for (const m of plates) {
     const p = m.userData.p; _u.fromArray(p.u); _v.fromArray(p.v); _n.fromArray(p.n);
     _v.crossVectors(_n, _u); _m.makeBasis(_u, _v, _n); m.quaternion.setFromRotationMatrix(_m); m.position.fromArray(p.c).addScaledVector(_n, -0.015);
@@ -79,6 +99,7 @@ function paint() {
   meshes.forEach((m, k) => { m.count = cnt[k]; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
 }
 function drawGrains() {
+  if (g.n) { let sx = 0; for (let i = 0; i < g.n; i++) sx += g.x[i]; aimX += (sx / g.n - aimX) * 0.05; }
   for (let i = 0; i < g.n; i++) {
     _e.set(hu(i, 1) * 6.28, hu(i, 2) * 6.28, hu(i, 6) * 6.28); _q.setFromEuler(_e); const r = g.r[i] * DRAW;
     _s.set(r * (0.85 + 0.3 * hu(i, 7)), r * (0.85 + 0.3 * hu(i, 8)), r * (0.85 + 0.3 * hu(i, 9))); _p.set(g.x[i], g.y[i], g.z[i]); _m.compose(_p, _q, _s); meshes[kind[i]].setMatrixAt(slot[i], _m);
@@ -87,7 +108,6 @@ function drawGrains() {
 }
 
 let moist = ['dry', 'damp', 'wet'].includes(Q.get('m')) ? Q.get('m') : 'damp', T = 0, dumping = false, tDump = 0;
-const CURL = 1.4, CURL_MAX = 2.1;
 // the physics on its own core (a worker), so the drawing never waits for it (?sync=1: on the page, as the tests use)
 let worker = null, busy = false, gen = 0, owed = 0;
 if (!Q.has('sync') && typeof Worker !== 'undefined') {
@@ -102,19 +122,20 @@ if (!Q.has('sync') && typeof Worker !== 'undefined') {
   } catch (e) { worker = null; }
 }
 function reset(m = moist) {
-  moist = m; bk.pos = [0, 2.4, 0]; loadBucket(g, bk, R, 7, m);
-  gen++; if (worker) { worker.postMessage({ type: 'reset', max: g.max, R, moist: m, gen }); busy = false; owed = 0; }
+  moist = m; loadBucket(g, bk, R, 7, m);
+  gen++; if (worker) { worker.postMessage({ type: 'reset', max: g.max, R, moist: m, gen, box: BOX }); busy = false; owed = 0; }
   dumping = false; T = 0; paint(); drawGrains(); drawBucket();
   for (const b of document.querySelectorAll('[data-m]')) b.classList.toggle('on', b.dataset.m === m);
   go.textContent = 'Dump';
 }
 const go = document.getElementById('go');
-go.onclick = () => { if (dumping || bk.ang > CARRY + 0.01) reset(); else { dumping = true; tDump = 0; go.textContent = 'Again'; if (worker) worker.postMessage({ type: 'dump' }); } };
+go.onclick = () => { if (dumping || bk.ang > bk.carry + 0.01) reset(); else { dumping = true; tDump = 0; go.textContent = 'Again'; if (worker) worker.postMessage({ type: 'dump' }); } };
 for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => reset(b.dataset.m);
 
 // the view: drag to turn, pinch or wheel to zoom
 let yaw = -0.75, pitch = 0.32, dist = 7.5;
-const look = () => { const tx = 0.9, ty = 0.7, tz = 0; cam.position.set(tx + dist * Math.sin(yaw) * Math.cos(pitch), ty + dist * Math.sin(pitch), tz + dist * Math.cos(yaw) * Math.cos(pitch)); cam.lookAt(tx, ty, tz); };
+let aimX = 0.9;   // the view follows where the dirt is (the game's bucket drops it under its pin)
+const look = () => { const tx = aimX, ty = 0.7, tz = 0; cam.position.set(tx + dist * Math.sin(yaw) * Math.cos(pitch), ty + dist * Math.sin(pitch), tz + dist * Math.cos(yaw) * Math.cos(pitch)); cam.lookAt(tx, ty, tz); };
 const pts = new Map(); let pinch = 0;
 renderer.domElement.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); renderer.domElement.setPointerCapture(e.pointerId); });
 renderer.domElement.addEventListener('pointermove', (e) => {
@@ -134,7 +155,7 @@ let gpu = 'checking';
 (async () => { try { const a = navigator.gpu && await navigator.gpu.requestAdapter(); gpu = a ? 'yes' : 'no'; } catch (e) { gpu = 'no'; } })();
 let simMs = 0, frameMs = 16, last = performance.now(), auto = true;
 function tick(dt) {
-  if (dumping) { tDump += dt; bk.ang = Math.min(CURL_MAX, CARRY + tDump * CURL); }
+  if (dumping) { tDump += dt; bk.ang = dumpAngle(bk, tDump); }
   bk.place();
   const t0 = performance.now(); g.step(dt); simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
   T += dt;

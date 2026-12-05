@@ -13,16 +13,18 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
+import { bucketProfile } from './dirt.js?b=dd71bfccba';
+
 const G = 9.81;
-export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5 };
-let SCALE = 1, SLEEP = 0.04, STILL = 20, CRUSH = 1;
+export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002 };
+let SCALE = 1, SLEEP = 0.04, STILL = 20, CRUSH = 1, ADHERE = 0.002;
 
 // what moisture does (tuned against the real numbers in run3_step5_dry_damp_wet.md: dry soil about 30-35 deg, damp
 // stands steeper and comes in clods, soaked earth slumps to 15-20 deg and sticks to steel)
 export const MOIST = {   // (each measured by pouring 1200 grains on one spot, dev/test_grains.mjs: dry 32 deg, damp 43, wet the flattest)
   dry:  { mu: 0.45, muK: 0.38, coh: 0,    cohGap: 0,    clump: 0,    linkShare: 0,   linkK: 0,   linkBreak: 0,    plastic: 0,   stick: 0,    stickGap: 0,    visc: 0 },
-  damp: { mu: 0.8,  muK: 0.65, coh: 0.03, cohGap: 0.05, clump: 0.22, linkShare: 0.9, linkK: 0.9, linkBreak: 0.06, plastic: 0,   stick: 0.04, stickGap: 0.15, visc: 0 },
-  wet:  { mu: 0.05, muK: 0.03, coh: 0,    cohGap: 0.1,  clump: 0.25,  linkShare: 1,   linkK: 0.3, linkBreak: 0.12, plastic: 0.3, stick: 1,  stickGap: 1, visc: 0.15 },
+  damp: { mu: 0.8,  muK: 0.65, coh: 0.03, cohGap: 0.05, clump: 0.22, linkShare: 0.9, linkK: 0.9, linkBreak: 0.15, plastic: 0,   stick: 0.04, stickGap: 0.15, visc: 0 },
+  wet:  { mu: 0.05, muK: 0.03, coh: 0,    cohGap: 0.1,  clump: 0.25,  linkShare: 1,   linkK: 0.3, linkBreak: 0.35, plastic: 0.3, stick: 0.4,  stickGap: 1, visc: 0.15 },
 };
 
 const hu = (a, b, c, s) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791) ^ s; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -57,6 +59,22 @@ export class Grains {
     this.x[i] = this.ox[i] = x; this.y[i] = this.oy[i] = y; this.z[i] = this.oz[i] = z; this.vx[i] = this.vy[i] = this.vz[i] = 0;
     this.r[i] = r; this.w[i] = 1 / (r * r * r); this.seed[i] = seed >>> 0; this.clump[i] = -1;
     return i;
+  }
+  // the grains within reach of the steel this step (round the panels' middle, as far as the farthest corner)
+  findNear() {
+    if (!this.near || this.near.length < this.max) this.near = new Int32Array(this.max);
+    let cx = 0, cy = 0, cz = 0; const P = this.panels, m = P.length;
+    if (!m) { this.nNear = 0; return; }
+    if (this.shell) {   // the game's bucket: round its pin, as far as its farthest steel and a heap
+      const R = 2.2, R2 = R * R, [bx, by, bz] = this.shell.pos, { x, y, z } = this; let k = 0;
+      for (let i = 0; i < this.n; i++) { const dx = x[i] - bx, dy = y[i] - by, dz = z[i] - bz; if (dx * dx + dy * dy + dz * dz < R2) this.near[k++] = i; }
+      this.nNear = k; return;
+    }
+    for (const p of P) { cx += p.c[0] / m; cy += p.c[1] / m; cz += p.c[2] / m; }
+    let R = 0; for (const p of P) R = Math.max(R, Math.hypot(p.c[0] - cx, p.c[1] - cy, p.c[2] - cz) + Math.hypot(p.cut ? 1.2 : p.hu, p.cut ? 1.2 : p.hv) + p.th);
+    R += 0.3; const R2 = R * R, { x, y, z } = this; let k = 0;
+    for (let i = 0; i < this.n; i++) { const dx = x[i] - cx, dy = y[i] - cy, dz = z[i] - cz; if (dx * dx + dy * dy + dz * dz < R2) this.near[k++] = i; }
+    this.nNear = k;
   }
   // keep only the grains f(i) says (before makeClods: links are dropped)
   keep(f) {
@@ -117,7 +135,7 @@ export class Grains {
   }
   // one frame: sub small steps, each with iters passes over the contacts
   step(dt, sub = +(globalThis.GSUB || 2), iters = +(globalThis.GIT || 8)) {
-    const h = dt / sub; SCALE = TUNE.scale; SLEEP = TUNE.sleep; STILL = TUNE.still; CRUSH = TUNE.crush;
+    const h = dt / sub; SCALE = TUNE.scale; SLEEP = TUNE.sleep; STILL = TUNE.still; CRUSH = TUNE.crush; ADHERE = TUNE.adhere;
     for (let s = 0; s < sub; s++) {
       const n = this.n, { x, y, z, ox, oy, oz, vx, vy, vz } = this;
       for (let i = 0; i < n; i++) {   // move by what it carries and gravity
@@ -130,6 +148,7 @@ export class Grains {
       // sits, so the ones underneath are not shoved down by the weight of the ones on top and the heap doesn't sink
       for (let i = 0; i < n; i++) { this.ws[i] = this.w[i] * Math.exp(SCALE * Math.min(3, y[i] - this.groundY)); this.steel[i] = 0; this.touch[i] = 0; }
       this.unOverlap();
+      this.findNear();
       for (let it = 0; it < iters; it++) { this.solvePairs(); this.solveLinks(it === iters - 1); this.solveSteel(); }
       const ih = 1 / h, vmax = 12;
       for (let i = 0; i < n; i++) {
@@ -145,6 +164,7 @@ export class Grains {
       }
       if (this.k.visc > 0) this.thicken(this.k.visc);
       for (const p of this.panels) p.keep();
+      if (this.shell) this.shell.keep();
     }
   }
   // overlaps the grains already had at the start of the step are pushed apart without giving them speed (Macklin
@@ -220,6 +240,7 @@ export class Grains {
   }
   solveSteel() {
     const { x, y, z, ox, oy, oz, r } = this, n = this.n, k = this.k, gy = this.groundY, gm = this.groundMu;
+    if (this.shell) this.shell.collide(this, this.near, this.nNear);
     for (let i = 0; i < n; i++) {   // the ground: a flat floor with high friction (the grid takes over in the game)
       const pen = gy + r[i] - y[i];
       if (pen > 0) {
@@ -228,14 +249,17 @@ export class Grains {
         if (st > 1e-9) { const f = st < gm * pen ? 1 : Math.min(1, gm * 0.8 * pen / st); x[i] -= sx * f; z[i] -= sz * f; }
       }
     }
+    const near = this.near, nn0 = this.nNear;
     for (const P of this.panels) {
       const { c, u, v, n: nn, p } = P;
-      for (let i = 0; i < n; i++) {
+      for (let q = 0; q < nn0; q++) {
+        const i = near[q];
         const qx = x[i] - c[0], qy = y[i] - c[1], qz = z[i] - c[2];
         const a = qx * u[0] + qy * u[1] + qz * u[2]; if (a < -P.hu || a > P.hu) continue;
         const b = qx * v[0] + qy * v[1] + qz * v[2]; if (b < -P.hv || b > P.hv) continue;
         const hgt = qx * nn[0] + qy * nn[1] + qz * nn[2], ri = r[i];
         if (hgt < -P.th || hgt > ri * (1 + k.stickGap) + 1e-4) continue;
+        if (P.cut && !inPoly(P.cut, a, b)) continue;   // (after the near test: the outline test is the dear part)
         // where this point of steel was at the start of the step: the steel's own slip under the grain
         const px = p.c[0] + a * p.u[0] + b * p.v[0] + hgt * p.n[0], py = p.c[1] + a * p.u[1] + b * p.v[1] + hgt * p.n[1], pz = p.c[2] + a * p.u[2] + b * p.v[2] + hgt * p.n[2];
         const ex = c[0] + a * u[0] + b * v[0] + hgt * nn[0], ey = c[1] + a * u[1] + b * v[1] + hgt * nn[1], ez = c[2] + a * u[2] + b * v[2] + hgt * nn[2];
@@ -249,7 +273,7 @@ export class Grains {
           if (st > 1e-9) { const f = st < mu * pen ? 1 : Math.min(1, 0.8 * mu * pen / st); x[i] -= sx * f; y[i] -= sy * f; z[i] -= sz * f; }
         } else if (k.stick > 0) {   // a film of mud on the steel holds the grain against it
           const pull = (hgt - ri) * k.stick;
-          x[i] -= nn[0] * pull; y[i] -= nn[1] * pull; z[i] -= nn[2] * pull;
+          x[i] -= nn[0] * pull; y[i] -= nn[1] * pull; z[i] -= nn[2] * pull; ox[i] -= nn[0] * pull; oy[i] -= nn[1] * pull; oz[i] -= nn[2] * pull;
         }
       }
     }
@@ -312,15 +336,148 @@ export class Bucket {
 // operator shakes it off), then the moisture's clods made in the dirt as it sits. Returns how many grains.
 export const CARRY = -0.8;
 export function loadBucket(gr, bk, R = 0.045, seed = 7, moist = 'damp') {
-  bk.ang = CARRY; for (const p of bk.panels()) p.p = null; bk.place();
-  gr.n = 0; gr.nl = 0; gr.broken = 0; gr.setMoisture('dry'); gr.panels = bk.panels();
-  fillBucket(gr, bk, R, 0.55, seed);
+  bk.ang = bk.fillPoints ? CARRY_SHELL : CARRY; for (const p of bk.panels()) p.p = null; bk.place();
+  gr.n = 0; gr.nl = 0; gr.broken = 0; gr.setMoisture('dry'); gr.panels = bk.panels(); gr.shell = bk.collide ? bk : null; if (bk.keep) bk.keep();
+  if (bk.fillPoints) { let k = 0; for (const p of bk.fillPoints(R)) { k++; gr.add(p[0] + (hu(k, 1, seed, 9) - 0.5) * 0.3 * R, p[1], p[2] + (hu(k, 2, seed, 9) - 0.5) * 0.3 * R, R * (0.8 + 0.4 * hu(k, 3, seed, 9)), Math.imul(k, 2654435761) ^ seed); } }
+  else fillBucket(gr, bk, R, 0.55, seed);
   for (let f = 0; f < 50; f++) gr.step(1 / 60);
-  gr.keep((i) => bk.holds(gr.x[i], gr.y[i], gr.z[i]) && gr.y[i] > bk.toWorld(0, 0, 0)[1] - 0.6);
+  gr.keep((i) => bk.holds(gr.x[i], gr.y[i], gr.z[i]));
   for (let i = 0; i < gr.n; i++) gr.vx[i] = gr.vy[i] = gr.vz[i] = 0;
   gr.setMoisture(moist); gr.makeClods(); gr.broken = 0;
   return gr.n;
 }
+// a line cut into n even pieces (n + 1 points)
+function resample(pts, n) {
+  const d = [0]; for (let k = 1; k < pts.length; k++) d.push(d[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+  const out = []; let k = 1;
+  for (let i = 0; i <= n; i++) {
+    const t = d[d.length - 1] * i / n; while (k < d.length - 1 && d[k] < t) k++;
+    const f = (t - d[k - 1]) / ((d[k] - d[k - 1]) || 1); out.push([pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * f, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * f]);
+  }
+  return out;
+}
+// point in a polygon (any shape), by counting crossings
+export function inPoly(poly, x, y) {
+  let ins = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
+
+// the game's bucket (bucketProfile in js/dirt.js): its curved back drawn as a line seen from the side, the mouth from
+// the back's top edge to the lip, a width across. For the grains the inside of the back is a row of steel strips, one a
+// segment of the line, and each side plate is a sheet cut to the bucket's outline. Its own frame: (bx, by) as the
+// profile has them (pin at 0, teeth along +x, the mouth facing -y), z across. ang turns it about the pin (world =
+// pos + the profile turned by ang): CARRY_SHELL holds the mouth up, a dump turns it on until the mouth faces down.
+// one bucket for the lab and the tests: the game's (the default) or the old box (box = true); where it hangs and how
+// it dumps: from its carry angle, turned at CURL rad/s until its end angle
+export const CURL = 1.4;
+export function makeBucket(box = false) {
+  const bk = box ? new Bucket() : new ShellBucket();
+  bk.pos = box ? [0, 2.4, 0] : [0, 3.0, 0]; bk.carry = box ? CARRY : CARRY_SHELL; bk.end = box ? 2.1 : DUMP_SHELL;
+  return bk;
+}
+export const dumpAngle = (bk, t) => Math.min(bk.end, bk.carry + t * CURL);
+export const CARRY_SHELL = Math.PI - 0.35, DUMP_SHELL = 2 * Math.PI - 0.55;
+export class ShellBucket {
+  constructor(prof = bucketProfile()) {
+    this.prof = prof; this.W = prof.width; this.inner = prof.inner; this.outer = prof.outer;
+    this.cav = prof.inner.concat([prof.inner[0]]);                 // the hollow: the inside line, closed by the mouth
+    let cx = 0, cy = 0; for (const [x, y] of prof.inner) { cx += x / prof.inner.length; cy += y / prof.inner.length; }
+    this.mid = [cx, cy];
+    const E1 = prof.inner[0], E2 = prof.inner[prof.inner.length - 1], mx = E2[0] - E1[0], my = E2[1] - E1[1], ml = Math.hypot(mx, my);
+    let nx = my / ml, ny = -mx / ml; if ((cx - E1[0]) * nx + (cy - E1[1]) * ny > 0) { nx = -nx; ny = -ny; }
+    this.E1 = E1; this.E2 = E2; this.mouth = [mx / ml, my / ml, ml]; this.nOut = [nx, ny];   // out of the mouth
+    // the back as a distance map (side view, 2 cm squares): how far each square is from the steel (the 5 cm shell
+    // between the inside and outside lines, closed at both ends), below 0 inside the steel, and which way is out of it.
+    // A grain then needs one look-up a pass, not a test against every piece of the curve (built once)
+    const solid = prof.outer.concat(prof.inner.slice().reverse()), D = 0.02;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of solid) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    x0 -= 0.25; y0 -= 0.25; x1 += 0.25; y1 += 0.25;
+    const NX = Math.ceil((x1 - x0) / D) + 1, NY = Math.ceil((y1 - y0) / D) + 1, sd = new Float32Array(NX * NY), gx = new Float32Array(NX * NY), gy = new Float32Array(NX * NY);
+    for (let b = 0; b < NY; b++) for (let a = 0; a < NX; a++) {
+      const px = x0 + a * D, py = y0 + b * D; let best = 1e9, nx = 0, ny = 1;
+      for (let k = 0; k < solid.length; k++) {
+        const [ax, ay] = solid[k], [bx, by] = solid[(k + 1) % solid.length], ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey || 1e-9;
+        const t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / l2)), qx = px - (ax + ex * t), qy = py - (ay + ey * t), d2 = qx * qx + qy * qy;
+        if (d2 < best) { best = d2; const d = Math.sqrt(d2) || 1e-9; nx = qx / d; ny = qy / d; }
+      }
+      const inside = inPoly(solid, px, py), d = Math.sqrt(best), o = b * NX + a;
+      sd[o] = inside ? -d : d; gx[o] = inside ? -nx : nx; gy[o] = inside ? -ny : ny;
+    }
+    this.map = { x0, y0, D, NX, NY, sd, gx, gy };
+    // the side plates: cut to the outline (in the panel's own (u = bx, v = by) coordinates, from the centre)
+    const cut = prof.outer.concat(prof.teeth.slice(1, 2)).map(([x, y]) => [x - cx, y - cy]);
+    this.sideA = new Panel(3, 3, 0.12); this.sideA.cut = cut;
+    this.sideB = new Panel(3, 3, 0.12); this.sideB.cut = cut.map(([a, b]) => [a, -b]);   // (its v runs the other way)
+    this.ang = CARRY_SHELL; this.pos = [0, 2.6, 0];
+    this.place();
+  }
+  panels() { return [this.sideA, this.sideB]; }
+  keep() { this.angPrev = this.ang; this.posPrev = this.pos.slice(); }
+  // the back against the grains near it (one look-up each): pushed out of the steel, friction against the steel's own
+  // move this step, and (wet) a film of mud holding a grain against it
+  collide(gr, near, nNear) {
+    const M = this.map, { x, y, z, ox, oy, oz, r } = gr, k = gr.k, W2 = this.W / 2;
+    if (this.angPrev === undefined) this.keep();
+    const c = Math.cos(this.ang), s = Math.sin(this.ang), cp = Math.cos(this.angPrev), sp = Math.sin(this.angPrev);
+    const [px0, py0] = this.pos, [qx0, qy0] = this.posPrev, mu = 0.55 + k.stick, gap = k.stickGap;
+    for (let q = 0; q < nNear; q++) {
+      const i = near[q]; if (Math.abs(z[i] - this.pos[2]) > W2 + r[i]) continue;
+      const dx = x[i] - px0, dy = y[i] - py0, bx = dx * c + dy * s, by = -dx * s + dy * c;   // into the bucket's own frame
+      const fa = (bx - M.x0) / M.D, fb = (by - M.y0) / M.D;
+      if (fa < 0 || fb < 0 || fa >= M.NX - 1 || fb >= M.NY - 1) continue;
+      const a0 = fa | 0, b0 = fb | 0, ta = fa - a0, tb = fb - b0, o = b0 * M.NX + a0;
+      const d = (M.sd[o] * (1 - ta) + M.sd[o + 1] * ta) * (1 - tb) + (M.sd[o + M.NX] * (1 - ta) + M.sd[o + M.NX + 1] * ta) * tb;
+      const ri = r[i]; if (d > ri * (1 + gap) + 1e-4) continue;
+      const oc = ta < 0.5 ? (tb < 0.5 ? o : o + M.NX) : (tb < 0.5 ? o + 1 : o + M.NX + 1);
+      const lnx = M.gx[oc], lny = M.gy[oc], nx = lnx * c - lny * s, ny = lnx * s + lny * c;   // out of the steel, in the world
+      gr.steel[i] = 1;
+      if (d < ri) {
+        const pen = ri - d; x[i] += nx * pen; y[i] += ny * pen;
+        // the steel's own move under this grain this step: its point now minus the same point at the step's start
+        const wx = px0 + bx * c - by * s - (qx0 + bx * cp - by * sp), wy = py0 + bx * s + by * c - (qy0 + bx * sp + by * cp);
+        let sx = (x[i] - ox[i]) - wx, sy = (y[i] - oy[i]) - wy, sz = z[i] - oz[i];
+        const sn = sx * nx + sy * ny; sx -= sn * nx; sy -= sn * ny;
+        const st = Math.sqrt(sx * sx + sy * sy + sz * sz);
+        if (st > 1e-9) { const f = st < mu * pen ? 1 : Math.min(1, 0.8 * mu * pen / st); x[i] -= sx * f; y[i] -= sy * f; z[i] -= sz * f; }
+      } else if (k.stick > 0) {
+        // a film of mud: pulling away from the steel is resisted up to its strength (ADHERE a pass), so a skin of mud
+        // stays and drops off in lumps once the weight hanging on it is more than it holds; it never springs back
+        const wx = px0 + bx * c - by * s - (qx0 + bx * cp - by * sp), wy = py0 + bx * s + by * c - (qy0 + bx * sp + by * cp);
+        const away = ((x[i] - ox[i]) - wx) * nx + ((y[i] - oy[i]) - wy) * ny;
+        if (away > 0) { const f = Math.min(away, ADHERE * k.stick); x[i] -= nx * f; y[i] -= ny * f; }
+      }
+    }
+  }
+  toWorld(bx, by, z = 0) { const c = Math.cos(this.ang), s = Math.sin(this.ang); return [this.pos[0] + bx * c - by * s, this.pos[1] + bx * s + by * c, this.pos[2] + z]; }
+  dir(bx, by, z = 0) { const c = Math.cos(this.ang), s = Math.sin(this.ang); return [bx * c - by * s, bx * s + by * c, z]; }
+  local(x, y) { const c = Math.cos(this.ang), s = Math.sin(this.ang), dx = x - this.pos[0], dy = y - this.pos[1]; return [dx * c + dy * s, -dx * s + dy * c]; }
+  place() {
+    const [cx, cy] = this.mid;
+    this.sideA.set(this.toWorld(cx, cy, -this.W / 2), this.dir(1, 0), this.dir(0, 1), [0, 0, 1]);
+    this.sideB.set(this.toWorld(cx, cy, this.W / 2), this.dir(1, 0), this.dir(0, -1), [0, 0, -1]);
+  }
+  // inside the hollow, or heaped up to 0.45 m out of the mouth (between the side plates)
+  holds(x, y, z) {
+    if (Math.abs(z - this.pos[2]) > this.W / 2) return false;
+    const [bx, by] = this.local(x, y);
+    if (inPoly(this.cav, bx, by)) return true;
+    const rx = bx - this.E1[0], ry = by - this.E1[1], along = rx * this.mouth[0] + ry * this.mouth[1], out = rx * this.nOut[0] + ry * this.nOut[1];
+    return out > 0 && out < 0.45 && along > 0 && along < this.mouth[2];
+  }
+  // points to start grains on: the hollow and a heap over the mouth, a lattice 2R*0.98 apart
+  fillPoints(R) {
+    const pts = [], sp = 2 * R * 0.98, W = this.W;
+    for (let by = -0.4; by < 1.3; by += sp * 0.87) for (let bx = -0.4; bx < 1.7; bx += sp) for (let z = -W / 2 + R; z < W / 2 - R; z += sp) {
+      if (this.holds(...this.toWorld(bx, by, z).slice(0, 2), this.pos[2] + z)) pts.push(this.toWorld(bx, by, z));
+    }
+    return pts;
+  }
+}
+
 // fill a bucket heaped with grains of about R (radius), each 80-120% of it; returns how many
 export function fillBucket(gr, bk, R = 0.04, heap = 0.25, seed = 1) {
   const L = bk.L, H = bk.H, W = bk.W, sp = 2 * R * 0.98;
