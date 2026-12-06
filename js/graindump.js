@@ -6,9 +6,9 @@
 // when it curls back up go back into its load (wet dirt sticks: the chip's mud grip holds some in).
 // Everything about merging, popcorn and lone grains is the truck tip's (js/graintip.js); this file changes its hooks:
 // where the steel is, the ground the chip sees (a truck box's dirt counts as ground there) and where a grain merges.
-import { Grains, ShellBucket, MOIST } from './grains.js?b=4e35f59e34';
-import { GpuGrains } from './grainsgpu.js?b=4e35f59e34';
-import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=4e35f59e34';
+import { Grains, ShellBucket, MOIST } from './grains.js?b=1e8a61834e';
+import { GpuGrains } from './grainsgpu.js?b=1e8a61834e';
+import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=1e8a61834e';
 
 const D2R = Math.PI / 180;
 // window: the ground the chip sees, a square this many metres round the bucket; maxAge: every grain merged by then;
@@ -20,6 +20,8 @@ const D2R = Math.PI / 180;
 export const GRAINDUMP = { window: 14, maxAge: 15, back: 0.3, reach: 12, stick: { dry: 0, damp: 0, wet: 0.06 } };
 
 // a vertical-axis turn by a (the game's heading: x' = x cos a + z sin a, z' = -x sin a + z cos a)
+const Q_MASS = +(new URLSearchParams(location.search).get('gdmass') || 2.4);
+const TINT = { r: 0.30, g: 0.20, b: 0.12, isColor: true };
 const curledBack = (bk) => !!bk.contact || bk.mouthUpWorld() > GRAINDUMP.back;
 const turn = (x, z, a) => { const c = Math.cos(a), s = Math.sin(a); return [x * c + z * s, -x * s + z * c]; };
 
@@ -80,7 +82,9 @@ export class GrainDump extends GrainTip {
     let sum = 0; for (let i = 0; i < n; i++) sum += vol[i];
     if (Math.abs(sum - took) > 1e-12 * Math.max(1, took)) { const f = took / sum; for (let i = 0; i < n; i++) vol[i] *= f; }
     this.sum.dumps++; this.sum.took += took / (1 - st);
-    this.lift = 1.35; this.clodShare = 0.3;   // (mostly crumbs: a dump falls as one crumbly mass, not a chain of lumps; the owner 6 Dec)
+    // (drawn as one mass: each grain one big lump, 2.4 times its size, so they overlap into one torn sheet of dirt as in the
+    // real dumps; medium brown. "Should look like mud, not beads": the owner 6 Dec, QUESTIONS_DUMPLOOK.md)
+    this.lift = 1.45; this.clodShare = 1; this.mass = Q_MASS; this.tint = TINT;   // (mostly crumbs: a dump falls as one crumbly mass, not a chain of lumps; the owner 6 Dec)
     this.truck = bk; this.g = g; bk.dumpHeld = took; this.vol = vol; this.top = top; this.sand = sand; this.left = took;   // (dumpHeld: the operator waits for what is still in the bucket)
     // a truck within reach whose box is down: its plates are steel too, and its dirt is ground for the chip
     this.tr = null; this.plates = null; let best = GRAINDUMP.reach;

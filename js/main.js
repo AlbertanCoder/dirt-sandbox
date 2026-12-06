@@ -2,37 +2,37 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=4e35f59e34';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=4e35f59e34';
-import { rigFromGltf, Excavator } from './excavator.js?b=4e35f59e34';
-import { AutoOperator } from './operator.js?b=4e35f59e34';
-import { Controls } from './controls.js?b=4e35f59e34';
-import { TouchUI } from './touch.js?b=4e35f59e34';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=4e35f59e34';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=4e35f59e34';
-import { makeHoses } from './hoses.js?b=4e35f59e34';
-import { makeTracks } from './tracks.js?b=4e35f59e34';
-import { makeTyres, RIDE } from './tyres.js?b=4e35f59e34';
-import { cakeMud } from './grime.js?b=4e35f59e34';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=4e35f59e34';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=4e35f59e34';
-import { makeBite } from './bite.js?b=4e35f59e34';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=4e35f59e34';
-import { makeTumble } from './tumble.js?b=4e35f59e34';
-import { makeStreaks } from './pour.js?b=4e35f59e34';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=4e35f59e34';
-import { makePileSkin } from './pileskin.js?b=4e35f59e34';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=1e8a61834e';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=1e8a61834e';
+import { rigFromGltf, Excavator } from './excavator.js?b=1e8a61834e';
+import { AutoOperator } from './operator.js?b=1e8a61834e';
+import { Controls } from './controls.js?b=1e8a61834e';
+import { TouchUI } from './touch.js?b=1e8a61834e';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=1e8a61834e';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=1e8a61834e';
+import { makeHoses } from './hoses.js?b=1e8a61834e';
+import { makeTracks } from './tracks.js?b=1e8a61834e';
+import { makeTyres, RIDE } from './tyres.js?b=1e8a61834e';
+import { cakeMud } from './grime.js?b=1e8a61834e';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=1e8a61834e';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=1e8a61834e';
+import { makeBite } from './bite.js?b=1e8a61834e';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=1e8a61834e';
+import { makeTumble } from './tumble.js?b=1e8a61834e';
+import { makeStreaks } from './pour.js?b=1e8a61834e';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=1e8a61834e';
+import { makePileSkin } from './pileskin.js?b=1e8a61834e';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=4e35f59e34';
-import { ExEngine, TruckEngine } from './engine.js?b=4e35f59e34';
-import { makeSmoke, makeDust } from './smoke.js?b=4e35f59e34';
-import { JobSite } from './jobsite.js?b=4e35f59e34';
-import { Fleet, TRIP_S } from './fleet.js?b=4e35f59e34';
-import { Menu } from './menu.js?b=4e35f59e34';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=4e35f59e34';
-import { rock, unrock, clearRock } from './rock.js?b=4e35f59e34';
-import { repaintTrackFrames } from './trackframe.js?b=4e35f59e34';
-import { Steel } from './collide.js?b=4e35f59e34';
+import { Sounds } from './audio.js?b=1e8a61834e';
+import { ExEngine, TruckEngine } from './engine.js?b=1e8a61834e';
+import { makeSmoke, makeDust } from './smoke.js?b=1e8a61834e';
+import { JobSite } from './jobsite.js?b=1e8a61834e';
+import { Fleet, TRIP_S } from './fleet.js?b=1e8a61834e';
+import { Menu } from './menu.js?b=1e8a61834e';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=1e8a61834e';
+import { rock, unrock, clearRock } from './rock.js?b=1e8a61834e';
+import { repaintTrackFrames } from './trackframe.js?b=1e8a61834e';
+import { Steel } from './collide.js?b=1e8a61834e';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -609,7 +609,7 @@ const grounds = [grid, yard, piles];   // falling dirt lands on whichever of the
 // (WebGPU), or once the chip is lost (a phone putting the page to sleep), the old tip carries on by itself
 const GT_ON = Q.get('grains') !== '0' && !!navigator.gpu;
 let grainTip = null, grainDump = null, grainAcc = 0, dumpAcc = 0;   // (the truck's tip, the bucket's dump)
-if (GT_ON) Promise.all([import('./graintip.js?b=4e35f59e34'), import('./grainsgpu.js?b=4e35f59e34'), import('./graindump.js?b=4e35f59e34')]).then(async ([gt, gg, gd]) => {
+if (GT_ON) Promise.all([import('./graintip.js?b=1e8a61834e'), import('./grainsgpu.js?b=1e8a61834e'), import('./graindump.js?b=1e8a61834e')]).then(async ([gt, gg, gd]) => {
   const dev = await gg.gpuDevice(); if (!dev) return;
   try { gg.gpuPrograms(dev); } catch (e) { console.warn('grains off:', e); return; }   // (built now: the first tip or dump starts without a stall)
   if (Q.has('gtrelax')) gg.GPU_TUNE.relax = Math.min(2, Math.max(0.5, +Q.get('gtrelax') || 1.5)); if (Q.has('gtiters')) gg.GPU_TUNE.iters = Math.min(32, Math.max(2, +Q.get('gtiters') || 8));   // (tests: the chip solver's settings)
@@ -723,7 +723,7 @@ const GT_CLODS = { dry: 0.05, damp: 0.16, wet: 0.22, mud: 0.22 }, GT_TET = [[1, 
 let gtCache = [null, null];   // (the truck tip's, the bucket dump's)
 function grainTipCache(gt) {
   const g = gt.g, clodK = (GT_CLODS[gt.moist] ?? 0.16) * (gt.clodShare ?? 1), hu = (i, s) => { let h = Math.imul(i + 1, 2654435761) ^ Math.imul(s, 40503); h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
-  const NC = Q.has('gtcrumbs') ? Math.min(4, Math.max(1, +Q.get('gtcrumbs') || 1)) : 4;   // (tests: crumbs a grain)
+  const NC = gt.mass ? 1 : Q.has('gtcrumbs') ? Math.min(4, Math.max(1, +Q.get('gtcrumbs') || 1)) : 4;   // (tests: crumbs a grain; mass: one big lump a grain)
   let E = 0; for (let i = 0; i < g.n; i++) E += hu(i, 21) < clodK || NC === 1 ? 1 : NC;
   const own = new Int32Array(E), mk = new Uint8Array(E), off = new Float32Array(3 * E), rs = new Float32Array(9 * E), col = new Float32Array(3 * E), _q2 = new THREE.Quaternion();
   let e = 0;
@@ -731,11 +731,11 @@ function grainTipCache(gt) {
     own[e] = i; mk[e] = k; off[3 * e] = ox; off[3 * e + 1] = oy; off[3 * e + 2] = oz;
     _s.set(sx, sy, sz); _M.compose(_p.set(0, 0, 0), q, _s); const m = _M.elements;
     rs.set([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]], 9 * e);
-    const v = gt.vol[i] || 1; looseMix(_c, gt.top[i] / v, gt.sand[i] / v).multiplyScalar(w);
+    const v = gt.vol[i] || 1; looseMix(_c, gt.top[i] / v, gt.sand[i] / v); if (gt.tint) _c.lerp(gt.tint, 0.6); _c.multiplyScalar(w);
     col[3 * e] = _c.r; col[3 * e + 1] = _c.g; col[3 * e + 2] = _c.b; e++;
   };
   for (let i = 0; i < g.n; i++) {
-    const r = g.r[i] * 1.35, shade = (gt.lift || 1) * (0.62 + 0.25 * hu(i, 4));   // (lift: the bucket dump's, near the box dirt's own shade; darker read as "wet and soggy", the owner 6 Dec)
+    const r = g.r[i] * (gt.mass || 1.35), shade = (gt.lift || 1) * (0.62 + 0.25 * hu(i, 4));   // (lift: the bucket dump's, near the box dirt's own shade; darker read as "wet and soggy", the owner 6 Dec)
     _q.setFromEuler(_e.set(hu(i, 1) * 6.28, hu(i, 2) * 6.28, hu(i, 6) * 6.28));
     if (hu(i, 21) < clodK || NC === 1) {   // a clod: one whole lump, fist to football size
       const cr = r * (0.7 + 0.6 * hu(i, 22));
@@ -1831,12 +1831,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=4e35f59e34`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=1e8a61834e`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=4e35f59e34`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=1e8a61834e`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=4e35f59e34`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=4e35f59e34`), loadGlb(`./assets/${files.rocktruck}?b=4e35f59e34`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=1e8a61834e`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=1e8a61834e`), loadGlb(`./assets/${files.rocktruck}?b=1e8a61834e`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) { bucket = new Bucket(bucketProfile(gameData.bucket_interior)); if (grainDump) grainDump.shell(bucket.prof); }
