@@ -6,9 +6,9 @@
 // when it curls back up go back into its load (wet dirt sticks: the chip's mud grip holds some in).
 // Everything about merging, popcorn and lone grains is the truck tip's (js/graintip.js); this file changes its hooks:
 // where the steel is, the ground the chip sees (a truck box's dirt counts as ground there) and where a grain merges.
-import { Grains, ShellBucket, MOIST } from './grains.js?b=b41c63578c';
-import { GpuGrains } from './grainsgpu.js?b=b41c63578c';
-import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=b41c63578c';
+import { Grains, ShellBucket, MOIST } from './grains.js?b=4e35f59e34';
+import { GpuGrains } from './grainsgpu.js?b=4e35f59e34';
+import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=4e35f59e34';
 
 const D2R = Math.PI / 180;
 // window: the ground the chip sees, a square this many metres round the bucket; maxAge: every grain merged by then;
@@ -80,7 +80,8 @@ export class GrainDump extends GrainTip {
     let sum = 0; for (let i = 0; i < n; i++) sum += vol[i];
     if (Math.abs(sum - took) > 1e-12 * Math.max(1, took)) { const f = took / sum; for (let i = 0; i < n; i++) vol[i] *= f; }
     this.sum.dumps++; this.sum.took += took / (1 - st);
-    this.lift = 1.35; this.truck = bk; this.g = g; bk.dumpHeld = took; this.vol = vol; this.top = top; this.sand = sand; this.left = took;   // (dumpHeld: the operator waits for what is still in the bucket)
+    this.lift = 1.35; this.clodShare = 0.3;   // (mostly crumbs: a dump falls as one crumbly mass, not a chain of lumps; the owner 6 Dec)
+    this.truck = bk; this.g = g; bk.dumpHeld = took; this.vol = vol; this.top = top; this.sand = sand; this.left = took;   // (dumpHeld: the operator waits for what is still in the bucket)
     // a truck within reach whose box is down: its plates are steel too, and its dirt is ground for the chip
     this.tr = null; this.plates = null; let best = GRAINDUMP.reach;
     for (const t of (this.game.trucks ? this.game.trucks() : [])) {
