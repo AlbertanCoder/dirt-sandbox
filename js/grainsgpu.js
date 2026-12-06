@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=481f69906a';
+import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=659eca17ad';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -18,7 +18,10 @@ const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // dry dump's heap to 29 deg (real dry loose soil: 30-35), measured by dev/check_grains_gpu.mjs. (Settling the grains one
 // after another in alternating groups of cells, as the core does, was tried: it lowered every contact's grip and the
 // heap ran flat, so the pushes stay all at once, averaged.)
-export const GPU_TUNE = { mu: 1.6, relax: 1.5, iters: 8, sub: 0, sleepK: 1, ease: 'avpl' };
+// sep: the contacts averaged on their own, apart from moisture's pull and the clod links (see solve)
+export const GPU_TUNE = { mu: 1.6, relax: 1.5, iters: 8, sub: 0, sleepK: 1, ease: 'avpl', sep: 1 };
+// the at-rest limit is for a grain this size here (the chip's tuned size, 5.6 cm grains): it grows with the grain (SLEEP_R0)
+const GPU_SLEEP_R0 = 0.028;
 
 export async function gpuDevice() {
   try {
@@ -43,6 +46,7 @@ struct P {
   map: vec4f,   // x0, y0, D, NX
   map2: vec4f,  // NY, out base (where "out" positions go), last pass (1/0), relax
   x: vec4f,     // flat steel plates (the truck's box): how many, this small step's start and end as a share of the frame, their grip (x1 normally)
+  y: vec4f,     // 1: the contacts averaged on their own (moisture's pull and the clod links apart); 0 spare x3
 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> V: array<vec4f>;        // posA | posB | prev | vel | velB | tmp
@@ -77,7 +81,7 @@ fn hashOf(c: vec3i) -> u32 {
   q = vec4f(q.xyz + v.xyz * p.b.x, q.w);
   V[i] = q; V[VEL() + i] = v;
   F[i] = o.w * exp(p.f.z * min(${STACK_H}, q.y - p.f.w));   // a stack holds: lower grains count heavier (up to a heap's height)
-  I[i] = I[i] & ~3;                                  // touch and steel cleared (the at-rest count kept)
+  I[i] = I[i] & ~7;                                  // touch, steel and held-from-below cleared (the at-rest count kept)
 }
 @compute @workgroup_size(${WG}) fn clearCells(@builtin(global_invocation_id) id: vec3u) {
   if (id.x > u32(p.a.y)) { return; }
@@ -146,20 +150,20 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
   let IN = u32(p.a.w); let OUT = u32(p.map2.y); let last = p.map2.z > 0.5;
   let pi = V[IN + i]; let oi = V[PREV() + i].xyz; let ri = pi.w; let wsi = F[i]; let wi = V[PREV() + i].w;
   let mu = p.c.x; let muK = p.c.y; let coh = p.c.z; let gap = p.c.w;
-  var corr = vec3f(0.0); var cnt = 0.0; var flags = I[i];
+  var corr = vec3f(0.0); var cnt = 0.0; var corrB = vec3f(0.0); var cntB = 0.0; var flags = I[i];
   for (var s = 0u; s < ${NB}u; s++) {
       let jj = I[NBR() + i * ${NB}u + s]; if (jj < 0) { break; } let j = u32(jj);
       let pj = V[IN + j]; let dv = pi.xyz - pj.xyz; let dist = max(length(dv), 1e-6); let rr = ri + pj.w;
       let ai = wsi / (wsi + F[j]); let nrm = dv / dist;
       if (dist < rr) {
-        let pen = rr - dist; flags = flags | 1;
+        let pen = rr - dist; flags = flags | select(1, 5, nrm.y > 0.3);   // (4: a grain under it holds it up)
         var dc = nrm * pen * ai;
         var sl = (pi.xyz - oi) - (pj.xyz - V[PREV() + j].xyz); sl -= dot(sl, nrm) * nrm;
         let st = length(sl);
         if (st > 1e-9) { var f = 1.0; if (st >= mu * pen) { f = min(1.0, muK * pen / st); } dc -= sl * f * ai; }
         corr += dc; cnt += 1.0;
       } else if (coh > 0.0 && dist < rr * (1.0 + gap)) {
-        corr -= nrm * (dist - rr) * coh * ai; cnt += 1.0;
+        corrB -= nrm * (dist - rr) * coh * ai; cntB += 1.0;
       }
   }
   // the clod's links: hold together; crack when pulled too far or crushed; wet clay sets in its new length
@@ -169,13 +173,15 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
     let strain = (dist - rest) / rest;
     if (strain > p.d.y || strain < -p.d.w * p.d.y) { I[li] = -1; continue; }
     if (last && p.d.z > 0.0) { F[REST() + i * ${L}u + k] = rest + (dist - rest) * p.d.z; }
-    if (dist > rest) { let wj = V[PREV() + u32(j)].w; corr -= dv / dist * (dist - rest) * p.d.x * wi / (wi + wj); cnt += 1.0; }
+    if (dist > rest) { let wj = V[PREV() + u32(j)].w; corrB -= dv / dist * (dist - rest) * p.d.x * wi / (wi + wj); cntB += 1.0; }
   }
-  var q = pi.xyz + corr / max(1.0, cnt) * p.map2.w;
+  // (averaged together, a grain held by links and moisture's pull had its contacts' friction shared out among them
+  // too: the more it was held, the less it gripped, and damp ran flatter than dry)
+  var q = pi.xyz + select((corr + corrB) / max(1.0, cnt + cntB), corr / max(1.0, cnt) + corrB / max(1.0, cntB), p.y.x > 0.5) * p.map2.w;
   // the ground: flat, gripping
   let gp = p.f.w + ri - q.y;
   if (gp > 0.0) {
-    q.y += gp; flags = flags | 1;
+    q.y += gp; flags = flags | 5;
     let sx = q.x - oi.x; let sz = q.z - oi.z; let st = sqrt(sx * sx + sz * sz);
     if (st > 1e-9) { var f = 1.0; if (st >= p.g.x * gp) { f = min(1.0, p.g.x * 0.8 * gp / st); } q.x -= sx * f; q.z -= sz * f; }
   }
@@ -250,7 +256,9 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
   var v = (q.xyz - o.xyz) / p.b.x; let sp = length(v);
   if (sp > p.g.z) { v *= p.g.z / sp; }
   var fl = I[i]; var slow = fl >> 8;
-  if (sp < p.f.x && (fl & 1) != 0 && (fl & 2) == 0) { slow = min(slow + 1, 255); } else { slow = 0; }
+  // (the at-rest limit is per metre of radius: see SLEEP_R0. Only held up from below: that limit is above the speed
+  // gravity gives in one small step, so a grain whose support was dug or merged away would hang asleep in the air)
+  if (sp < p.f.x * q.w && (fl & 4) != 0 && (fl & 2) == 0) { slow = min(slow + 1, 255); } else { slow = 0; }
   I[i] = (fl & 255) | (slow << 8);
   if (f32(slow) >= p.f.y) { V[i] = vec4f(o.xyz, q.w); V[VEL() + i] = vec4f(0.0); return; }
   V[VEL() + i] = vec4f(v * 0.999, 0.0);
@@ -327,7 +335,7 @@ export class GpuGrains {
     this.sub = GPU_TUNE.sub || Math.max(2, Math.ceil(7 / 60 / (0.7 * rmean))); this.iters = GPU_TUNE.iters & ~1;
     // the extra friction is for grains finer than the core version's 9 cm (where its own numbers give real heaps):
     // all of it at 5.6 cm (whose heaps came out too flat without it), none at 9 cm and up (the truck's 12 cm grains)
-    this.muK = 1 + (GPU_TUNE.mu - 1) * Math.min(1, Math.max(0, (0.045 - rmean) / (0.045 - 0.028)));   // (even: the last pass lands in posA)
+    this.muK = GPU_TUNE.muAll ? GPU_TUNE.mu : 1 + (GPU_TUNE.mu - 1) * Math.min(1, Math.max(0, (0.045 - rmean) / (0.045 - 0.028)));   // (even: the last pass lands in posA)
     this.ubuf = null; this.groups = [];   // one uniform block (and bind group) per dispatch, all in one buffer
     this.map = { x0: map ? map.x0 : 0, y0: map ? map.y0 : 0, D: map ? map.D : 1, NX, NY };
     this.angPrev = bk ? bk.ang : 0; this.posPrev = bk ? bk.pos.slice() : [0, 0, 0];
@@ -353,12 +361,13 @@ export class GpuGrains {
       k.mu * this.muK, k.muK * this.muK, k.coh, k.cohGap,
       k.linkK, k.linkBreak, k.plastic, TUNE.crush,
       k.stick, k.stickGap, k.visc, adhere,
-      TUNE.sleep * GPU_TUNE.sleepK, TUNE.still, TUNE.scale, 0,
+      TUNE.sleep * GPU_TUNE.sleepK * (k.rest ?? 1) * TUNE.restK / GPU_SLEEP_R0, TUNE.still, TUNE.scale, 0,
       0.9, this.bk ? this.bk.W / 2 : 0, 12, this.bk && this.bk.map ? 1 : 0,
       ...bpos, ...bprev,
       this.map.x0, this.map.y0, this.map.D, this.map.NX,
       this.map.NY, OUT, it === this.iters - 1 ? 1 : 0, GPU_TUNE.relax,
       this.plates.length, s / this.sub, (s + 1) / this.sub, GPU_TUNE.pmu ?? 1,
+      GPU_TUNE.sep ? 1 : 0, 0, 0, 0,
     ];
   }
   ensure(count) {   // uniform blocks 256 bytes apart (the alignment every device allows)
@@ -366,7 +375,7 @@ export class GpuGrains {
     if (this.ubuf) this.ubuf.destroy();
     this.ubuf = this.dev.createBuffer({ size: count * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.groups = [];
-    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 192 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
+    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 208 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
   }
   // one frame (1/60 s) of physics; the bucket's pose at the frame's end (its start is the last call's)
   step() {

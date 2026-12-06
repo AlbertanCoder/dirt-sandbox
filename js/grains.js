@@ -13,25 +13,34 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=481f69906a';
+import { bucketProfile } from './dirt.js?b=659eca17ad';
 
 const G = 9.81;
-export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002 };
-let SCALE = 1, SLEEP = 0.04, STILL = 20, CRUSH = 1, ADHERE = 0.002;
+export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002, restK: 1 };
+// the at-rest limit is for a grain this size (m, radius; the core's tuned size): a bigger grain's small steps are longer
+// and its leftover creep faster in proportion, so the limit grows with it (else a heap of bigger grains creeps flatter)
+export const SLEEP_R0 = 0.03;   // (0.045, the size it was first tuned at, left the phone's 18 cm truck grains creeping: dry 26 deg)
+let SCALE = 1, SLEEP = 0.04, STILL = 20, CRUSH = 1, ADHERE = 0.002, REST = 1;
 // a stack holds (the solver counts lower grains heavier) only up to a heap's height: in a raised truck box (1.6 m up
 // and more) the load's low tail end counted up to 5x heavier than the load above it, a dam it couldn't push out, so
 // the load held to 48 deg and then rushed out (real dirt streams from about 25-30 deg)
 export const STACK_HEIGHT = 1.5;
-// a truck box's plates: worn steel, soil sliding on it at about 2/3 of its own friction angle (0.35, about 19 deg; the
-// bucket's own steel keeps 0.55, set with its dumps). Mud's grip (stick) adds to it.
-export const PLATE_GRIP = 0.35;
+// a truck box's plates: worn steel, soil sliding on it at about 2/3 of its own friction angle (0.47, about 25 deg; the
+// bucket's own steel keeps 0.55, set with its dumps). Mud's grip (stick) adds to it. (0.35 let a load go at 27 deg dry,
+// 31 damp; real tips go at 30-40 dry, 35-45 damp: research/run4_real_tips.md; 0.47: 30 and 39)
+export const PLATE_GRIP = 0.47;
 
 // what moisture does (tuned against the real numbers in run3_step5_dry_damp_wet.md: dry soil about 30-35 deg, damp
-// stands steeper and comes in clods, soaked earth slumps to 15-20 deg and sticks to steel)
+// stands steeper and comes in clods; Run 4, from real truck tips (research/run4_real_tips.md): wet earth comes out as a
+// sticky slab and heaps steep and rough close behind the truck, a little left stuck in the box. Soaked earth that
+// slumps to 15-20 deg is mud: its own material later, kept here as mud).
+// rest: how readily a slow grain comes to rest (the at-rest limit, x SLEEP_R0's size rule); a truck's whole load
+// arriving at once kept the surface creeping flat with one limit for all: dry 26 deg, damp 20 at 12 cm grains
 export const MOIST = {   // (each measured by pouring 1200 grains on one spot, dev/test_grains.mjs: dry 32 deg, damp 43, wet the flattest)
-  dry:  { mu: 0.45, muK: 0.38, coh: 0,    cohGap: 0,    clump: 0,    linkShare: 0,   linkK: 0,   linkBreak: 0,    plastic: 0,   stick: 0,    stickGap: 0,    visc: 0 },
-  damp: { mu: 0.8,  muK: 0.65, coh: 0.03, cohGap: 0.05, clump: 0.22, linkShare: 0.9, linkK: 0.9, linkBreak: 0.15, plastic: 0,   stick: 0.04, stickGap: 0.15, visc: 0 },
-  wet:  { mu: 0.05, muK: 0.03, coh: 0,    cohGap: 0.1,  clump: 0.25,  linkShare: 1,   linkK: 0.3, linkBreak: 0.35, plastic: 0.3, stick: 0.4,  stickGap: 1, visc: 0.15 },
+  dry:  { rest: 0.85, mu: 0.45, muK: 0.38, coh: 0,    cohGap: 0,    clump: 0,    linkShare: 0,   linkK: 0,   linkBreak: 0,    plastic: 0,   stick: 0,    stickGap: 0,    visc: 0 },
+  damp: { rest: 1.4, mu: 0.8,  muK: 0.65, coh: 0.03, cohGap: 0.05, clump: 0.22, linkShare: 0.9, linkK: 0.9, linkBreak: 0.15, plastic: 0,   stick: 0.04, stickGap: 0.15, visc: 0 },
+  wet:  { rest: 1.8, mu: 0.6, muK: 0.5, coh: 0.04, cohGap: 0.1,  clump: 0.25,  linkShare: 1,   linkK: 0.3, linkBreak: 0.35, plastic: 0.3, stick: 0.25, stickGap: 1, visc: 0.15 },
+  mud:  { rest: 1, mu: 0.05, muK: 0.03, coh: 0,    cohGap: 0.1,  clump: 0.25,  linkShare: 1,   linkK: 0.3, linkBreak: 0.35, plastic: 0.3, stick: 0.4,  stickGap: 1, visc: 0.15 },
 };
 
 const hu = (a, b, c, s) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791) ^ s; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -142,9 +151,9 @@ export class Grains {
   }
   // one frame: sub small steps, each with iters passes over the contacts
   step(dt, sub = +(globalThis.GSUB || 2), iters = +(globalThis.GIT || 8)) {
-    const h = dt / sub; SCALE = TUNE.scale; SLEEP = TUNE.sleep; STILL = TUNE.still; CRUSH = TUNE.crush; ADHERE = TUNE.adhere;
+    const h = dt / sub; SCALE = TUNE.scale; SLEEP = TUNE.sleep; REST = (this.k.rest ?? 1) * TUNE.restK; STILL = TUNE.still; CRUSH = TUNE.crush; ADHERE = TUNE.adhere;
     for (let s = 0; s < sub; s++) {
-      const n = this.n, { x, y, z, ox, oy, oz, vx, vy, vz } = this;
+      const n = this.n, { x, y, z, ox, oy, oz, vx, vy, vz, r } = this;
       for (let i = 0; i < n; i++) {   // move by what it carries and gravity
         ox[i] = x[i]; oy[i] = y[i]; oz[i] = z[i];
         vy[i] -= G * h;
@@ -165,7 +174,9 @@ export class Grains {
         // the solver's small leftover jitter lets a heap creep flat
         // (only resting on something: a grain just let go is slow too; and slow for a while: one that has just landed
         // is slow for a moment before it rolls off)
-        if (sp < SLEEP && this.touch[i] && !this.steel[i]) { if (this.slow[i] < 255) this.slow[i]++; } else this.slow[i] = 0;
+        // (only held up from below: the limit is above what gravity adds in one small step, so a grain whose support
+        // went would hang asleep in the air; checker, 5 Dec)
+        if (sp < SLEEP * REST * r[i] / SLEEP_R0 && (this.touch[i] & 2) && !this.steel[i]) { if (this.slow[i] < 255) this.slow[i]++; } else this.slow[i] = 0;
         if (this.slow[i] >= STILL) { x[i] = ox[i]; y[i] = oy[i]; z[i] = oz[i]; vx[i] = vy[i] = vz[i] = 0; continue; }
         vx[i] = a * 0.999; vy[i] = b * 0.999; vz[i] = c * 0.999;
       }
@@ -209,7 +220,7 @@ export class Grains {
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, rr = r[i] + r[j];
       const wi = ww[i], wj = ww[j], ws = wi + wj;
       if (d < rr) {   // touching: push apart, then friction from the slip this step
-        dx /= d; dy /= d; dz /= d; this.touch[i] = this.touch[j] = 1;
+        dx /= d; dy /= d; dz /= d; this.touch[i] |= dy > 0.3 ? 3 : 1; this.touch[j] |= dy < -0.3 ? 3 : 1;   // (2: held up from below)
         const pen = rr - d, ai = wi / ws, aj = wj / ws;
         x[i] += dx * pen * ai; y[i] += dy * pen * ai; z[i] += dz * pen * ai;
         x[j] -= dx * pen * aj; y[j] -= dy * pen * aj; z[j] -= dz * pen * aj;
@@ -251,7 +262,7 @@ export class Grains {
     for (let i = 0; i < n; i++) {   // the ground: a flat floor with high friction (the grid takes over in the game)
       const pen = gy + r[i] - y[i];
       if (pen > 0) {
-        y[i] += pen; this.touch[i] = 1;
+        y[i] += pen; this.touch[i] = 3;
         const sx = x[i] - ox[i], sz = z[i] - oz[i], st = Math.hypot(sx, sz);
         if (st > 1e-9) { const f = st < gm * pen ? 1 : Math.min(1, gm * 0.8 * pen / st); x[i] -= sx * f; z[i] -= sz * f; }
       }
