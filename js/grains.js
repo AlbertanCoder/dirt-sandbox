@@ -13,7 +13,7 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=04fcc8b6ed';
+import { bucketProfile } from './dirt.js?b=356d584857';
 
 const G = 9.81;
 export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002 };
@@ -540,28 +540,33 @@ export class TruckBox {
   }
   holds(x, y, z) {
     const [bx, by, bz] = this.local(x, y, z);
-    return bx > TRUCK.tail - 0.02 && bx < TRUCK.front + 0.02 && by > truckFloor(bx) - 0.1 && by < 2.4 && Math.abs(bz) < TRUCK.half + 0.05;
+    return bx > TRUCK.tail - 0.02 && bx < TRUCK.front + 0.02 && by > truckFloor(bx) - 0.1 && by < 2.8 && Math.abs(bz) < TRUCK.half + 0.05;
   }
-  // a load as the excavator leaves it: heaped a little down the middle, sloping down to the open tail's lip and kept
-  // under the side tops at the sides (any higher and it rolls off before the tip)
   fillPoints(R) {
     const pts = [], sp = 2 * R * 0.98;
-    for (let y = 0.48 + R; y < 2.1; y += sp * 0.87) for (let x = TRUCK.tail + R; x < TRUCK.front - R; x += sp) for (let z = -TRUCK.half + R; z < TRUCK.half - R; z += sp) {
-      const t = (x - (TRUCK.tail + TRUCK.front) / 2) / ((TRUCK.front - TRUCK.tail) / 2), q = z / TRUCK.half;
-      const top = Math.min(1.62 + 0.32 * Math.max(0, 1 - t * t) * Math.max(0, 1 - q * q), 1.097 + (x - TRUCK.tail) * 0.6, 1.7 + (TRUCK.half - Math.abs(z)) * 0.6) - R;
+    for (let y = 0.48 + R; y < 2.5; y += sp * 0.87) for (let x = TRUCK.tail + R; x < TRUCK.front - R; x += sp) for (let z = -TRUCK.half + R; z < TRUCK.half - R; z += sp) {
+      // heaped the way loaders fill a truck (the rated heaped load): up from the side tops (1.79) and from the tail
+      // lip (1.097) at 1 in 2 (27 deg). (It settles near level before the tip; dry then pours from about 30 deg.)
+      const top = Math.min(1.79 + 0.5 * (TRUCK.half - Math.abs(z)), 1.097 + 0.5 * (x - TRUCK.tail), 2.225 + 0.5 * (TRUCK.front - x)) - R;
       if (y > top || y < truckFloor(x) + R || Math.abs(z) > Math.min(TRUCK.half, y + 0.085) - R) continue;
       pts.push(this.toWorld(x - TRUCK.hinge[0], y - TRUCK.hinge[1], z));
     }
     return pts;
   }
 }
-// a full truck load, level and still, its clods made: no settling here (the physics settles it before the tip)
+// a full truck load, still, its clods made. The packed grains overlap a little (sizes vary); eased apart here, inside
+// the steel, without any speed (left in, the first step pushed them apart hard enough to throw clods out of the box)
 export function loadTruck(gr, tb, R = 0.06, seed = 7, moist = 'damp') {
   tb.ang = 0; tb.pos[0] = tb.x0; for (const p of tb.panels()) p.p = null; tb.place();
   gr.n = 0; gr.nl = 0; gr.broken = 0; gr.setMoisture('dry'); gr.panels = tb.panels(); gr.shell = null;
   let k = 0;
   for (const p of tb.fillPoints(R)) { if (gr.n >= gr.max) break; k++; gr.add(p[0] + (hu(k, 1, seed, 9) - 0.5) * 0.3 * R, p[1], p[2] + (hu(k, 2, seed, 9) - 0.5) * 0.3 * R, R * (0.8 + 0.4 * hu(k, 3, seed, 9)), Math.imul(k, 2654435761) ^ seed); }
-  for (let i = 0; i < gr.n; i++) { gr.vx[i] = gr.vy[i] = gr.vz[i] = 0; gr.ox[i] = gr.x[i]; gr.oy[i] = gr.y[i]; gr.oz[i] = gr.z[i]; }
+  for (let i = 0; i < gr.n; i++) { gr.vx[i] = gr.vy[i] = gr.vz[i] = 0; gr.ox[i] = gr.x[i]; gr.oy[i] = gr.y[i]; gr.oz[i] = gr.z[i]; gr.ws[i] = gr.w[i]; }
+  for (let pass = 0; pass < 24; pass++) {
+    gr.findPairs(0.1); gr.unOverlap(); gr.findNear(); gr.solveSteel();
+    for (let i = 0; i < gr.n; i++) { gr.ox[i] = gr.x[i]; gr.oy[i] = gr.y[i]; gr.oz[i] = gr.z[i]; }
+  }
+  gr.keep((i) => tb.holds(gr.x[i], gr.y[i], gr.z[i]));
   gr.setMoisture(moist); gr.makeClods(); gr.broken = 0;
   return gr.n;
 }

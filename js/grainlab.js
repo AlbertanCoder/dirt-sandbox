@@ -3,11 +3,11 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck } from './grains.js?b=04fcc8b6ed';
-import { makeDust } from './smoke.js?b=04fcc8b6ed';
-import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=04fcc8b6ed';
+import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck } from './grains.js?b=356d584857';
+import { makeDust } from './smoke.js?b=356d584857';
+import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=356d584857';
 if (new URLSearchParams(location.search).has('ease')) GPU_TUNE.ease = new URLSearchParams(location.search).get('ease');
-for (const [k, q] of [['mu', 'gmu'], ['relax', 'relax'], ['iters', 'giters'], ['sub', 'gsub'], ['onePass', 'onepass'], ['dbg', 'dbg'], ['sleepK', 'sleepk']]) if (new URLSearchParams(location.search).has(q)) GPU_TUNE[k] = +new URLSearchParams(location.search).get(q);
+for (const [k, q] of [['mu', 'gmu'], ['relax', 'relax'], ['iters', 'giters'], ['sub', 'gsub'], ['onePass', 'onepass'], ['dbg', 'dbg'], ['sleepK', 'sleepk'], ['pmu', 'pmu']]) if (new URLSearchParams(location.search).has(q)) GPU_TUNE[k] = +new URLSearchParams(location.search).get(q);
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
@@ -72,6 +72,9 @@ function drawBucket() {
 // knobbly and flattened), each grain a little bigger than its physics ball so neighbours merge into one rough
 // surface, stretched its own way; the hollows of each shape shaded darker
 const SHAPES = 3, DRAW = +(Q.get('draw') || 1.35);
+// the truck's grains are 12 cm (finer ones ran at half of real speed here): each is drawn as 4 crumbs of 62% its size
+// (the same earth: 4 x 0.62^3 of its volume) that ride with it. Drawing only; the physics is the grain's.
+const CRUMB = +(Q.get('crumbs') || (TRUCKM ? 4 : 1)), TET = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]].map((v) => new THREE.Vector3(...v).normalize());
 const vn = (x, y, z, s) => {   // value noise in 3D, about 1 across
   const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z), tx = x - fx, ty = y - fy, tz = z - fz;
   const h = (a, b, c) => ((Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791) ^ Math.imul(s, 40503)) >>> 0) % 10007 / 10007;
@@ -80,7 +83,7 @@ const vn = (x, y, z, s) => {   // value noise in 3D, about 1 across
            l(l(h(fx, fy, fz + 1), h(fx + 1, fy, fz + 1), tx), l(h(fx, fy + 1, fz + 1), h(fx + 1, fy + 1, fz + 1), tx), ty), tz);
 };
 function clodShape(seed) {
-  const geo = new THREE.IcosahedronGeometry(1, DEV ? 1 : 2), a = geo.attributes.position,   // (thousands more grains on the chip: plainer shapes)
+  const geo = new THREE.IcosahedronGeometry(1, CRUMB > 1 ? 0 : DEV ? 1 : 2), a = geo.attributes.position,   // (thousands more grains on the chip, or crumbs: plainer shapes)
     col = new Float32Array(a.count * 3);
   for (let i = 0; i < a.count; i++) {
     const x = a.getX(i), y = a.getY(i), z = a.getZ(i);
@@ -94,8 +97,8 @@ function clodShape(seed) {
 }
 const mat = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true });
 const meshes = [], slot = new Int32Array(g.max), kind = new Uint8Array(g.max);
-for (let k = 0; k < SHAPES; k++) { const m = new THREE.InstancedMesh(clodShape(k + 1), mat, g.max); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); meshes.push(m); }
-const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
+for (let k = 0; k < SHAPES; k++) { const m = new THREE.InstancedMesh(clodShape(k + 1), mat, g.max * CRUMB); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); meshes.push(m); }
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
 const hu = (i, s) => { let h = Math.imul(i + 1, 2654435761) ^ Math.imul(s, 40503); h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 function paint() {
   const L = LOOK[moist], cnt = new Int32Array(SHAPES);
@@ -103,15 +106,27 @@ function paint() {
   for (let i = 0; i < g.n; i++) {
     const k = Math.floor(hu(i, 5) * SHAPES); kind[i] = k; slot[i] = cnt[k]++;
     const v = 1 + (hu(g.clump[i] >>> 0, 3) - 0.5) * L.var + (hu(i, 4) - 0.5) * L.var * 0.6;   // a clod a shade of its own
-    _c.setRGB(L.col[0] * v, L.col[1] * v, L.col[2] * v, THREE.SRGBColorSpace); meshes[k].setColorAt(slot[i], _c);
+    for (let c = 0; c < CRUMB; c++) {
+      const w = CRUMB > 1 ? v * (1 + (hu(i * 7 + c, 11) - 0.5) * L.var * 0.5) : v;
+      _c.setRGB(L.col[0] * w, L.col[1] * w, L.col[2] * w, THREE.SRGBColorSpace); meshes[k].setColorAt(slot[i] * CRUMB + c, _c);
+    }
   }
-  meshes.forEach((m, k) => { m.count = cnt[k]; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+  meshes.forEach((m, k) => { m.count = cnt[k] * CRUMB; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
 }
 function drawGrains() {
   if (g.n) { let sx = 0; for (let i = 0; i < g.n; i++) sx += g.x[i]; aimX += (sx / g.n - aimX) * 0.05; }
   for (let i = 0; i < g.n; i++) {
     _e.set(hu(i, 1) * 6.28, hu(i, 2) * 6.28, hu(i, 6) * 6.28); _q.setFromEuler(_e); const r = g.r[i] * DRAW;
-    _s.set(r * (0.85 + 0.3 * hu(i, 7)), r * (0.85 + 0.3 * hu(i, 8)), r * (0.85 + 0.3 * hu(i, 9))); _p.set(g.x[i], g.y[i], g.z[i]); _m.compose(_p, _q, _s); meshes[kind[i]].setMatrixAt(slot[i], _m);
+    if (CRUMB === 1) {
+      _s.set(r * (0.85 + 0.3 * hu(i, 7)), r * (0.85 + 0.3 * hu(i, 8)), r * (0.85 + 0.3 * hu(i, 9))); _p.set(g.x[i], g.y[i], g.z[i]); _m.compose(_p, _q, _s); meshes[kind[i]].setMatrixAt(slot[i], _m);
+      continue;
+    }
+    for (let c = 0; c < CRUMB; c++) {
+      _p.copy(TET[c & 3]).applyQuaternion(_q).multiplyScalar(g.r[i] * 0.5); _p.x += g.x[i]; _p.y += g.y[i]; _p.z += g.z[i];
+      const cr = r * 0.62 * (0.85 + 0.3 * hu(i * 7 + c, 12));
+      _e.set(hu(i * 7 + c, 13) * 6.28, hu(i * 7 + c, 14) * 6.28, 0); _q2.setFromEuler(_e);
+      _s.set(cr, cr * (0.85 + 0.3 * hu(i * 7 + c, 15)), cr); _m.compose(_p, _q2, _s); meshes[kind[i]].setMatrixAt(slot[i] * CRUMB + c, _m);
+    }
   }
   for (const m of meshes) m.instanceMatrix.needsUpdate = true;
 }
@@ -119,7 +134,7 @@ function drawGrains() {
 // dust where grains land hard (the game's dust, js/smoke.js): how much follows the moisture (the dust rule in
 // research/run3_step5_dry_damp_wet.md: dust falls off steeply with water, so damp raises little, wet none). A landing:
 // a grain that was falling faster than 2.5 m/s and has been stopped (by the ground or the pile) this update
-const DUSTY = Q.has('nodust') ? {} : { dry: 1, damp: 0.03, wet: 0 },   // (damp at 0.12 threw a white puff off a truck load: the real moist earth raises none to speak of)
+const DUSTY = Q.has('nodust') ? {} : { dry: 1, damp: 0.008, wet: 0 },   // (damp at 0.12, then 0.03, still threw a white puff off a truck load: the real moist earth raises none to speak of)
   DUST_COL = [0.64, 0.58, 0.49];
 const dust = makeDust(THREE, scene, renderer, cam, { max: PHONE ? 120 : 220 });
 const pY = new Float32Array(g.max), pV = new Float32Array(g.max);

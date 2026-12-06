@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE } from './grains.js?b=04fcc8b6ed';
+import { MOIST, TUNE } from './grains.js?b=356d584857';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -41,7 +41,7 @@ struct P {
   bprev: vec4f, // pin xyz at the step's start, ang then
   map: vec4f,   // x0, y0, D, NX
   map2: vec4f,  // NY, out base (where "out" positions go), last pass (1/0), relax
-  x: vec4f,     // flat steel plates (the truck's box): how many, this small step's start and end as a share of the frame
+  x: vec4f,     // flat steel plates (the truck's box): how many, this small step's start and end as a share of the frame, their grip (x1 normally)
 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> V: array<vec4f>;        // posA | posB | prev | vel | velB | tmp
@@ -214,7 +214,7 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
     }
   }
   // flat steel plates (the truck's box), each where it is this small step, moving from where it was at its start
-  let np = u32(p.x.x); let psmu = 0.55 + p.e.x; let psgap = p.e.y;
+  let np = u32(p.x.x); let psmu = (0.55 + p.e.x) * p.x.w; let psgap = p.e.y;
   for (var k = 0u; k < np; k++) {
     let o = PANB() + k * 28u;
     let c0 = vec3f(F[o], F[o + 1u], F[o + 2u]); let u0 = vec3f(F[o + 3u], F[o + 4u], F[o + 5u]);
@@ -320,7 +320,10 @@ export class GpuGrains {
     // one; more and it sinks into the heap and the heap splashes flat (5 cm grains, the core version: 2 steps 18 deg,
     // 4 steps 31; the chip: 4 steps 23 deg, 6 steps 29)
     let rmean = 0; for (let i = 0; i < n; i++) rmean += cpu.r[i] / n;
-    this.sub = GPU_TUNE.sub || Math.max(2, Math.ceil(7 / 60 / (0.7 * rmean))); this.iters = GPU_TUNE.iters & ~1;   // (even: the last pass lands in posA)
+    this.sub = GPU_TUNE.sub || Math.max(2, Math.ceil(7 / 60 / (0.7 * rmean))); this.iters = GPU_TUNE.iters & ~1;
+    // the extra friction is for grains finer than the core version's 9 cm (where its own numbers give real heaps):
+    // all of it at 5.6 cm (whose heaps came out too flat without it), none at 9 cm and up (the truck's 12 cm grains)
+    this.muK = 1 + (GPU_TUNE.mu - 1) * Math.min(1, Math.max(0, (0.045 - rmean) / (0.045 - 0.028)));   // (even: the last pass lands in posA)
     this.ubuf = null; this.groups = [];   // one uniform block (and bind group) per dispatch, all in one buffer
     this.map = { x0: map ? map.x0 : 0, y0: map ? map.y0 : 0, D: map ? map.D : 1, NX, NY };
     this.angPrev = bk ? bk.ang : 0; this.posPrev = bk ? bk.pos.slice() : [0, 0, 0];
@@ -343,7 +346,7 @@ export class GpuGrains {
     return [
       n, this.hs - 1, this.nOut, IN,
       h, G, 2 * this.rmax * (1 + margin), margin,
-      k.mu * GPU_TUNE.mu, k.muK * GPU_TUNE.mu, k.coh, k.cohGap,
+      k.mu * this.muK, k.muK * this.muK, k.coh, k.cohGap,
       k.linkK, k.linkBreak, k.plastic, TUNE.crush,
       k.stick, k.stickGap, k.visc, adhere,
       TUNE.sleep * GPU_TUNE.sleepK, TUNE.still, TUNE.scale, 0,
@@ -351,7 +354,7 @@ export class GpuGrains {
       ...bpos, ...bprev,
       this.map.x0, this.map.y0, this.map.D, this.map.NX,
       this.map.NY, OUT, it === this.iters - 1 ? 1 : 0, GPU_TUNE.relax,
-      this.plates.length, s / this.sub, (s + 1) / this.sub, 0,
+      this.plates.length, s / this.sub, (s + 1) / this.sub, GPU_TUNE.pmu ?? 1,
     ];
   }
   ensure(count) {   // uniform blocks 256 bytes apart (the alignment every device allows)
