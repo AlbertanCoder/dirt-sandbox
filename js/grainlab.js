@@ -3,11 +3,11 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck, TUNE, MOIST, TRUCK } from './grains.js?b=1e8a61834e';
-import { makeRestSkin } from './grainlook.js?b=1e8a61834e';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=1e8a61834e';
-import { makeDust } from './smoke.js?b=1e8a61834e';
-import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=1e8a61834e';
+import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck, TUNE, MOIST, TRUCK } from './grains.js?b=4f72149024';
+import { makeRestSkin } from './grainlook.js?b=4f72149024';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=4f72149024';
+import { makeDust } from './smoke.js?b=4f72149024';
+import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=4f72149024';
 if (new URLSearchParams(location.search).has('ease')) GPU_TUNE.ease = new URLSearchParams(location.search).get('ease');
 for (const [k, q] of [['mu', 'gmu'], ['relax', 'relax'], ['iters', 'giters'], ['sub', 'gsub'], ['onePass', 'onepass'], ['dbg', 'dbg'], ['sleepK', 'sleepk'], ['pmu', 'pmu'], ['muAll', 'muall'], ['sep', 'sep']]) if (new URLSearchParams(location.search).has(q)) GPU_TUNE[k] = +new URLSearchParams(location.search).get(q);
 
