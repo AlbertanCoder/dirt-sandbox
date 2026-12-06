@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=659eca17ad';
-import { DemoCam } from './democam.js?b=659eca17ad';
-import { Lesson } from './lesson.js?b=659eca17ad';
-import { JOBS, RATES } from './job.js?b=659eca17ad';
+import { SOIL } from './dirt.js?b=9892ca460a';
+import { DemoCam } from './democam.js?b=9892ca460a';
+import { Lesson } from './lesson.js?b=9892ca460a';
+import { JOBS, RATES } from './job.js?b=9892ca460a';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
@@ -29,7 +29,9 @@ export class Menu {
     this.device = api.TOUCH ? 'touch' : 'keys'; this.howDev = null; this.endInfo = null;
     this.speeds = api.TOUCH ? [1, 2] : [1, 2, 4];   // phones: 4x cannot hold the frame rate within the step cap
     const save = loadSave(), st = save.settings || {};
-    this.settings = { pattern: st.pattern === 'SAE' ? 'SAE' : 'ISO', sound: st.sound !== false, speed: this.speeds.includes(+st.speed) ? +st.speed : 1 };
+    this.settings = { pattern: st.pattern === 'SAE' ? 'SAE' : 'ISO', sound: st.sound !== false, speed: this.speeds.includes(+st.speed) ? +st.speed : 1,
+      moist: ['dry', 'damp', 'wet'].includes(st.moist) ? st.moist : 'damp' };   // the site's dirt (Run 4: the grains read it)
+    this.grains = new URLSearchParams(location.search).get('grains') === '1';
     this.ov = document.getElementById('ov');
     const lel = document.getElementById('lesson');
     this.lesson = new Lesson(api, lel); this.lastTick = performance.now();
@@ -241,6 +243,7 @@ export class Menu {
       if (name === 'pattern') { this.settings.pattern = val; this.applySettings(); }
       if (name === 'sound') this.settings.sound = val === 'on';
       if (name === 'speed') this.settings.speed = +val;
+      if (name === 'moist' && ['dry', 'damp', 'wet'].includes(val)) this.settings.moist = val;
       this.store(); this.show('settings', true);
     }
   }
@@ -351,6 +354,8 @@ export class Menu {
       <div class="set"><b>Lever pattern</b><div class="opts">${opt('pattern', 'ISO', 'Standard (ISO)')}${opt('pattern', 'SAE', 'Older style (SAE)')}</div>
         <p>${s.pattern === 'ISO' ? 'Standard: left stick moves the arm and swings, right stick moves the boom and the bucket.' : 'Older style: left stick moves the boom and swings, right stick moves the arm and the bucket.'}</p></div>
       <div class="set"><b>Sound</b><div class="opts">${opt('sound', 'true', 'On')}${opt('sound', 'false', 'Off')}</div></div>
+      ${this.grains ? `<div class="set"><b>The dirt on this site</b><div class="opts">${opt('moist', 'dry', 'Dry')}${opt('moist', 'damp', 'Damp')}${opt('moist', 'wet', 'Wet')}</div>
+        <p>${{ dry: 'Dry: runs out of the box freely and spreads.', damp: 'Damp: holds together in clods and stands steep.', wet: 'Wet: sticky and heavy; some stays stuck in the box.' }[s.moist]} The next load tipped uses it.</p></div>` : ''}
       <div class="set"><b>Demo speed to start at</b><div class="opts">${this.speeds.map((v) => opt('speed', v, `${v}x`)).join('')}</div>
         <p>Watch demo can run faster than real time; the digging is worked out exactly the same.</p></div>
       <p class="note">Saved on this device.</p>

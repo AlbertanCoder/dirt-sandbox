@@ -6,7 +6,7 @@
 // With a dump yard (yardMode, demo): loading --honk--> drives to the yard, backs up to the next free spot in a row of
 // end-dumps, tips (pulling ahead while it pours), lowers, loops back round to its waiting spot. No free spot = yard full.
 // The box carries its own little dirt grid, so loads heap at the resting angle and spill over the rim.
-import { DirtGrid, SOIL } from './dirt.js?b=659eca17ad';
+import { DirtGrid, SOIL } from './dirt.js?b=9892ca460a';
 
 const D2R = Math.PI / 180;
 const fwd = (h) => [Math.cos(h), -Math.sin(h)];        // heading (rad, +left about +Y) -> forward (x, z)
@@ -27,6 +27,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // then a thick dark curtain of crumbly earth the width of the tail pours for 12-15 s while the box goes on up; the
 // truck stands still and the pile builds up against the tail. So: a slow steady slide (vmax), lumps one or two cells
 // across (a curtain of small pieces, not slabs), no pulling ahead (pull 0; it still creeps when the pile dams the tail).
+// the truck tip as grains (?grains=1, js/graintip.js): letGo(truck) takes the load at let-go (true: taken); boxLoad(truck)
+// is the loose m3 of it still in the box as grains (loadLoose adds it)
+export const TRUCKHOOK = { letGo: null, boxLoad: null };
 export const TIPMASS = { on: true, brk: 23 * D2R, mu: Math.tan(21 * D2R), vmax: 0.5, pull: 0, face: 78, rows: [1, 2], piece: 0.18 };
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));   // an angle into -pi..pi
 // 3 x 3 turns, row by row (the same senses as three.js: Y turns +x toward -z, Z turns +x toward +y, X turns +y toward +z)
@@ -350,7 +353,7 @@ export class Truck {
   rearToBox(rx, ry) { const [hx, hy] = this.p.hinge, c = Math.cos(this.tip), s = Math.sin(this.tip), dx = rx - hx, dy = ry - hy; return [hx + dx * c + dy * s, hy - dx * s + dy * c]; }
   toBox(px, py, pz) { const [lx, ly, lz] = this.toLocal(px, py, pz), [bx, by] = this.rearToBox(lx, ly); return [bx, by, lz]; }
   boxToWorld(bx, by, bz) { const [lx, ly] = this.boxToRear(bx, by); return this.toWorld(lx, ly, bz); }
-  loadLoose() { let v = 0; const g = this.bed; for (let i = 0; i < g.n; i++) v += g.loose[i]; return v * g.A; }
+  loadLoose() { let v = 0; const g = this.bed; for (let i = 0; i < g.n; i++) v += g.loose[i]; return v * g.A + (TRUCKHOOK.boxLoad ? TRUCKHOOK.boxLoad(this) : 0); }
   loadKg() { return this.loadLoose() * SOIL.bankDensity / SOIL.swell; }
   // the box's dirt as the bucket works it (bucketStep's extra grids): only with the box down (tipped, the load is on its way out)
   // (M: the box's turn in the world when the truck leans on its tyres, so the bucket is seen turned as the box sees it)
@@ -467,8 +470,10 @@ export class Truck {
   massSlide(dt, clods) {
     const m = this.mass, g = this.bed, th = this.tip + this.lean();
     this.dammed = 0;
-    if (!m.on && th >= TIPMASS.brk) m.on = true;
+    if (!m.on && th >= TIPMASS.brk) { m.on = true; m.grains = !!(TRUCKHOOK.letGo && TRUCKHOOK.letGo(this)); }
     if (!m.on || !clods) return;
+    // as grains: they slide out on their own; the driver creeps 3 m ahead once the box is past 45 deg (as in the lab)
+    if (m.grains) { this.dammed = 0; this.creep = this.state === 'tipping' && this.tip > 45 * D2R && this.crept < 3 ? 0.6 : 0; return; }
     const lip = this.lipCells(), zm = g.nz >> 1, im = g.idx(lip[zm], zm), w = this.boxToWorld(g.wx(lip[zm]) - 0.1, g.bank[im] + 0.02, g.wz(zm));
     // the pile behind reaching the lip does not stop it (what comes out rolls down the pile's face and spreads it, as in
     // the real clip); only a pile well up over the lip dams it, and then the truck creeps ahead to free it

@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=659eca17ad';
+import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=9892ca460a';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -46,7 +46,9 @@ struct P {
   map: vec4f,   // x0, y0, D, NX
   map2: vec4f,  // NY, out base (where "out" positions go), last pass (1/0), relax
   x: vec4f,     // flat steel plates (the truck's box): how many, this small step's start and end as a share of the frame, their grip (x1 normally)
-  y: vec4f,     // 1: the contacts averaged on their own (moisture's pull and the clod links apart); 0 spare x3
+  y: vec4f,     // 1: the contacts averaged on their own (moisture's pull and the clod links apart); ground window rows (0: flat ground); its start in F; grains leaving this frame
+  z: vec4f,     // the ground window: x0, z0, cell, columns (the game's ground under a truck tip, js/graintip.js)
+  w: vec4f,     // the game's tip (0: off): once landed the most speed sideways and up; the most sideways in the air; share of sideways speed kept a small step on the bare ground
 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> V: array<vec4f>;        // posA | posB | prev | vel | velB | tmp
@@ -80,8 +82,8 @@ fn hashOf(c: vec3i) -> u32 {
   var v = V[VEL() + i]; v.y -= p.b.y * p.b.x;
   q = vec4f(q.xyz + v.xyz * p.b.x, q.w);
   V[i] = q; V[VEL() + i] = v;
-  F[i] = o.w * exp(p.f.z * min(${STACK_H}, q.y - p.f.w));   // a stack holds: lower grains count heavier (up to a heap's height)
-  I[i] = I[i] & ~7;                                  // touch, steel and held-from-below cleared (the at-rest count kept)
+  F[i] = o.w * exp(p.f.z * min(${STACK_H}, q.y - groundH(q.x, q.z)));   // a stack holds: lower grains count heavier (up to a heap's height)
+  I[i] = I[i] & ~15;                                 // touch, steel, held-from-below and on-the-ground cleared (the at-rest count kept)
 }
 @compute @workgroup_size(${WG}) fn clearCells(@builtin(global_invocation_id) id: vec3u) {
   if (id.x > u32(p.a.y)) { return; }
@@ -121,7 +123,10 @@ fn hashOf(c: vec3i) -> u32 {
 }
 @compute @workgroup_size(${WG}) fn applyUnOverlap(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
-  let c = V[TMP() + i].xyz;
+  var c = V[TMP() + i].xyz;
+  // the game's ground window: where it has risen under a grain (dirt merged into it), lifted with the grain's last
+  // place too, so it gains no speed (pushed out in the solve it was flung up off the heap at metres a second)
+  if (p.y.y > 0.5) { let o = V[PREV() + i].xyz + c; c.y += max(0.0, groundH(o.x, o.z) + V[i].w - o.y); }
   V[i] = vec4f(V[i].xyz + c, V[i].w); V[PREV() + i] = vec4f(V[PREV() + i].xyz + c, V[PREV() + i].w);
 }
 
@@ -145,6 +150,27 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
 
 // one pass: every grain's push from its touching neighbours (apart, friction, moisture's pull) and its clod links,
 // averaged; then the ground and the bucket's steel
+// the ground's height: flat at y 0, or (a truck tip in the game) the game's ground from a height window, bilinear,
+// held to its edge outside it
+fn groundH(x: f32, z: f32) -> f32 {
+  if (p.y.y < 0.5) { return p.f.w; }
+  let nx = i32(p.z.w); let nz = i32(p.y.y); let hb = u32(p.y.z);
+  let fx = clamp((x - p.z.x) / p.z.z, 0.0, f32(nx - 1) - 0.001); let fz = clamp((z - p.z.y) / p.z.z, 0.0, f32(nz - 1) - 0.001);
+  let i = i32(floor(fx)); let j = i32(floor(fz)); let tx = fx - f32(i); let tz = fz - f32(j);
+  let k = hb + u32(j * nx + i);
+  return mix(mix(F[k], F[k + 1u], tx), mix(F[k + u32(nx)], F[k + u32(nx) + 1u], tx), tz);
+}
+// grains leaving (merged into the game's ground, js/graintip.js): each moved far off to a spot of its own a metre
+// from the next, still, its links cut (the grains it was linked to break theirs on the stretch), so it touches
+// nothing again. Their numbers are in F after the ground window.
+@compute @workgroup_size(${WG}) fn park(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= u32(p.y.w)) { return; }
+  let pb = u32(p.y.z) + max(1u, u32(p.z.w) * u32(p.y.y));
+  let i = u32(F[pb + id.x]); if (i >= N()) { return; }
+  let r = V[i].w; let far = vec3f(10000.0 + f32(i % 256u), 1000.0 + r, 10000.0 + f32(i / 256u));
+  V[i] = vec4f(far, r); V[N() + i] = vec4f(far, r); V[PREV() + i] = vec4f(far, V[PREV() + i].w); V[VEL() + i] = vec4f(0.0);
+  for (var l = 0u; l < ${L}u; l++) { I[LINKS() + i * ${L}u + l] = -1; }
+}
 @compute @workgroup_size(${WG}) fn solve(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
   let IN = u32(p.a.w); let OUT = u32(p.map2.y); let last = p.map2.z > 0.5;
@@ -179,9 +205,9 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
   // too: the more it was held, the less it gripped, and damp ran flatter than dry)
   var q = pi.xyz + select((corr + corrB) / max(1.0, cnt + cntB), corr / max(1.0, cnt) + corrB / max(1.0, cntB), p.y.x > 0.5) * p.map2.w;
   // the ground: flat, gripping
-  let gp = p.f.w + ri - q.y;
+  let gp = groundH(q.x, q.z) + ri - q.y;
   if (gp > 0.0) {
-    q.y += gp; flags = flags | 5;
+    q.y += gp; flags = flags | 13;   // (8: on the ground itself)
     let sx = q.x - oi.x; let sz = q.z - oi.z; let st = sqrt(sx * sx + sz * sz);
     if (st > 1e-9) { var f = 1.0; if (st >= p.g.x * gp) { f = min(1.0, p.g.x * 0.8 * gp / st); } q.x -= sx * f; q.z -= sz * f; }
   }
@@ -256,6 +282,20 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
   var v = (q.xyz - o.xyz) / p.b.x; let sp = length(v);
   if (sp > p.g.z) { v *= p.g.z / sp; }
   var fl = I[i]; var slow = fl >> 8;
+  // landed (on the ground or the heap, off the steel): damp dirt hitting dirt dies there, it does not ricochet. Without
+  // this a grain knocked by the stream skated metres out across the yard like sauce (the owner, 6 Dec: "an ant hill",
+  // "dirt doesn't splash out that far"). Grains running down the heap's face go slower than this, so the heap still flows.
+  if (p.w.x > 0.0 && (fl & 4) != 0 && (fl & 2) == 0) {
+    let hs = length(v.xz); if (hs > p.w.x) { v = vec3f(v.x * p.w.x / hs, v.y, v.z * p.w.x / hs); }
+    v.y = min(v.y, p.w.x);
+    if ((fl & 8) != 0) { v = vec3f(v.x * p.w.z, v.y, v.z * p.w.z); }   // on the bare ground: it stops dead there
+  }
+  // in the air, no faster sideways than a load slides out of a tipping box (faster ones were kicks from the solver
+  // pushing overlapping grains apart, flung across the yard), and never fast upward: grains on the heap under the tail
+  // were squeezed between the tail (swinging down as the box tips) and the heap and shot up 1.7 m, to fly out of the
+  // box metres across the yard (6 Dec)
+  if (p.w.x > 0.0) { v.y = min(v.y, p.w.x); }
+  if (p.w.y > 0.0) { let hs = length(v.xz); if (hs > p.w.y) { v = vec3f(v.x * p.w.y / hs, v.y, v.z * p.w.y / hs); } }
   // (the at-rest limit is per metre of radius: see SLEEP_R0. Only held up from below: that limit is above the speed
   // gravity gives in one small step, so a grain whose support was dug or merged away would hang asleep in the air)
   if (sp < p.f.x * q.w && (fl & 4) != 0 && (fl & 2) == 0) { slow = min(slow + 1, 255); } else { slow = 0; }
@@ -282,7 +322,8 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
 
 export class GpuGrains {
   // dev: a GPUDevice; cpu: a js/grains.js Grains already loaded (loadBucket) with its clods; bk: its bucket (or null)
-  constructor(dev, cpu, bk) {
+  // win (optional): the ground as a height window { x0, z0, D, NX, NZ, h } in place of the flat ground at y 0
+  constructor(dev, cpu, bk, win = null) {
     this.dev = dev; this.n = cpu.n; this.bk = bk; this.moist = cpu.moist || 'damp';
     const n = this.n; let rmax = 0; for (let i = 0; i < n; i++) rmax = Math.max(rmax, cpu.r[i]);
     this.rmax = rmax;
@@ -301,8 +342,10 @@ export class GpuGrains {
     }
     // I: flags | links (L a grain, -1 none) | cell items
     const Id = new Int32Array(n + n * L + hs * K + n * NB).fill(-1); for (let i = 0; i < n; i++) Id[i] = 0;
-    const Fd = new Float32Array(n + n * L + 3 * NX * NY + 2 * outline.length + 28 * PMAX);
-    this.panB = n + n * L + 3 * NX * NY + 2 * outline.length;
+    const Fd = new Float32Array(n + n * L + 3 * NX * NY + 2 * outline.length + 28 * PMAX + (win ? win.NX * win.NZ : 1) + n);
+    this.panB = n + n * L + 3 * NX * NY + 2 * outline.length; this.hB = this.panB + 28 * PMAX; this.win = win;
+    this.parkB = this.hB + (win ? win.NX * win.NZ : 1); this.parkQ = []; this.parkN = 0;
+    if (win) Fd.set(win.h, this.hB);
     const used = new Int32Array(n);
     for (let l = 0; l < cpu.nl; l++) {
       if (!cpu.lon[l]) continue;
@@ -326,7 +369,7 @@ export class GpuGrains {
     ] });
     const pl = dev.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     this.pipe = {};
-    for (const e of ['integrate', 'clearCells', 'bin', 'gather', 'unOverlap', 'applyUnOverlap', 'solve', 'finish', 'thicken', 'thickened'])
+    for (const e of ['integrate', 'clearCells', 'bin', 'gather', 'unOverlap', 'applyUnOverlap', 'solve', 'finish', 'thicken', 'thickened', 'park'])
       this.pipe[e] = dev.createComputePipeline({ layout: pl, compute: { module: mod, entryPoint: e } });
     // small steps: a falling grain (7 m/s at the end of the 2 m drop) may move only about two thirds of its radius in
     // one; more and it sinks into the heap and the heap splashes flat (5 cm grains, the core version: 2 steps 18 deg,
@@ -367,7 +410,9 @@ export class GpuGrains {
       this.map.x0, this.map.y0, this.map.D, this.map.NX,
       this.map.NY, OUT, it === this.iters - 1 ? 1 : 0, GPU_TUNE.relax,
       this.plates.length, s / this.sub, (s + 1) / this.sub, GPU_TUNE.pmu ?? 1,
-      GPU_TUNE.sep ? 1 : 0, 0, 0, 0,
+      GPU_TUNE.sep ? 1 : 0, this.win ? this.win.NZ : 0, this.hB, this.parkN,
+      ...(this.win ? [this.win.x0, this.win.z0, this.win.D, this.win.NX] : [0, 0, 1, 1]),
+      ...(this.land ? [this.land, this.landAir || 0, this.landKeep ?? 1, 0] : [0, 0, 1, 0]),
     ];
   }
   ensure(count) {   // uniform blocks 256 bytes apart (the alignment every device allows)
@@ -375,12 +420,14 @@ export class GpuGrains {
     if (this.ubuf) this.ubuf.destroy();
     this.ubuf = this.dev.createBuffer({ size: count * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.groups = [];
-    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 208 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
+    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 240 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
   }
   // one frame (1/60 s) of physics; the bucket's pose at the frame's end (its start is the last call's)
   step() {
     const dev = this.dev, n = this.n, bk = this.bk, wg = Math.ceil(n / WG), wc = Math.ceil((this.hs + 1) / WG);
     const a0 = this.angPrev, a1 = bk ? bk.ang : 0, p0 = this.posPrev, p1 = bk ? bk.pos : [0, 0, 0], list = [];
+    this.parkN = this.parkQ.length;
+    if (this.parkN) { dev.queue.writeBuffer(this.F, 4 * this.parkB, new Float32Array(this.parkQ)); this.parkQ.length = 0; list.push(['park', Math.ceil(this.parkN / WG), this.uniform(0, -1, [0, 0, 0, 0], [0, 0, 0, 0])]); }
     for (let s = 0; s < this.sub; s++) {
       const f0 = s / this.sub, f1 = (s + 1) / this.sub, lerp = (a, b, t) => a + (b - a) * t;
       const bprev = [lerp(p0[0], p1[0], f0), lerp(p0[1], p1[1], f0), lerp(p0[2], p1[2], f0), lerp(a0, a1, f0)];
@@ -415,6 +462,10 @@ export class GpuGrains {
       this.read.mapAsync(GPUMapMode.READ).then(() => { this.pos.set(new Float32Array(this.read.getMappedRange())); this.read.unmap(); this.pending = false; this.fresh = true; }).catch(() => { this.pending = false; });
     }
   }
+  // a new ground window (same place and size: the dirt merged into it has raised it), rows j0..j1
+  ground(win, j0 = 0, j1 = win.NZ - 1) { this.win = win; this.dev.queue.writeBuffer(this.F, 4 * (this.hB + j0 * win.NX), win.h, j0 * win.NX, (j1 - j0 + 1) * win.NX); }
+  // grain i leaves (merged into the game's ground) at the start of the next frame: see the park pass
+  park(i) { this.parkQ.push(i); }
   // wait until the last positions are read back (tests)
   async settle() { await this.dev.queue.onSubmittedWorkDone(); while (this.pending) await new Promise((r) => setTimeout(r, 1)); }
   // copy the read-back positions into a js/grains.js Grains (for drawing and measuring)
