@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE } from './grains.js?b=356d584857';
+import { MOIST, TUNE } from './grains.js?b=d97b9a1919';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -221,13 +221,16 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
     let v0 = vec3f(F[o + 6u], F[o + 7u], F[o + 8u]); let n0 = vec3f(F[o + 9u], F[o + 10u], F[o + 11u]);
     let c1 = vec3f(F[o + 12u], F[o + 13u], F[o + 14u]); let u1 = vec3f(F[o + 15u], F[o + 16u], F[o + 17u]);
     let v1 = vec3f(F[o + 18u], F[o + 19u], F[o + 20u]); let n1 = vec3f(F[o + 21u], F[o + 22u], F[o + 23u]);
-    let c = mix(c0, c1, p.x.z); let u = mix(u0, u1, p.x.z); let v = mix(v0, v1, p.x.z); let n = normalize(mix(n0, n1, p.x.z));
+    // a plate has two faces: the grain meets the one on the side it came from (pushed out the far face, a grain
+    // falling past the outside of a wall was pulled through the steel in one step and flung off at up to 12 m/s)
+    let cS = mix(c0, c1, p.x.y); var sg = 1.0; if (dot(oi - cS, mix(n0, n1, p.x.y)) < 0.0) { sg = -1.0; }
+    let c = mix(c0, c1, p.x.z); let u = mix(u0, u1, p.x.z); let v = mix(v0, v1, p.x.z); let n = sg * normalize(mix(n0, n1, p.x.z));
     let rel = q - c; let hgt = dot(rel, n);
     if (hgt < -F[o + 26u] || hgt > ri * (1.0 + psgap) + 1e-4) { continue; }
     let a = dot(rel, u); if (abs(a) > F[o + 24u]) { continue; }
     let b = dot(rel, v); if (abs(b) > F[o + 25u]) { continue; }
     flags = flags | 2;
-    let wmove = (c + a * u + b * v + hgt * n) - (mix(c0, c1, p.x.y) + a * mix(u0, u1, p.x.y) + b * mix(v0, v1, p.x.y) + hgt * mix(n0, n1, p.x.y));
+    let wmove = (c + a * u + b * v + hgt * n) - (mix(c0, c1, p.x.y) + a * mix(u0, u1, p.x.y) + b * mix(v0, v1, p.x.y) + hgt * sg * mix(n0, n1, p.x.y));
     if (hgt < ri) {
       let pen = ri - hgt; q += n * pen;
       var sl = (q - oi) - wmove; sl -= dot(sl, n) * n; let st = length(sl);

@@ -13,7 +13,7 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=356d584857';
+import { bucketProfile } from './dirt.js?b=d97b9a1919';
 
 const G = 9.81;
 export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002 };
@@ -251,9 +251,13 @@ export class Grains {
     }
     const near = this.near, nn0 = this.nNear;
     for (const P of this.panels) {
-      const { c, u, v, n: nn, p } = P;
+      const { c, u, v, n: n1, p } = P, nn = [0, 0, 0], np = [0, 0, 0];
       for (let q = 0; q < nn0; q++) {
         const i = near[q];
+        // a plate has two faces: the grain meets the one on the side it came from (pushed out the far face, a grain
+        // falling past the outside of a wall was pulled through the steel in one step and flung off at up to 12 m/s)
+        const sg = (ox[i] - p.c[0]) * p.n[0] + (oy[i] - p.c[1]) * p.n[1] + (oz[i] - p.c[2]) * p.n[2] < 0 ? -1 : 1;
+        for (let e = 0; e < 3; e++) { nn[e] = sg * n1[e]; np[e] = sg * p.n[e]; }
         const qx = x[i] - c[0], qy = y[i] - c[1], qz = z[i] - c[2];
         const a = qx * u[0] + qy * u[1] + qz * u[2]; if (a < -P.hu || a > P.hu) continue;
         const b = qx * v[0] + qy * v[1] + qz * v[2]; if (b < -P.hv || b > P.hv) continue;
@@ -261,7 +265,7 @@ export class Grains {
         if (hgt < -P.th || hgt > ri * (1 + k.stickGap) + 1e-4) continue;
         if (P.cut && !inPoly(P.cut, a, b)) continue;   // (after the near test: the outline test is the dear part)
         // where this point of steel was at the start of the step: the steel's own slip under the grain
-        const px = p.c[0] + a * p.u[0] + b * p.v[0] + hgt * p.n[0], py = p.c[1] + a * p.u[1] + b * p.v[1] + hgt * p.n[1], pz = p.c[2] + a * p.u[2] + b * p.v[2] + hgt * p.n[2];
+        const px = p.c[0] + a * p.u[0] + b * p.v[0] + hgt * np[0], py = p.c[1] + a * p.u[1] + b * p.v[1] + hgt * np[1], pz = p.c[2] + a * p.u[2] + b * p.v[2] + hgt * np[2];
         const ex = c[0] + a * u[0] + b * v[0] + hgt * nn[0], ey = c[1] + a * u[1] + b * v[1] + hgt * nn[1], ez = c[2] + a * u[2] + b * v[2] + hgt * nn[2];
         this.steel[i] = 1;
         if (hgt < ri) {
@@ -542,12 +546,13 @@ export class TruckBox {
     const [bx, by, bz] = this.local(x, y, z);
     return bx > TRUCK.tail - 0.02 && bx < TRUCK.front + 0.02 && by > truckFloor(bx) - 0.1 && by < 2.8 && Math.abs(bz) < TRUCK.half + 0.05;
   }
-  fillPoints(R) {
+  fillPoints(R, heap = 0.5) {
     const pts = [], sp = 2 * R * 0.98;
     for (let y = 0.48 + R; y < 2.5; y += sp * 0.87) for (let x = TRUCK.tail + R; x < TRUCK.front - R; x += sp) for (let z = -TRUCK.half + R; z < TRUCK.half - R; z += sp) {
       // heaped the way loaders fill a truck (the rated heaped load): up from the side tops (1.79) and from the tail
-      // lip (1.097) at 1 in 2 (27 deg). (It settles near level before the tip; dry then pours from about 30 deg.)
-      const top = Math.min(1.79 + 0.5 * (TRUCK.half - Math.abs(z)), 1.097 + 0.5 * (x - TRUCK.tail), 2.225 + 0.5 * (TRUCK.front - x)) - R;
+      // lip (1.097) at 1 in 2 (27 deg), or as much as the dirt will stand (mud: 1 in 4; heaped higher it ran over the
+      // side tops and fell beside the truck). (It settles near level before the tip; dry then pours from about 30 deg.)
+      const top = Math.min(1.79 + heap * (TRUCK.half - Math.abs(z)), 1.097 + heap * (x - TRUCK.tail), 2.225 + heap * (TRUCK.front - x)) - R;
       if (y > top || y < truckFloor(x) + R || Math.abs(z) > Math.min(TRUCK.half, y + 0.085) - R) continue;
       pts.push(this.toWorld(x - TRUCK.hinge[0], y - TRUCK.hinge[1], z));
     }
@@ -560,7 +565,7 @@ export function loadTruck(gr, tb, R = 0.06, seed = 7, moist = 'damp') {
   tb.ang = 0; tb.pos[0] = tb.x0; for (const p of tb.panels()) p.p = null; tb.place();
   gr.n = 0; gr.nl = 0; gr.broken = 0; gr.setMoisture('dry'); gr.panels = tb.panels(); gr.shell = null;
   let k = 0;
-  for (const p of tb.fillPoints(R)) { if (gr.n >= gr.max) break; k++; gr.add(p[0] + (hu(k, 1, seed, 9) - 0.5) * 0.3 * R, p[1], p[2] + (hu(k, 2, seed, 9) - 0.5) * 0.3 * R, R * (0.8 + 0.4 * hu(k, 3, seed, 9)), Math.imul(k, 2654435761) ^ seed); }
+  for (const p of tb.fillPoints(R, moist === 'wet' ? 0.25 : 0.5)) { if (gr.n >= gr.max) break; k++; gr.add(p[0] + (hu(k, 1, seed, 9) - 0.5) * 0.3 * R, p[1], p[2] + (hu(k, 2, seed, 9) - 0.5) * 0.3 * R, R * (0.8 + 0.4 * hu(k, 3, seed, 9)), Math.imul(k, 2654435761) ^ seed); }
   for (let i = 0; i < gr.n; i++) { gr.vx[i] = gr.vy[i] = gr.vz[i] = 0; gr.ox[i] = gr.x[i]; gr.oy[i] = gr.y[i]; gr.oz[i] = gr.z[i]; gr.ws[i] = gr.w[i]; }
   for (let pass = 0; pass < 24; pass++) {
     gr.findPairs(0.1); gr.unOverlap(); gr.findNear(); gr.solveSteel();
