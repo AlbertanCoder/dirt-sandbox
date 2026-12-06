@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE } from './grains.js?b=d97b9a1919';
+import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=5050fff647';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -28,6 +28,7 @@ export async function gpuDevice() {
   } catch (e) { return null; }
 }
 
+const STACK_H = STACK_HEIGHT.toFixed(2), PLATE_MU = PLATE_GRIP.toFixed(2);
 const WGSL = /* wgsl */`
 struct P {
   a: vec4f,     // n, hash mask, outline points, regions base for the "in" positions (0 or n)
@@ -75,7 +76,7 @@ fn hashOf(c: vec3i) -> u32 {
   var v = V[VEL() + i]; v.y -= p.b.y * p.b.x;
   q = vec4f(q.xyz + v.xyz * p.b.x, q.w);
   V[i] = q; V[VEL() + i] = v;
-  F[i] = o.w * exp(p.f.z * min(3.0, q.y - p.f.w));   // a stack holds: lower grains count heavier
+  F[i] = o.w * exp(p.f.z * min(${STACK_H}, q.y - p.f.w));   // a stack holds: lower grains count heavier (up to a heap's height)
   I[i] = I[i] & ~3;                                  // touch and steel cleared (the at-rest count kept)
 }
 @compute @workgroup_size(${WG}) fn clearCells(@builtin(global_invocation_id) id: vec3u) {
@@ -214,7 +215,7 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
     }
   }
   // flat steel plates (the truck's box), each where it is this small step, moving from where it was at its start
-  let np = u32(p.x.x); let psmu = (0.55 + p.e.x) * p.x.w; let psgap = p.e.y;
+  let np = u32(p.x.x); let psmu = (${PLATE_MU} + p.e.x) * p.x.w; let psgap = p.e.y;
   for (var k = 0u; k < np; k++) {
     let o = PANB() + k * 28u;
     let c0 = vec3f(F[o], F[o + 1u], F[o + 2u]); let u0 = vec3f(F[o + 3u], F[o + 4u], F[o + 5u]);

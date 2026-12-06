@@ -13,11 +13,18 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=d97b9a1919';
+import { bucketProfile } from './dirt.js?b=5050fff647';
 
 const G = 9.81;
 export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002 };
 let SCALE = 1, SLEEP = 0.04, STILL = 20, CRUSH = 1, ADHERE = 0.002;
+// a stack holds (the solver counts lower grains heavier) only up to a heap's height: in a raised truck box (1.6 m up
+// and more) the load's low tail end counted up to 5x heavier than the load above it, a dam it couldn't push out, so
+// the load held to 48 deg and then rushed out (real dirt streams from about 25-30 deg)
+export const STACK_HEIGHT = 1.5;
+// a truck box's plates: worn steel, soil sliding on it at about 2/3 of its own friction angle (0.35, about 19 deg; the
+// bucket's own steel keeps 0.55, set with its dumps). Mud's grip (stick) adds to it.
+export const PLATE_GRIP = 0.35;
 
 // what moisture does (tuned against the real numbers in run3_step5_dry_damp_wet.md: dry soil about 30-35 deg, damp
 // stands steeper and comes in clods, soaked earth slumps to 15-20 deg and sticks to steel)
@@ -146,7 +153,7 @@ export class Grains {
       this.findPairs(Math.max(0.1, this.k.cohGap));
       // a stack holds (Macklin 2014, stack-height mass scaling): for the contacts, a grain counts heavier the lower it
       // sits, so the ones underneath are not shoved down by the weight of the ones on top and the heap doesn't sink
-      for (let i = 0; i < n; i++) { this.ws[i] = this.w[i] * Math.exp(SCALE * Math.min(3, y[i] - this.groundY)); this.steel[i] = 0; this.touch[i] = 0; }
+      for (let i = 0; i < n; i++) { this.ws[i] = this.w[i] * Math.exp(SCALE * Math.min(STACK_HEIGHT, y[i] - this.groundY)); this.steel[i] = 0; this.touch[i] = 0; }
       this.unOverlap();
       this.findNear();
       for (let it = 0; it < iters; it++) { this.solvePairs(); this.solveLinks(it === iters - 1); this.solveSteel(); }
@@ -273,7 +280,7 @@ export class Grains {
           x[i] += nn[0] * pen; y[i] += nn[1] * pen; z[i] += nn[2] * pen;
           let sx = (x[i] - ox[i]) - (ex - px), sy = (y[i] - oy[i]) - (ey - py), sz = (z[i] - oz[i]) - (ez - pz);
           const sn = sx * nn[0] + sy * nn[1] + sz * nn[2]; sx -= sn * nn[0]; sy -= sn * nn[1]; sz -= sn * nn[2];
-          const st = Math.sqrt(sx * sx + sy * sy + sz * sz), mu = 0.55 + k.stick;   // steel is smoother than dirt on dirt; mud grips it
+          const st = Math.sqrt(sx * sx + sy * sy + sz * sz), mu = PLATE_GRIP + k.stick;   // a box's worn floor and sides; mud grips it
           if (st > 1e-9) { const f = st < mu * pen ? 1 : Math.min(1, 0.8 * mu * pen / st); x[i] -= sx * f; y[i] -= sy * f; z[i] -= sz * f; }
         } else if (k.stick > 0) {   // a film of mud on the steel holds the grain against it
           const pull = (hgt - ri) * k.stick;

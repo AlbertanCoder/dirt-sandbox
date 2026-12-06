@@ -3,9 +3,9 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck } from './grains.js?b=d97b9a1919';
-import { makeDust } from './smoke.js?b=d97b9a1919';
-import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=d97b9a1919';
+import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck, TUNE } from './grains.js?b=5050fff647';
+import { makeDust } from './smoke.js?b=5050fff647';
+import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=5050fff647';
 if (new URLSearchParams(location.search).has('ease')) GPU_TUNE.ease = new URLSearchParams(location.search).get('ease');
 for (const [k, q] of [['mu', 'gmu'], ['relax', 'relax'], ['iters', 'giters'], ['sub', 'gsub'], ['onePass', 'onepass'], ['dbg', 'dbg'], ['sleepK', 'sleepk'], ['pmu', 'pmu']]) if (new URLSearchParams(location.search).has(q)) GPU_TUNE[k] = +new URLSearchParams(location.search).get(q);
 
@@ -13,7 +13,7 @@ const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
 // the graphics chip when the device has one (finer grains); ?cpu=1 or ?sync=1 (the tests): the core version
 const DEV = Q.has('cpu') || Q.has('sync') ? null : await gpuDevice();
-const TRUCKM = Q.get('truck') === '1';   // a rock truck's box tipped instead of the bucket
+const TRUCKM = Q.get('truck') === '1'; if (Q.has('sscale')) TUNE.scale = +Q.get('sscale');   // a rock truck's box tipped instead of the bucket
 const R = +(Q.get('r') || (TRUCKM ? (DEV ? 0.06 : 0.09) : DEV ? 0.028 : 0.045));
 const renderer = new THREE.WebGLRenderer({ antialias: !PHONE });
 renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 2 : 1.5));
@@ -40,7 +40,7 @@ const BOX = Q.get('box') === '1';
 const g = new Grains(DEV ? 16000 : PHONE ? 3000 : 6000), bk = TRUCKM ? new TruckBox() : makeBucket(BOX);
 // the bucket drawn: the game's shape (its curved back as a 5 cm shell, side plates cut to its outline, teeth at the lip),
 // one group turned about the pin; the old box as plates
-const steel = new THREE.MeshStandardMaterial({ color: 0xd2a72a, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
+const steel = new THREE.MeshStandardMaterial({ color: 0xd2a72a, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide }); if (Q.has('ghost')) { steel.transparent = true; steel.opacity = 0.15; steel.depthWrite = false; }   // (?ghost=1: see-through steel, to look at the load inside)
 const bucketGroup = new THREE.Group(); scene.add(bucketGroup);
 let plates = [];
 if (BOX || TRUCKM) {
