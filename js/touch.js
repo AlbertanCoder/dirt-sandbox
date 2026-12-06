@@ -21,13 +21,13 @@ const TURTLE = `<svg viewBox="0 0 34 26" fill="currentColor"><path d="M5 18.5a11
 const HORN = `<svg viewBox="0 0 24 20"><path d="M2 7.5h4l7-5v15l-7-5H2z" fill="currentColor"/><path d="M16.5 6.5a5 5 0 0 1 0 7M19.3 4a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 function stick(id, side) {
   const el = document.createElement('div'); el.className = 'stick'; el.id = id;
-  el.innerHTML = '<div class="knob"></div><div class="ring"></div>' + ['up', 'down', 'left', 'right'].map((d) => `<span class="lab ${d}"></span>`).join('') + '<div class="say"></div><span class="ttl"></span>';
-  const knob = el.firstChild, ring = el.children[1], v = { x: 0, y: 0 }, labs = [...el.querySelectorAll('.lab')], say = el.querySelector('.say');
-  // what the stick is doing now, lit on its label and named over the ring (the owner, 4 Dec: "the sticks are confusing": the thumb covers the labels)
+  el.innerHTML = '<div class="knob"></div><div class="ring"></div>' + ['up', 'down', 'left', 'right'].map((d) => `<span class="lab ${d}"></span>`).join('') + '<span class="ttl"></span>';
+  const knob = el.firstChild, ring = el.children[1], v = { x: 0, y: 0 }, labs = [...el.querySelectorAll('.lab')];
+  // what the stick is doing now, lit on its label (the owner, 4 Dec: "the sticks are confusing"). The words it used to show in a
+  // bubble over the ring are gone (the owner, 5 Dec: "get rid of that zoom-in text bubble"; the lit labels stay)
   const show = () => {
-    const on = [v.y > 0.15, v.y < -0.15, v.x < -0.15, v.x > 0.15], names = [];
-    labs.forEach((l, i) => { l.classList.toggle('on', on[i]); if (on[i]) names.push(l.textContent); });
-    say.textContent = names.join(' + '); say.style.display = names.length ? 'block' : 'none';
+    const on = [v.y > 0.15, v.y < -0.15, v.x < -0.15, v.x > 0.15];
+    labs.forEach((l, i) => l.classList.toggle('on', on[i]));
   };
   let pid = null, cx = 0, cy = 0, R = 1, ox = 0, oy = 0;      // (cx, cy) = where the thumb landed: the stick floats, so a landing thumb is always zero
   const set = (e) => {
@@ -85,12 +85,11 @@ export class TouchUI {
     const drive = document.createElement('div'); drive.id = 'driveBtn';
     drive.addEventListener('pointerdown', (e) => { e.preventDefault(); controls.toggleDrive(); this.labels(); });
     this.bDrive = drive; mid.append(drive);
-    // the two foot pedals, side by side as on a cab floor, with what they do named over them while pressed
+    // the two foot pedals, side by side as on a cab floor (a held pedal lights up; no words over them: the owner, 5 Dec)
     const peds = document.createElement('div'); peds.id = 'pedals';
-    const pSay = document.createElement('div'); pSay.id = 'pedalSay';
-    const said = () => { const t = [this.PL, this.PR].filter((q) => q && Math.abs(q.v.y) > 0.15).map((q) => `${q.name} track ${q.v.y > 0 ? 'fwd' : 'back'}`).join(' + '); pSay.textContent = t; pSay.style.display = t ? 'block' : 'none'; };
+    const said = () => {};
     this.PL = pedal('pedalL', 'left', said); this.PR = pedal('pedalR', 'right', said);
-    peds.append(this.PL.el, this.PR.el, pSay); mid.append(peds);
+    peds.append(this.PL.el, this.PR.el); mid.append(peds);
     const honk = document.createElement('div'); honk.id = 'honkBtn'; honk.innerHTML = `${HORN}<span>HONK</span>`;
     honk.addEventListener('pointerdown', (e) => { e.preventDefault(); controls.events.push('honk'); });
     // the travel speed: a round button left of Drive, as HONK is right of it (the turtle / rabbit switch)

@@ -2,37 +2,37 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=5050fff647';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=5050fff647';
-import { rigFromGltf, Excavator } from './excavator.js?b=5050fff647';
-import { AutoOperator } from './operator.js?b=5050fff647';
-import { Controls } from './controls.js?b=5050fff647';
-import { TouchUI } from './touch.js?b=5050fff647';
-import { Truck, TIPMASS } from './truck.js?b=5050fff647';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=5050fff647';
-import { makeHoses } from './hoses.js?b=5050fff647';
-import { makeTracks } from './tracks.js?b=5050fff647';
-import { makeTyres, RIDE } from './tyres.js?b=5050fff647';
-import { cakeMud } from './grime.js?b=5050fff647';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=5050fff647';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=5050fff647';
-import { makeBite } from './bite.js?b=5050fff647';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=5050fff647';
-import { makeTumble } from './tumble.js?b=5050fff647';
-import { makeStreaks } from './pour.js?b=5050fff647';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=5050fff647';
-import { makePileSkin } from './pileskin.js?b=5050fff647';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=481f69906a';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=481f69906a';
+import { rigFromGltf, Excavator } from './excavator.js?b=481f69906a';
+import { AutoOperator } from './operator.js?b=481f69906a';
+import { Controls } from './controls.js?b=481f69906a';
+import { TouchUI } from './touch.js?b=481f69906a';
+import { Truck, TIPMASS } from './truck.js?b=481f69906a';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=481f69906a';
+import { makeHoses } from './hoses.js?b=481f69906a';
+import { makeTracks } from './tracks.js?b=481f69906a';
+import { makeTyres, RIDE } from './tyres.js?b=481f69906a';
+import { cakeMud } from './grime.js?b=481f69906a';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=481f69906a';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=481f69906a';
+import { makeBite } from './bite.js?b=481f69906a';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=481f69906a';
+import { makeTumble } from './tumble.js?b=481f69906a';
+import { makeStreaks } from './pour.js?b=481f69906a';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=481f69906a';
+import { makePileSkin } from './pileskin.js?b=481f69906a';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=5050fff647';
-import { ExEngine, TruckEngine } from './engine.js?b=5050fff647';
-import { makeSmoke, makeDust } from './smoke.js?b=5050fff647';
-import { JobSite } from './jobsite.js?b=5050fff647';
-import { Fleet, TRIP_S } from './fleet.js?b=5050fff647';
-import { Menu } from './menu.js?b=5050fff647';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=5050fff647';
-import { rock, unrock, clearRock } from './rock.js?b=5050fff647';
-import { repaintTrackFrames } from './trackframe.js?b=5050fff647';
-import { Steel } from './collide.js?b=5050fff647';
+import { Sounds } from './audio.js?b=481f69906a';
+import { ExEngine, TruckEngine } from './engine.js?b=481f69906a';
+import { makeSmoke, makeDust } from './smoke.js?b=481f69906a';
+import { JobSite } from './jobsite.js?b=481f69906a';
+import { Fleet, TRIP_S } from './fleet.js?b=481f69906a';
+import { Menu } from './menu.js?b=481f69906a';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=481f69906a';
+import { rock, unrock, clearRock } from './rock.js?b=481f69906a';
+import { repaintTrackFrames } from './trackframe.js?b=481f69906a';
+import { Steel } from './collide.js?b=481f69906a';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -1152,7 +1152,7 @@ function cabClearPatch(root) {   // the house's own meshes: a fragment within ca
 }
 function setCab(on) {
   cab = on; bucketCam = false; controls.enabled = !on;
-  camera.fov = on ? (cabEyeNode ? 72 : 68) : 42; camera.near = on ? CAB_NEAR : 0.05; camera.updateProjectionMatrix();
+  camera.fov = on ? (cabEyeNode ? 72 : 68) / LOOK.cabZoom : 42; camera.near = on ? CAB_NEAR : 0.05; camera.updateProjectionMatrix();
   renderer.toneMappingExposure = on ? CAB_EXP : EXP0; cabClearU.cabR.value = on ? CAB_CLEAR : 0;
   if (input.touch && input.touch.bCab) input.touch.bCab.textContent = 'Cab view';
 }
@@ -1165,7 +1165,18 @@ function setCab(on) {
 // BC_UP: the bucket's place on a phone, below the middle by that share of half the screen (0.16 = 58% down, then under
 // the floor plate's top 8% of the auto switch's frames; -0.1 since Run 3 step 0b: 45% down, above the middle)
 const BC_UP = +(Q.get('bcup') || (Q.get('phonecam') === '0' ? 0.16 : -0.1));
-const bcP = new THREE.Vector3(), bcT = new THREE.Vector3(), _bw = new THREE.Vector3(), _bt = new THREE.Vector3();
+const bcP = new THREE.Vector3(), bcT = new THREE.Vector3(), bcE = new THREE.Vector3(), _bw = new THREE.Vector3(), _bt = new THREE.Vector3();
+// the player's own look and zoom (the owner, 5 Dec: "bring back the zoom ... look at anything, not a fixed position"): the bucket
+// view turned round the bucket (bYaw, bPitch radians) and moved in or out (bZoom: distance times this); the cab's zoom
+// (cabZoom: how much narrower it sees). The outside view keeps its own in the camera's place (the orbit). Double tap: back.
+const LOOK = { bYaw: 0, bPitch: 0, bZoom: 1, cabZoom: 1 };
+function bucketEye(out) {   // where the bucket view's eye is with the player's turn and zoom on it (never under the ground)
+  const o = _v.copy(bcP).sub(bcT), r = o.length() * LOOK.bZoom;
+  const th = Math.atan2(o.x, o.z) + LOOK.bYaw, ph = Math.max(-0.15, Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, o.y / (o.length() || 1)))) + LOOK.bPitch));
+  out.set(bcT.x + r * Math.cos(ph) * Math.sin(th), bcT.y + r * Math.sin(ph), bcT.z + r * Math.cos(ph) * Math.cos(th));
+  const gy = groundAt(out.x, out.z) + 0.4; if (out.y < gy) out.y = gy;
+  return out;
+}
 let bcSide = 1, bcInit = false;
 function setBucketCam() {
   setCab(false); bucketCam = true; controls.enabled = false; bcInit = false;
@@ -1185,7 +1196,7 @@ function placeBucketCam(cam = camera, kP = 0.15, kT = 0.2) {   // (k: the easing
   _bw.set(cx + sx * 3.0 - dx * back, cy + 3.6, cz + sz * 3.0 - dz * back); _bt.set(cx, cy, cz);
   const gy = groundAt(_bw.x, _bw.z) + 0.6; if (_bw.y < gy) _bw.y = gy;   // never under the ground beside a deep hole
   if (!bcInit) { bcP.copy(_bw); bcT.copy(_bt); bcInit = true; } else { bcP.lerp(_bw, kP); bcT.lerp(_bt, kT); }
-  cam.position.copy(bcP); cam.lookAt(bcT);
+  bucketEye(bcE); cam.position.copy(bcE); cam.lookAt(bcT);
   if (input.touch) {   // the bucket in the middle, BC_UP below it (45% down: above the floor plate of Fast, Drive, HONK)
     const tv = Math.tan(camera.fov * Math.PI / 360);
     cam.rotateX(Math.atan(BC_UP * tv));
@@ -1205,15 +1216,66 @@ function placeCab() {
   const dir = new THREE.Vector3(Math.cos(yaw) * Math.cos(cabPitch), Math.sin(cabPitch), -Math.sin(yaw) * Math.cos(cabPitch));
   camera.lookAt(_v.add(dir));
 }
-let dragging = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { if (cab && !dragging) dragging = [e.clientX, e.clientY, e.pointerId]; });   // one finger looks around; the sticks' fingers do not
-addEventListener('pointerup', (e) => { if (dragging && e.pointerId === dragging[2]) dragging = null; });
-addEventListener('pointercancel', (e) => { if (dragging && e.pointerId === dragging[2]) dragging = null; });
+// free look and zoom in every view (the owner, 5 Dec: "bring back the ability where I can zoom in ... at anything, it doesn't
+// have to be a fixed position"): one finger (or the mouse) drags to look, two fingers pinch to zoom (the wheel on a
+// computer), a double tap puts the view back. Outside: the camera turns round what it follows and moves in or out (kept
+// as the phone's auto switch comes and goes); bucket view: round the bucket (LOOK); cab: look round and zoom the eye.
+// The sticks, pedals and buttons keep their own fingers (they catch them first), so looking never fights the controls.
+// On a computer the outside view keeps the orbit controls for the mouse; touches always come here (caught before them).
+const ptrs = new Map(); let pinchD = 0, tapT = -1, tapX = 0, tapY = 0;
+const camViewNow = () => (cab ? 'cab' : bucketCam || autoB || autoS > 0 ? 'bucket' : 'out');
+function lookBy(dx, dy) {
+  const v = camViewNow();
+  if (v === 'cab') { cabYaw -= dx * 0.004; cabPitch = Math.max(-1.2, Math.min(0.6, cabPitch - dy * 0.004)); return; }
+  if (v === 'bucket') {   // (up and down only as far as the eye can go: -0.15 to 1.5 rad over the bucket, see bucketEye)
+    const o = _v.copy(bcP).sub(bcT), ph0 = Math.asin(Math.max(-1, Math.min(1, o.y / (o.length() || 1))));
+    LOOK.bYaw -= dx * 0.006; LOOK.bPitch = Math.max(-0.15 - ph0, Math.min(1.5 - ph0, LOOK.bPitch + dy * 0.005)); return;
+  }
+  const o = _v.copy(camera.position).sub(controls.target), r = o.length();   // outside: round what it follows
+  const th = Math.atan2(o.x, o.z) - dx * 0.006, ph = Math.max(0.05, Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, o.y / r))) + dy * 0.005));
+  camera.position.set(controls.target.x + r * Math.cos(ph) * Math.sin(th), controls.target.y + r * Math.sin(ph), controls.target.z + r * Math.cos(ph) * Math.cos(th));
+  _ocOff.copy(camera.position).sub(controls.target);
+}
+function zoomBy(f) {   // f over 1: closer
+  const v = camViewNow();
+  if (v === 'cab') { LOOK.cabZoom = Math.max(1, Math.min(3, LOOK.cabZoom * f)); camera.fov = (cabEyeNode ? 72 : 68) / LOOK.cabZoom; camera.updateProjectionMatrix(); return; }
+  if (v === 'bucket') { LOOK.bZoom = Math.max(0.35, Math.min(3, LOOK.bZoom / f)); return; }
+  const o = _v.copy(camera.position).sub(controls.target), r = Math.max(3, Math.min(80, o.length() / f));
+  camera.position.copy(controls.target).add(o.setLength(r)); _ocOff.copy(camera.position).sub(controls.target);
+}
+function resetLook() {
+  const v = camViewNow();
+  if (v === 'cab') { cabYaw = 0; cabPitch = -0.12; LOOK.cabZoom = 1; camera.fov = cabEyeNode ? 72 : 68; camera.updateProjectionMatrix(); }
+  else if (v === 'bucket') { LOOK.bYaw = 0; LOOK.bPitch = 0; LOOK.bZoom = 1; }
+  else if (TOUCH && AUTOCAM) { const k = autoN; view('overview'); autoN = k; } else view('overview');
+}
+const lookTouch = (e) => e.target === renderer.domElement && !menu.camera() && (e.pointerType === 'touch' || !controls.enabled);
+addEventListener('pointerdown', (e) => {
+  if (!lookTouch(e)) return;
+  if (e.pointerType === 'touch') e.stopPropagation();   // (before the orbit controls see it)
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() });
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); }
+}, true);
 addEventListener('pointermove', (e) => {
-  if (!cab || !dragging || e.pointerId !== dragging[2]) return;
-  cabYaw -= (e.clientX - dragging[0]) * 0.004; cabPitch = Math.max(-1.2, Math.min(0.6, cabPitch - (e.clientY - dragging[1]) * 0.004));
-  dragging = [e.clientX, e.clientY, dragging[2]];
-});
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  if (e.pointerType === 'mouse' && e.buttons === 0) { ptrs.delete(e.pointerId); return; }   // a lost button-up: stop turning
+  if (e.pointerType === 'touch') e.stopPropagation();
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 1) lookBy(dx, dy);
+  else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinchD > 0 && d > 0) zoomBy(d / pinchD); pinchD = d; }
+}, true);
+const lift = (e) => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  ptrs.delete(e.pointerId); pinchD = 0;
+  if (ptrs.size === 1) { const q = [...ptrs.values()][0]; q.x0 = q.x; q.y0 = q.y; q.t0 = -1e9; }   // the other finger of a pinch: no tap
+  if (e.type !== 'pointerup' || e.pointerType !== 'touch') return;
+  const now = performance.now();
+  if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 12 || now - p.t0 > 300) return;   // a drag or a long press: not a tap
+  if (now - tapT < 350 && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 40) { tapT = -1; resetLook(); }
+  else { tapT = now; tapX = e.clientX; tapY = e.clientY; }
+};
+addEventListener('pointerup', lift, true); addEventListener('pointercancel', lift, true);
+renderer.domElement.addEventListener('wheel', (e) => { if (controls.enabled || menu.camera()) return; e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
 // ------------------------------------------------------------------ the rock truck model, driven by truck.js
 const T = {};
@@ -1659,12 +1721,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=5050fff647`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=481f69906a`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=5050fff647`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=481f69906a`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=5050fff647`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=5050fff647`), loadGlb(`./assets/${files.rocktruck}?b=5050fff647`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=481f69906a`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=481f69906a`), loadGlb(`./assets/${files.rocktruck}?b=481f69906a`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
@@ -1878,8 +1940,8 @@ function handleEvents() {
   for (const ev of input.events.splice(0)) {
     if (ev === 'Space') setAuto(!autoOn);
     if (ev === 'KeyR') menu.askStartOver();
-    if (ev === 'zoomIn' || ev === 'zoomOut') { if (!cab && !bucketCam) { const d = camera.position.clone().sub(controls.target), f = ev === 'zoomIn' ? 0.96 : 1 / 0.96; d.multiplyScalar(Math.max(3 / d.length(), Math.min(80 / d.length(), f))); camera.position.copy(controls.target).add(d); } }
-    if (ev === 'resetView') { if (cab) { cabYaw = 0; cabPitch = -0.12; } else view('overview'); }
+    if (ev === 'zoomIn' || ev === 'zoomOut') zoomBy(ev === 'zoomIn' ? 1 / 0.96 : 0.96);   // a game controller: the same zoom as a pinch, in every view
+    if (ev === 'resetView') resetLook();
     if (ev === 'padOn') padNote('Controller ready');
     if (ev === 'padOff') padNote('Controller unplugged');
     if (ev === 'padBad') padNote('This controller is not supported. Try an Xbox or PlayStation style controller.');
@@ -1984,7 +2046,7 @@ function autoCam() {
   const V = ex.foot && ex.foot.V ? Math.abs(ex.foot.V[0]) + Math.abs(ex.foot.V[1]) : 0;
   const wantOut = autoRate > 12 || V > 0.2;   // swinging (deg/s) or driving (m/s, either track: a turn on the spot too)
   autoKept += dt;
-  if (wantOut === autoB) autoHold += dt; else autoHold = 0;   // wantOut while in the bucket view (or not, in the outside one)
+  if (wantOut === autoB && !ptrs.size) autoHold += dt; else autoHold = 0;   // wantOut while in the bucket view (or not, in the outside one); never while a finger is looking
   if (autoKept >= 1 && autoHold >= (autoB ? 0.25 : 0.5)) {
     autoB = !autoB; autoHold = 0; autoKept = 0; autoN++;
     if (autoB && autoS === 0) {
@@ -2003,7 +2065,7 @@ function autoCam() {
   _bCam.fov = camera.fov; placeBucketCam(_bCam, k(0.15), k(0.2));   // (keeps bcP, bcT, where the bucket view would be)
   // blended by where it stands AND where it looks (blending the two turns could swing the bucket off the screen on the way)
   const e = autoS * autoS * (3 - 2 * autoS), tv = Math.tan(camera.fov * Math.PI / 360);
-  camera.position.copy(camT).add(_ocOff).lerp(bcP, e);
+  camera.position.copy(camT).add(_ocOff).lerp(bcE, e);
   camera.lookAt(_v.copy(camT).lerp(bcT, e));
   camera.rotateX(-Math.atan(PHONE_UP * 2 * tv) * (1 - e) + Math.atan(BC_UP * tv) * e);
   if (autoS === 0) controls.enabled = true;
@@ -2175,7 +2237,8 @@ window.sim = {
   shedTotal() { return bucket.shedTotal || 0; },   // tests only: loose m3 shed off the side plates so far (dirt.js shed)   // tests only: the bite's chunks in the air now
   // the pile area for the job (js/piles.js): the live grid, and the loose dirt and topsoil inside a rectangle (m3, loose)
   place(x, z, heading) { ex.pos[0] = x; ex.pos[2] = z; ex.heading = heading; ex.trackV = [0, 0]; ex.foot = null; settle(ex, groundAt, DT, 0, grid); render(); return this.debug(); },   // tests only: the machine stood here
-  piles() { return piles; }, pileTally(x0, z0, x1, z1) { return pileTally(piles, x0, z0, x1, z1); },
+  piles() { return piles; }, pileTally(x0, z0, x1, z1) { return pileTally(piles, x0, z0, x1, z1); }, padGrid() { return grid; },   // tests only: the dig pad's DirtGrid
+  cam() { const o = camera.position.clone().sub(controls.target); return { view: camViewNow(), dist: o.length(), yaw: Math.atan2(o.x, o.z), elev: Math.asin(o.y / o.length()), fov: camera.fov, cabYaw, cabPitch, look: { ...LOOK } }; },   // tests only: the free look (check_camera)
   face(v) { FACE = +v; for (const m of faceLumps.meshes) m.visible = FACE_LUMPS_ON && FACE > 0; for (const p of [padPatch, yardPatch]) p.g.dirty = { x0: 0, x1: p.g.nx - 1, z0: 0, z1: p.g.nz - 1 }; updateGround(); render(); return [FACE, faceLumps.count()]; },   // tests only: the broken cut faces' strength (0 off)
   lumps(on) { for (const L of groundLumps) { for (const m of L.meshes) m.visible = on !== false; if (on !== false && !L.live) { L.live = true; L.patch.onDirty.push(L.update); L.all(); } } render(); return groundLumps.reduce((a, L) => a + L.count(), 0); },   // tests only: the lumps in the loose dirt shown or not; how many there are
   soilLook(on) { for (const u of SOILS.users) u.uSoilOn.value = on ? SOILS.on : 0; render(); return SOILS.on; },   // tests only: the photo soils on or off (dev/probe_dirtcost.mjs)

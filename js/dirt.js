@@ -560,6 +560,12 @@ export class DirtGrid {
     settle: 30,      // s after a slab lets go, its ground is ordinary standing till again (a fresh cut there stands)
     groove: 0.015,   // m: the crack line sinks this much (dirt pushed onto its two lips, books exact)
     ravel: 0.025,    // m off the lip per crumb
+    // a fin or spire of uncut ground (open on two opposite sides, or all round) that is taller than it is wide cannot
+    // stand: nothing props it, so it crumbles to loose dirt (the owner, 5 Dec: "how the dirt spikes out of the ground"; the
+    // strips a bucket leaves between its cuts stood forever as spikes up to 1 m). drop: how far the ground must fall
+    // away on a side to count as open (m); slender: height over width past which it falls; reach: how far out a side
+    // is looked at (cells). A wall open on one side only is left to the cave-in clock above.
+    fin: { drop: 0.15, slender: 1, reach: 16 },
   };
   static OX = [1, -1, 0, 0]; static OZ = [0, 0, 1, -1];
   static h3(a, b, c) {   // repeatable 0-1 hash of three integers
@@ -622,6 +628,11 @@ export class DirtGrid {
         if (dr > best) { best = dr; dir = k; }
       }
       if (dir < 0) { cutT[i] = -1; crackT[i] = -1; continue; }
+      // a fin or spire (only a cell on a steep face can be one; a wide fin goes from its faces in, pass by pass)
+      if (this._fin(i, x, z)) {   // (and like a fallen slab, its ground is standing till again once it has settled)
+        hold[i] = this.tanL; this.slabs.push({ t: now, tS: Math.fround(this.tanL), cells: [i] });
+        this.touch(x, z); cutT[i] = -1; crackT[i] = -1; continue;
+      }
       const xb = x - OX[dir], zb = z - OZ[dir];
       if (xb >= 0 && zb >= 0 && xb < nx && zb < nz) { const jb = zb * nx + xb; if (hold[jb] > 1e8 && bank[jb] - b - loose[i] > lim) continue; }
       if (cutT[i] < 0) { const jf = i + OX[dir] + OZ[dir] * nx; cutT[i] = cutT[jf] >= 0 ? cutT[jf] : now; }
@@ -629,6 +640,33 @@ export class DirtGrid {
     }
     this.tCrest[t] = list;
   }
+
+  // is cell i (standing till) part of a fin or spire: along x or z through it
+  // the ground falls away by fin.drop on BOTH sides within fin.reach cells, and the drop is more than fin.slender times
+  // the width between those two falls? A wall (open on one side) or a broad bank between two cuts is not.
+  _fin(i, x, z) {
+    const { nx, nz, bank, loose } = this, F = DirtGrid.WALL.fin, b = bank[i], R = F.reach;
+    for (const [ax, az] of DirtGrid.FIN_AXES) {
+      const step = Math.hypot(ax, az) * this.dx; let w = 0, h = Infinity, open = 0;
+      for (const sg of [1, -1]) {
+        let found = 0, deep = 0;
+        for (let k = 1; k <= R; k++) {
+          const xx = x + sg * ax * k, zz = z + sg * az * k;
+          if (xx < 0 || zz < 0 || xx >= nx || zz >= nz) break;
+          const j = zz * nx + xx, d = b - bank[j] - loose[j];
+          if (!found && d > F.drop) found = k;
+          if (found) deep = Math.max(deep, d);
+        }
+        if (!found) break;
+        open++; w += (found - 0.5) * step; h = Math.min(h, deep);
+      }
+      if (open === 2 && h > F.slender * w) return true;
+    }
+    return false;
+  }
+  // (the two axes only: along a diagonal an outside corner of a cut, open on two sides that meet, would look like a fin;
+  // a fin or spire that runs diagonally is still open on both sides along x or z)
+  static FIN_AXES = [[1, 0], [0, 1]];
 
   // over a sand pocket: once the ground beside cell i is cut down into the sand (and its face reaches it, steeper than
   // sand stands), the face has nothing holding it: it runs at once. Cut down past the pocket, it is till again.
