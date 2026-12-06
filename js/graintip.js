@@ -10,13 +10,13 @@
 //   - The books: total() is the loose dirt still in grains; the game's dirtBook adds total() / SOIL.swell.
 // Drawing: crumbs while moving (js/grainlook.js makeCrumbs); settled ones merge so fast the game's own pile skin takes
 // over.
-import { Grains, TRUCK, MOIST } from './grains.js?b=f57155e618';
-import { GpuGrains } from './grainsgpu.js?b=f57155e618';
+import { Grains, TRUCK, MOIST } from './grains.js?b=92d846e6c3';
+import { GpuGrains } from './grainsgpu.js?b=92d846e6c3';
 
 const D2R = Math.PI / 180;
 // the lab truck box's steel (grains.js TruckBox, in the rear frame at tip 0, relative to the hinge): its plates set
 // each frame from the game truck's own pose
-function boxPlates() {
+export function boxPlates() {
   const r2 = Math.SQRT1_2, d = [-1.52 / 1.64, 0.617 / 1.64];
   return [
     [[-3.026, 0.48, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], 1.765, 0.66],
@@ -30,7 +30,7 @@ function boxPlates() {
     [[-1.261, 1.3525, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], 0.8725, TRUCK.half],
   ];
 }
-class Plate {   // what js/grainsgpu.js reads of a plate: c, u, v, n now, p (the pose last frame), hu, hv, th
+export class Plate {   // what js/grainsgpu.js reads of a plate: c, u, v, n now, p (the pose last frame), hu, hv, th
   constructor(hu, hv) { this.hu = hu; this.hv = hv; this.th = 0.12; this.c = [0, 0, 0]; this.u = [1, 0, 0]; this.v = [0, 0, 1]; this.n = [0, 1, 0]; this.p = null; }
   set(c, u, v, n) { this.c = c; this.u = u; this.v = v; this.n = n; if (!this.p) this.keep(); }
   keep() { this.p = { c: this.c.slice(), u: this.u.slice(), v: this.v.slice(), n: this.n.slice() }; }
@@ -121,7 +121,7 @@ export class GrainTip {
     this.gg.setMoisture(m); this.gg.land = this.game.landCap ?? GRAINTIP.land; this.gg.landAir = GRAINTIP.air; this.gg.landKeep = GRAINTIP.keep; this.gg.restHeavy = this.game.heavy ?? GRAINTIP.heavy;   // (landCap, not land: game.land is the merge function, read as the cap it put NaN on the chip and every landing limit was off; checker, 6 Dec)
     this.px = Float32Array.from(g.x.subarray(0, g.n)); this.py = Float32Array.from(g.y.subarray(0, g.n)); this.pz = Float32Array.from(g.z.subarray(0, g.n));
     this.slowT = new Float32Array(g.n); this.popLog = this.game.popLog ? [] : null; this.pops = 0; this.popsG = 0; this.fly = new Uint8Array(g.n); this.wasHeld = new Uint8Array(g.n); this.flyN = 0; this.flyBox = 0; this.flySteel = 0; this.flyUp = 0; this.pg = new Float32Array(g.n); this.age = 0; this.done = new Uint8Array(g.n); this.nDone = 0; this.winT = 0;
-    this.steps = 0; this.readAt = 0; this.lastRead = 0; this.inBox = took; this.dz0 = this.dx0 = 1e9; this.dz1 = this.dx1 = -1;
+    this.steps = 0; this.readAt = 0; this.lastRead = 0; this.lastFresh = 0; this.inBox = took; this.dz0 = this.dx0 = 1e9; this.dz1 = this.dx1 = -1;
     return true;
   }
   // the ground under the tip: heights from the game every GRAINTIP.cell over a square round the box's tail
@@ -130,8 +130,21 @@ export class GrainTip {
     const w = { x0: c[0] - (N - 1) * D / 2, z0: c[2] - (N - 1) * D / 2, D, NX: N, NZ: N, h: new Float32Array(N * N) };
     this.fill(w); w.h0 = w.h.slice(); return w;   // (h0: the ground before the tip)
   }
-  fill(w) { for (let j = 0; j < w.NZ; j++) for (let i = 0; i < w.NX; i++) w.h[j * w.NX + i] = this.game.groundAt(w.x0 + i * w.D, w.z0 + j * w.D); }
+  fill(w) { for (let j = 0; j < w.NZ; j++) for (let i = 0; i < w.NX; i++) w.h[j * w.NX + i] = this.gAt(w.x0 + i * w.D, w.z0 + j * w.D); }
   // near the box's steel: in the box frame, round the box with a margin
+  // the hooks a bucket's dump (js/graindump.js) changes: where a grain is against the steel, when the steel is back down,
+  // where carry-back goes, the ground the chip sees, and a merge somewhere else than the ground
+  where(x, y, z) {
+    const [bx, by, bz] = this.truck.toBox(x, y, z), M = GRAINTIP.near;
+    return { b: [bx, by, bz], held: bx > TRUCK.tail - 0.05 && bx < TRUCK.front + 0.05 && by > TRUCK.hinge[1] - 0.25 && by < 3 && Math.abs(bz) < TRUCK.half + 0.05,
+      behind: bx < TRUCK.tail - 0.3, bySteel: bx > TRUCK.tail - M && by < 3.3 + M && Math.abs(bz) < TRUCK.half + M };
+  }
+  isDown() { const t = this.truck; return t.state !== 'tipping' && t.tip < 0.02; }
+  carryBack(H, i, r) { this.truck.bed.deposit(H.b[0], H.b[2], this.vol[i], this.top[i], 1.5 * r, this.sand[i]); }
+  lostAt() { const P = this.truck.boxToWorld(TRUCK.tail - 1, 0, 0); return [P[0], P[2]]; }
+  tag() { const t = this.truck; return [t.state, +t.tip.toFixed(2)]; }
+  gAt(x, z) { return this.game.groundAt(x, z); }
+  into() { return false; }
   nearSteel(x, y, z) {
     const [bx, by, bz] = this.truck.toBox(x, y, z), M = GRAINTIP.near;
     return bx > TRUCK.tail - M && bx < TRUCK.front + M && by > TRUCK.hinge[1] - 0.5 && by < 3.3 && Math.abs(bz) < TRUCK.half + M;
@@ -144,8 +157,10 @@ export class GrainTip {
     this.age += 1 / 60;
     // the chip's read-backs stopped (its device lost, or a read that never came back): after 5 s every grain merges
     // where it was last seen, so the tip always ends and no dirt sits counted twice (checker, 6 Dec)
-    this.quiet = gg.fresh ? 0 : (this.quiet || 0) + 1 / 60;
-    if (gg.fresh) merged = this.look(); else if (this.quiet > 5) return this.flush();
+    // (real seconds since the last read-back, from this tip's start: in game time, and never reset between tips, a game
+    // run faster than its chip tripped it, and once tripped every later bucket dump went straight back in; 6 Dec)
+    const now = performance.now(); if (gg.fresh || !this.lastFresh) this.lastFresh = now;
+    if (gg.fresh) merged = this.look(); else if (now - this.lastFresh > 5000) return this.flush();
     this.pose();
     if (!(gg.inflight >= 3)) { const rd = !gg.pending; gg.step(); this.steps++; if (rd) this.readAt = this.steps; }
     if (this.truck && this.nDone >= this.g.n) this.finish();
@@ -162,7 +177,9 @@ export class GrainTip {
   look(fresh = true) {
     const g = this.g, gg = this.gg, t = this.truck; if (fresh) gg.into(g);
     const ph = Math.max(1, this.readAt - this.lastRead) / 60; this.lastRead = this.readAt;   // chip seconds since the last read
-    const force = this.all || this.age > GRAINTIP.maxAge, down = t.state !== 'tipping' && t.tip < 0.02, w = this.win;
+    // (the time limit counts the chip's own steps: a game run faster than its chip (a slow phone, Watch demo at 4x, the
+    // checks) gave the grains no time and forced them home still in the steel; a hard limit of 6 times that in game time)
+    const lim = this.maxAge || GRAINTIP.maxAge, force = this.all || this.steps / 60 > lim || this.age > 6 * lim, down = this.isDown(), w = this.win;
     let merged = 0, inBox = 0;
     // where the live grains are (cells of GRAINTIP.lone): to tell a lone grain from one in a heap
     const L = GRAINTIP.lone, occ = new Map(), key = (a, b) => a * 65536 + b;
@@ -179,29 +196,29 @@ export class GrainTip {
       this.px[i] = x; this.py[i] = y; this.pz[i] = z;
       this.slowT[i] = sp < GRAINTIP.slow ? this.slowT[i] + ph : 0;
       const ok = Number.isFinite(x + y + z), off = !ok || x < w.x0 || z < w.z0 || x > w.x0 + (w.NX - 1) * w.D || z > w.z0 + (w.NZ - 1) * w.D;
-      const [bx, by, bz] = ok ? t.toBox(x, y, z) : [0, 0, 0];
-      const held = ok && bx > TRUCK.tail - 0.05 && bx < TRUCK.front + 0.05 && by > TRUCK.hinge[1] - 0.25 && by < 3 && Math.abs(bz) < TRUCK.half + 0.05;
-      const gh = ok ? this.game.groundAt(x, z) : this.pg[i], gRose = gh - this.pg[i]; this.pg[i] = gh;
-      if (up > 1.0 && !held && ok && bx < TRUCK.tail - 0.3 && !this.fly[i]) { this.fly[i] = 1; this.flyN++; if (this.wasHeld[i]) this.flyBox++; if (this.nearSteel(x, y, z)) this.flySteel++; this.flyUp = Math.max(this.flyUp, up); }
+      const H = ok ? this.where(x, y, z) : null, held = !!(H && H.held), [bx, by, bz] = H ? H.b : [0, 0, 0];
+      const gh = ok ? this.gAt(x, z) : this.pg[i], gRose = gh - this.pg[i]; this.pg[i] = gh;
+      if (up > 1.0 && !held && H && H.behind && !this.fly[i]) { this.fly[i] = 1; this.flyN++; if (this.wasHeld[i]) this.flyBox++; if (this.nearSteel(x, y, z)) this.flySteel++; this.flyUp = Math.max(this.flyUp, up); }
       this.wasHeld[i] = held ? 1 : 0;
       // (not by the steel: the box lifting its load, or the tail's top corner squeezing grains against the ground at full
       // tip: on the phone all its 8 pops were there, 0.1-0.2 m past the tail at 3.3-3.4 m up the box)
-      const bySteel = ok && bx > TRUCK.tail - GRAINTIP.near && by < 3.3 + GRAINTIP.near && Math.abs(bz) < TRUCK.half + GRAINTIP.near;
-      if (rose && !held && !bySteel && !this.nearSteel(x, y, z)) { this.pops++; if (gRose > 0.03) this.popsG++; if (this.popLog && this.popLog.length < 40) this.popLog.push([+this.age.toFixed(1), t.state, +t.tip.toFixed(2), +bx.toFixed(2), +by.toFixed(2), +bz.toFixed(2), +(y - gh).toFixed(2), +(y - this.py[i]).toFixed(2), +gRose.toFixed(2)]); }   // (not the box lifting its load)
+      const bySteel = !!(H && H.bySteel);
+      if (rose && !held && !bySteel && !this.nearSteel(x, y, z)) { this.pops++; if (gRose > 0.03) this.popsG++; if (this.popLog && this.popLog.length < 40) this.popLog.push([+this.age.toFixed(1), ...this.tag(), +bx.toFixed(2), +by.toFixed(2), +bz.toFixed(2), +(y - gh).toFixed(2), +(y - this.py[i]).toFixed(2), +gRose.toFixed(2)]); }   // (not the box lifting its load)
       if (held && !down && !force) { inBox += this.vol[i]; continue; }
       if (held) {   // the box back down (or the minute up) with it still in: carry-back, into the box's own dirt
-        t.bed.deposit(bx, bz, this.vol[i], this.top[i], 1.5 * r, this.sand[i]);
+        this.carryBack(H, i, r);
         this.gone(i); merged++; continue;
       }
       if (!off && !force) {
         if (this.slowT[i] < GRAINTIP.restS || this.nearSteel(x, y, z)) continue;
-        const above = y - r - this.game.groundAt(x, z);
+        const above = y - r - this.gAt(x, z);
         // on the ground: half a second still; on other grains (a heap): three times as long, so a heap goes in at once
         if (above > 0.3 * r && this.slowT[i] < 3 * GRAINTIP.restS) continue;
       }
       // merge: its dirt into the ground grid under it (a broken one, at the box's tail), off the chip
-      const at = ok ? [x, z] : (() => { const P = t.boxToWorld(TRUCK.tail - 1, 0, 0); return [P[0], P[2]]; })();
-      const lone = ok && !off && alone(x, z) && this.game.groundAt(x, z) - this.h0At(x, z) < GRAINTIP.bare;
+      if (ok && this.into(i, x, y, z, r)) { this.gone(i); merged++; continue; }   // (a bucket's dump: into a truck's box)
+      const at = ok ? [x, z] : this.lostAt();
+      const lone = ok && !off && alone(x, z) && this.gAt(x, z) - this.h0At(x, z) < GRAINTIP.bare;
       // a lone grain lies as the clod it is where it stopped; its dirt joins the heap's nearest edge (spread thin where it
       // lay, each left a stain of loose dirt half a metre wide, a ring of them round the heap like splashed sauce:
       // the owner, 6 Dec). About a litre each; the books stay exact.
@@ -218,8 +235,9 @@ export class GrainTip {
       if (this.done[i] || (!(this.slowT[i] > 0) && !this.game.buryAll)) continue;
       const x = g.x[i], y = g.y[i], z = g.z[i], r = g.r[i];
       if (!Number.isFinite(x + y + z)) continue;
-      const gh = this.game.groundAt(x, z), gain = gh - this.h0At(x, z);
+      const gh = this.gAt(x, z), gain = gh - this.h0At(x, z);
       if (y - r > gh + (this.game.buryM || 0) * r || gain < 0.005 || this.nearSteel(x, y, z)) continue;   // (on the bare ground nothing buries it)
+      if (this.into(i, x, y, z, r)) { this.gone(i); merged++; continue; }
       const lone = alone(x, z) && gain < GRAINTIP.bare, edge = lone ? this.heapEdge(x, z) : null, dep = edge || [x, z];
       this.game.land(dep[0], dep[1], this.vol[i], this.top[i], this.sand[i], lone && !edge ? GRAINTIP.spread : GRAINTIP.merge * r, lone ? 1.25 * r : 0, lone ? [x, z] : null);
       this.dirty(dep[0], dep[1], GRAINTIP.merge * r + 0.1); this.gone(i); merged++;
@@ -245,7 +263,7 @@ export class GrainTip {
   dirty(x, z, m) { const w = this.win; this.dz0 = Math.min(this.dz0, Math.max(0, Math.floor((z - m - w.z0) / w.D))); this.dz1 = Math.max(this.dz1, Math.min(w.NZ - 1, Math.ceil((z + m - w.z0) / w.D))); this.dx0 = Math.min(this.dx0, Math.max(0, Math.floor((x - m - w.x0) / w.D))); this.dx1 = Math.max(this.dx1, Math.min(w.NX - 1, Math.ceil((x + m - w.x0) / w.D))); }
   refill() {
     const w = this.win;
-    for (let j = this.dz0; j <= this.dz1; j++) for (let i = this.dx0; i <= this.dx1; i++) w.h[j * w.NX + i] = this.game.groundAt(w.x0 + i * w.D, w.z0 + j * w.D);
+    for (let j = this.dz0; j <= this.dz1; j++) for (let i = this.dx0; i <= this.dx1; i++) w.h[j * w.NX + i] = this.gAt(w.x0 + i * w.D, w.z0 + j * w.D);
     this.gg.ground(w, this.dz0, this.dz1);
     this.dz0 = this.dx0 = 1e9; this.dz1 = this.dx1 = -1;
   }

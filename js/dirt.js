@@ -1006,6 +1006,12 @@ export class Bucket {
   // how much the bucket holds right now, given its tilt and how it's accelerating (dirt sloshes when swung hard).
   // Two limits: while loading, dirt heaps at 45 deg (cap, also drawn); once in, damp clay is sticky enough to hold a
   // steeper face (holdDeg) as long as steel is under it (capHold). Dirt with only the open mouth below it falls out.
+  // how far the mouth faces up against true gravity (-1 straight down, 1 straight up): the bucket's own turn only.
+  // (edges.mouthUp leans with the bucket's acceleration: a hard swing read a carried load as tipped for a frame)
+  mouthUpWorld() {
+    const B = this.basis(), wx = B.ex[1], wy = B.ey[1], wl = Math.hypot(wx, wy) || 1;
+    return (this.nOut[0] * wx + this.nOut[1] * wy) / wl;
+  }
   updateHold() {
     this.capHold = this._hold(Math.tan(SOIL.holdDeg * D2R), false);
     return this._hold(Math.tan(SOIL.heapDeg * D2R), true);
@@ -1190,7 +1196,9 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   bk.updateHold();
   const QMAX = 0.75 * bk.W;   // loose m3 per second out of the mouth (0.9 through a 1.2 m mouth)
   bk.contact = contact;
-  if (!contact && bk.fill > bk.capHold + 1e-9) {
+  if (!contact && bk.fill > bk.capHold + 1e-9 && BUCKETHOOK.letGo && bk.edges.mouthUp < 0 && bk.mouthUpWorld() < 0 && BUCKETHOOK.letGo(bk)) {
+    // the mouth turned down past level with more in it than it holds: the whole load is grains now (js/graindump.js)
+  } else if (!contact && bk.fill > bk.capHold + 1e-9) {
     // dirt doesn't leave all at once: the more it's over, the faster it slides off (damp clay hangs on a moment)
     // tipped right over it lets go as one body: up to 1.25 QMAX (the real load goes in about 0.7 s once it slumps;
     // ours ran out over 1.25 s; the owner, 4 Dec, the dump)
@@ -1209,6 +1217,9 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
 // level-full, more the higher the heap and the faster the bucket curls or the harder it jolts (a steady swing is no jolt);
 // a scoop curled up and swung loses a few litres.
 // Its own repeatable random numbers (a hash of the step count), so the rest of the dig's random draws don't shift.
+// the bucket's dump as grains (js/graindump.js, wired in main.js): letGo(bucket) takes the whole load when the bucket
+// tips it out (true: taken; the bucket's load is then empty). Unset (no graphics chip): the load spills as clods
+export const BUCKETHOOK = { letGo: null };
 export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80 };
 function shed(bk, clods, B, dt) {
   const was = bk.curlWas === undefined ? bk.curl : bk.curlWas; bk.curlWas = bk.curl;

@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=f57155e618';
+import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=92d846e6c3';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -49,6 +49,7 @@ struct P {
   y: vec4f,     // 1: the contacts averaged on their own (moisture's pull and the clod links apart); ground window rows (0: flat ground); its start in F; grains leaving this frame
   z: vec4f,     // the ground window: x0, z0, cell, columns (the game's ground under a truck tip, js/graintip.js)
   w: vec4f,     // the game's tip (0: off): once landed the most speed sideways and up; the most sideways in the air; share of sideways speed kept a small step on the bare ground; how much heavier a still grain counts
+  v: vec4f,     // the bucket's heading (its turn about the vertical through its pin; the game's bucket swings): now, at the step's start, -, -
 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> V: array<vec4f>;        // posA | posB | prev | vel | velB | tmp
@@ -216,10 +217,22 @@ fn groundH(x: f32, z: f32) -> f32 {
   }
   // the bucket: its back (the distance map) and its two side plates (cut to its outline), with friction against the
   // steel's own move and (wet) a film of mud that holds up to its strength
+  // (the game's bucket also swings: the grain is taken into the bucket's own unswung frame, turned about the vertical
+  // through its pin, and back after; the lab's bucket never swings, heading 0, so nothing changes there)
+  // (only grains within reach of the pin: the turn there and back costs float rounding, kept off grains far away; the
+  // step-start position goes into the step-start frame, its heading and pin then, so the steel's swing drags a grain
+  // riding in it: checker, 6 Dec)
+  let bpin = p.bpos.xyz; let bcy = cos(p.v.x); let bsy = sin(p.v.x); var oib = oi;
+  let bturn = p.g.w > 0.5 && p.v.x != 0.0 && length((q - bpin).xz) < 4.0;
+  if (bturn) {
+    let rq = q - bpin; q = bpin + vec3f(rq.x * bcy - rq.z * bsy, rq.y, rq.x * bsy + rq.z * bcy);
+    let pp = p.bprev.xyz; let pcy = cos(p.v.y); let psy = sin(p.v.y);
+    let ro = oi - pp; oib = pp + vec3f(ro.x * pcy - ro.z * psy, ro.y, ro.x * psy + ro.z * pcy);
+  }
   if (p.g.w > 0.5 && abs(q.z - p.bpos.z) < p.g.y + ri + 0.15) {
     let c = cos(p.bpos.w); let s = sin(p.bpos.w); let cp = cos(p.bprev.w); let sp = sin(p.bprev.w);
     let dx = q.x - p.bpos.x; let dy = q.y - p.bpos.y; let bx = dx * c + dy * s; let by = -dx * s + dy * c;
-    let wmove = vec3f(p.bpos.x + bx * c - by * s - (p.bprev.x + bx * cp - by * sp), p.bpos.y + bx * s + by * c - (p.bprev.y + bx * sp + by * cp), 0.0);
+    let wmove = vec3f(p.bpos.x + bx * c - by * s - (p.bprev.x + bx * cp - by * sp), p.bpos.y + bx * s + by * c - (p.bprev.y + bx * sp + by * cp), p.bpos.z - p.bprev.z);
     let smu = 0.55 + p.e.x; let sgap = p.e.y;
     if (abs(q.z - p.bpos.z) <= p.g.y + ri) {
       let m = mapAt(bx, by);
@@ -227,10 +240,10 @@ fn groundH(x: f32, z: f32) -> f32 {
         let n = vec3f(m.y * c - m.z * s, m.y * s + m.z * c, 0.0); flags = flags | 2;
         if (m.x < ri) {
           let pen = ri - m.x; q += n * pen;
-          var sl = (q - oi) - wmove; sl -= dot(sl, n) * n; let st = length(sl);
+          var sl = (q - oib) - wmove; sl -= dot(sl, n) * n; let st = length(sl);
           if (st > 1e-9) { var f = 1.0; if (st >= smu * pen) { f = min(1.0, 0.8 * smu * pen / st); } q -= sl * f; }
         } else if (p.e.x > 0.0) {
-          let away = dot((q - oi) - wmove, n); if (away > 0.0) { q -= n * min(away, p.e.w * p.e.x); }
+          let away = dot((q - oib) - wmove, n); if (away > 0.0) { q -= n * min(away, p.e.w * p.e.x); }
         }
       }
     }
@@ -242,12 +255,15 @@ fn groundH(x: f32, z: f32) -> f32 {
       flags = flags | 2;
       if (hgt < ri) {
         let pen = ri - hgt; q.z += nz * pen;
-        let sx = (q.x - oi.x) - wmove.x; let sy = (q.y - oi.y) - wmove.y; let st = sqrt(sx * sx + sy * sy);
+        let sx = (q.x - oib.x) - wmove.x; let sy = (q.y - oib.y) - wmove.y; let st = sqrt(sx * sx + sy * sy);
         if (st > 1e-9) { var f = 1.0; if (st >= smu * pen) { f = min(1.0, 0.8 * smu * pen / st); } q.x -= sx * f; q.y -= sy * f; }
       } else if (p.e.x > 0.0) {
-        let away = (q.z - oi.z) * nz; if (away > 0.0) { q.z -= nz * min(away, p.e.w * p.e.x); }
+        let away = (q.z - oib.z) * nz; if (away > 0.0) { q.z -= nz * min(away, p.e.w * p.e.x); }
       }
     }
+  }
+  if (bturn) {   // back to the world: turned the other way
+    let rb = q - bpin; q = bpin + vec3f(rb.x * bcy + rb.z * bsy, rb.y, -rb.x * bsy + rb.z * bcy);
   }
   // flat steel plates (the truck's box), each where it is this small step, moving from where it was at its start
   let np = u32(p.x.x); let psmu = (${PLATE_MU} + p.e.x) * p.x.w; let psgap = p.e.y;
@@ -323,6 +339,23 @@ fn groundH(x: f32, z: f32) -> f32 {
 }
 `;
 
+const PIPES = new WeakMap();   // device -> its compiled programs
+// the programs for a device, built the first time (the game calls it once the chip is there, so no tip or dump waits)
+export function gpuPrograms(dev) {
+  let P = PIPES.get(dev);
+  if (!P) {
+    const mod = dev.createShaderModule({ code: WGSL });
+    const layout = dev.createBindGroupLayout({ entries: [
+      { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+      ...[1, 2, 3, 4].map((b) => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } })),
+    ] });
+    const pl = dev.createPipelineLayout({ bindGroupLayouts: [layout] }), pipe = {};
+    for (const e of ['integrate', 'clearCells', 'bin', 'gather', 'unOverlap', 'applyUnOverlap', 'solve', 'finish', 'thicken', 'thickened', 'park'])
+      pipe[e] = dev.createComputePipeline({ layout: pl, compute: { module: mod, entryPoint: e } });
+    P = { layout, pipe }; PIPES.set(dev, P);
+  }
+  return P;
+}
 export class GpuGrains {
   // dev: a GPUDevice; cpu: a js/grains.js Grains already loaded (loadBucket) with its clods; bk: its bucket (or null)
   // win (optional): the ground as a height window { x0, z0, D, NX, NZ, h } in place of the flat ground at y 0
@@ -333,7 +366,7 @@ export class GpuGrains {
     let hs = 1; while (hs < 2 * n) hs <<= 1; this.hs = hs;
     const map = bk && bk.map, NX = map ? map.NX : 1, NY = map ? map.NY : 1;
     const outline = bk && bk.prof ? bk.prof.outer.concat(bk.prof.teeth.slice(1, 2)) : [[0, 0]];
-    this.plates = bk && !map && bk.panels ? bk.panels().slice(0, PMAX) : [];   // the truck's box (the game's bucket has its own map)
+    this.plates = bk && bk.steelPlates ? bk.steelPlates().slice(0, PMAX) : bk && !map && bk.panels ? bk.panels().slice(0, PMAX) : [];   // the truck's box (the lab's bucket has its own map; the game's bucket dump: its map and a truck box's plates, steelPlates)
     this.nOut = outline.length;
     // V: posA | posB | prev | vel | velB | tmp
     const Vd = new Float32Array(6 * n * 4);
@@ -365,15 +398,10 @@ export class GpuGrains {
     this.V = mk(Vd, S); this.I = mk(Id, S); this.F = mk(Fd, S); this.C = mk(new Uint32Array(hs + 1), S);
     this.read = dev.createBuffer({ size: n * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     this.pos = new Float32Array(n * 4); this.pending = false; this.fresh = false;
-    const mod = dev.createShaderModule({ code: WGSL });
-    this.layout = dev.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
-      ...[1, 2, 3, 4].map((b) => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } })),
-    ] });
-    const pl = dev.createPipelineLayout({ bindGroupLayouts: [this.layout] });
-    this.pipe = {};
-    for (const e of ['integrate', 'clearCells', 'bin', 'gather', 'unOverlap', 'applyUnOverlap', 'solve', 'finish', 'thicken', 'thickened', 'park'])
-      this.pipe[e] = dev.createComputePipeline({ layout: pl, compute: { module: mod, entryPoint: e } });
+    // the programs: built once per device and shared (a bucket dump starts a new set of grains every ~20 s: building
+    // them each time stalled the game ~40 ms a dump)
+    const P = gpuPrograms(dev);
+    this.layout = P.layout; this.pipe = P.pipe;
     // small steps: a falling grain (7 m/s at the end of the 2 m drop) may move only about two thirds of its radius in
     // one; more and it sinks into the heap and the heap splashes flat (5 cm grains, the core version: 2 steps 18 deg,
     // 4 steps 31; the chip: 4 steps 23 deg, 6 steps 29)
@@ -384,7 +412,7 @@ export class GpuGrains {
     this.muK = GPU_TUNE.muAll ? GPU_TUNE.mu : 1 + (GPU_TUNE.mu - 1) * Math.min(1, Math.max(0, (0.045 - rmean) / (0.045 - 0.028)));   // (even: the last pass lands in posA)
     this.ubuf = null; this.groups = [];   // one uniform block (and bind group) per dispatch, all in one buffer
     this.map = { x0: map ? map.x0 : 0, y0: map ? map.y0 : 0, D: map ? map.D : 1, NX, NY };
-    this.angPrev = bk ? bk.ang : 0; this.posPrev = bk ? bk.pos.slice() : [0, 0, 0];
+    this.angPrev = bk ? bk.ang : 0; this.posPrev = bk ? bk.pos.slice() : [0, 0, 0]; this.yawPrev = bk ? bk.yaw || 0 : 0;
   }
   setMoisture(m) { this.moist = m; }
   destroy() { for (const b of [this.V, this.I, this.F, this.C, this.read, this.ubuf]) try { if (b) b.destroy(); } catch (e) { /* gone */ } }
@@ -416,6 +444,7 @@ export class GpuGrains {
       GPU_TUNE.sep ? 1 : 0, this.win ? this.win.NZ : 0, this.hB, this.parkN,
       ...(this.win ? [this.win.x0, this.win.z0, this.win.D, this.win.NX] : [0, 0, 1, 1]),
       ...(this.land ? [this.land, this.landAir || 0, this.landKeep ?? 1, this.restHeavy || 0] : [0, 0, 1, 0]),
+      ...(this.yawS || [0, 0]), 0, 0,
     ];
   }
   ensure(count) {   // uniform blocks 256 bytes apart (the alignment every device allows)
@@ -423,18 +452,21 @@ export class GpuGrains {
     if (this.ubuf) this.ubuf.destroy();
     this.ubuf = this.dev.createBuffer({ size: count * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.groups = [];
-    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 240 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
+    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 256 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
   }
   // one frame (1/60 s) of physics; the bucket's pose at the frame's end (its start is the last call's)
   step() {
     const dev = this.dev, n = this.n, bk = this.bk, wg = Math.ceil(n / WG), wc = Math.ceil((this.hs + 1) / WG);
-    const a0 = this.angPrev, a1 = bk ? bk.ang : 0, p0 = this.posPrev, p1 = bk ? bk.pos : [0, 0, 0], list = [];
+    // (the angles unwrapped: a heading or curl that wrapped a whole turn in a frame swept the steel through every grain; checker, 6 Dec)
+    const wr = (d) => d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
+    const a0 = this.angPrev, a1 = bk ? a0 + wr(bk.ang - a0) : 0, p0 = this.posPrev, p1 = bk ? bk.pos : [0, 0, 0], list = [], y0 = this.yawPrev || 0, y1 = bk ? y0 + wr((bk.yaw || 0) - y0) : 0;
     this.parkN = this.parkQ.length;
     if (this.parkN) { dev.queue.writeBuffer(this.F, 4 * this.parkB, new Float32Array(this.parkQ)); this.parkQ.length = 0; list.push(['park', Math.ceil(this.parkN / WG), this.uniform(0, -1, [0, 0, 0, 0], [0, 0, 0, 0])]); }
     for (let s = 0; s < this.sub; s++) {
       const f0 = s / this.sub, f1 = (s + 1) / this.sub, lerp = (a, b, t) => a + (b - a) * t;
       const bprev = [lerp(p0[0], p1[0], f0), lerp(p0[1], p1[1], f0), lerp(p0[2], p1[2], f0), lerp(a0, a1, f0)];
       const bpos = [lerp(p0[0], p1[0], f1), lerp(p0[1], p1[1], f1), lerp(p0[2], p1[2], f1), lerp(a0, a1, f1)];
+      this.yawS = [lerp(y0, y1, f1), lerp(y0, y1, f0)];
       const add = (e, it, count) => list.push([e, count, this.uniform(s, it, bpos, bprev)]);
       add('integrate', -1, wg); add('clearCells', -1, wc); add('bin', -1, wg); add('gather', -1, wg);
       add('unOverlap', -1, wg); add('applyUnOverlap', -1, wg);
@@ -442,7 +474,7 @@ export class GpuGrains {
       add('finish', -1, wg);
       if (MOIST[this.moist].visc > 0) { add('thicken', -1, wg); add('thickened', -1, wg); }
     }
-    this.angPrev = a1; this.posPrev = p1.slice();
+    this.angPrev = a1; this.posPrev = p1.slice(); this.yawPrev = y1;
     if (this.plates.length) {   // the plates' poses at the frame's start (kept last frame) and now
       const P = new Float32Array(28 * this.plates.length);
       this.plates.forEach((pl, k) => { const a = pl.p || pl; P.set([...a.c, ...a.u, ...a.v, ...a.n, ...pl.c, ...pl.u, ...pl.v, ...pl.n, pl.hu, pl.hv, pl.th, 0], 28 * k); pl.keep(); });

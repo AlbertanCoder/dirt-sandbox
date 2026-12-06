@@ -1,6 +1,6 @@
 // Scripted operator for the excavator: aims the teeth with the inverse solver and works the levers through the same
 // flow-limited hydraulics a player gets, so its cycle times are honest.
-import { bucketLowPoint } from './footing.js?b=f57155e618';
+import { bucketLowPoint } from './footing.js?b=92d846e6c3';
 const wrap = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
 const TEETH = [1.528, 0.04];   // bucket pin -> tooth tips with the bucket's own axes, when the rig does not say (rig.lip: what Excavator.ik aims with)
 
@@ -295,7 +295,9 @@ export class AutoOperator {
     const bitten = biting && !!fo && (light || share > LIGHT.bite);
     if (bitten) lv.boom = Math.max(lv.boom, 0);
     const settled = (worst < cur.tol || bitten) && Math.abs(ex.swingRate) < (cur.still ? 1.5 : 6) && lined;
-    const emptied = !cur.empty || this.bucket.fill < 0.02;
+    // (a dump as grains (js/graindump.js) empties the load at once, but the grains take a moment to slide out: wait for
+    // them, up to 4 s (wet ones that cling), or they ride back to the dig; 6 Dec)
+    const emptied = !cur.empty || (this.bucket.fill < 0.02 && (!(this.bucket.dumpHeld > 0.05) || this.segT > 4));
     if (this.segT > 15 && !lined) {
       // could not get this bucket over the truck (held beside it for 15 s): it goes on the spoil pile, never beside the truck
       this.skipTruck = true; this.rose = this.rising = false; this.seg = S.findIndex((x) => x.lift); this.segT = 0;

@@ -10,7 +10,7 @@
 //   opt.x0, opt.z0, opt.size: [sx, sz] the window (m); opt.D: cell size (m, 0.05; the phone 0.08); opt.soil: loadSoils()
 //   update(g, rest): g has n, x, y, z, r (the grains); rest(i): true for a grain that has come to rest outside any steel.
 //   Only every few updates the surface is rebuilt (opt.every, 3).
-import { dirtSurface } from './dirtlook.js?b=f57155e618';
+import { dirtSurface } from './dirtlook.js?b=92d846e6c3';
 
 const CAP = 1.3, FLAT = 0.85, UNDER = -0.12;   // a grain's cap: radius x CAP, height x FLAT; empty cells sit under the ground
 const hh = (a, b) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
