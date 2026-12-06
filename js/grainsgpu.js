@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=9892ca460a';
+import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=a937206240';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -48,7 +48,7 @@ struct P {
   x: vec4f,     // flat steel plates (the truck's box): how many, this small step's start and end as a share of the frame, their grip (x1 normally)
   y: vec4f,     // 1: the contacts averaged on their own (moisture's pull and the clod links apart); ground window rows (0: flat ground); its start in F; grains leaving this frame
   z: vec4f,     // the ground window: x0, z0, cell, columns (the game's ground under a truck tip, js/graintip.js)
-  w: vec4f,     // the game's tip (0: off): once landed the most speed sideways and up; the most sideways in the air; share of sideways speed kept a small step on the bare ground
+  w: vec4f,     // the game's tip (0: off): once landed the most speed sideways and up; the most sideways in the air; share of sideways speed kept a small step on the bare ground; how much heavier a still grain counts
 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> V: array<vec4f>;        // posA | posB | prev | vel | velB | tmp
@@ -83,6 +83,9 @@ fn hashOf(c: vec3i) -> u32 {
   q = vec4f(q.xyz + v.xyz * p.b.x, q.w);
   V[i] = q; V[VEL() + i] = v;
   F[i] = o.w * exp(p.f.z * min(${STACK_H}, q.y - groundH(q.x, q.z)));   // a stack holds: lower grains count heavier (up to a heap's height)
+  // (the game's tip: a grain lying still counts heavier again, so dirt landing on the pile settles into it rather than
+  // knocking the grains it lands on up out of it: "they pop out of the pile like popcorn", the owner 6 Dec)
+  if (p.w.w > 0.0 && (I[i] >> 8) > 0) { F[i] = F[i] / p.w.w; }   // (F is a share of the push: smaller is heavier; checker, 6 Dec)
   I[i] = I[i] & ~15;                                 // touch, steel, held-from-below and on-the-ground cleared (the at-rest count kept)
 }
 @compute @workgroup_size(${WG}) fn clearCells(@builtin(global_invocation_id) id: vec3u) {
@@ -287,7 +290,7 @@ fn groundH(x: f32, z: f32) -> f32 {
   // "dirt doesn't splash out that far"). Grains running down the heap's face go slower than this, so the heap still flows.
   if (p.w.x > 0.0 && (fl & 4) != 0 && (fl & 2) == 0) {
     let hs = length(v.xz); if (hs > p.w.x) { v = vec3f(v.x * p.w.x / hs, v.y, v.z * p.w.x / hs); }
-    v.y = min(v.y, p.w.x);
+    v.y = min(v.y, min(p.w.x, 0.3));   // (held up: at most 0.3 m/s upward, a nudge, never a hop)
     if ((fl & 8) != 0) { v = vec3f(v.x * p.w.z, v.y, v.z * p.w.z); }   // on the bare ground: it stops dead there
   }
   // in the air, no faster sideways than a load slides out of a tipping box (faster ones were kicks from the solver
@@ -412,7 +415,7 @@ export class GpuGrains {
       this.plates.length, s / this.sub, (s + 1) / this.sub, GPU_TUNE.pmu ?? 1,
       GPU_TUNE.sep ? 1 : 0, this.win ? this.win.NZ : 0, this.hB, this.parkN,
       ...(this.win ? [this.win.x0, this.win.z0, this.win.D, this.win.NX] : [0, 0, 1, 1]),
-      ...(this.land ? [this.land, this.landAir || 0, this.landKeep ?? 1, 0] : [0, 0, 1, 0]),
+      ...(this.land ? [this.land, this.landAir || 0, this.landKeep ?? 1, this.restHeavy || 0] : [0, 0, 1, 0]),
     ];
   }
   ensure(count) {   // uniform blocks 256 bytes apart (the alignment every device allows)

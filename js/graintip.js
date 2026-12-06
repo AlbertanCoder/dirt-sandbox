@@ -10,8 +10,8 @@
 //   - The books: total() is the loose dirt still in grains; the game's dirtBook adds total() / SOIL.swell.
 // Drawing: crumbs while moving (js/grainlook.js makeCrumbs); settled ones merge so fast the game's own pile skin takes
 // over.
-import { Grains, TRUCK, MOIST } from './grains.js?b=9892ca460a';
-import { GpuGrains } from './grainsgpu.js?b=9892ca460a';
+import { Grains, TRUCK, MOIST } from './grains.js?b=a937206240';
+import { GpuGrains } from './grainsgpu.js?b=a937206240';
 
 const D2R = Math.PI / 180;
 // the lab truck box's steel (grains.js TruckBox, in the rear frame at tip 0, relative to the hinge): its plates set
@@ -36,7 +36,7 @@ class Plate {   // what js/grainsgpu.js reads of a plate: c, u, v, n now, p (the
   keep() { this.p = { c: this.c.slice(), u: this.u.slice(), v: this.v.slice(), n: this.n.slice() }; }
 }
 
-export const GRAINTIP = { R: 0.06, restS: 0.5, slow: 0.25, near: 0.3, maxAge: 60, window: 24, cell: 0.1, lone: 0.25, bare: 0.06, spread: 0.3, land: 1.0, air: 2.5, keep: 0.3, merge: 2.5 };
+export const GRAINTIP = { R: 0.06, restS: 0.5, slow: 0.25, near: 0.3, maxAge: 60, window: 24, cell: 0.1, lone: 0.25, bare: 0.06, spread: 0.3, land: 1.0, air: 2.5, keep: 0.3, heavy: 3, merge: 2.5 };
 
 export class GrainTip {
   // dev: the WebGPU device; game: { groundAt(x, z), land(x, z, vol, top, sand, radius): into the ground grid there, moist() }
@@ -104,7 +104,7 @@ export class GrainTip {
       }
     }
     let m = this.game.moist ? this.game.moist() : 'damp'; if (!MOIST[m]) m = 'damp';   // (a typo in ?moist= froze the game; checker, 6 Dec)
-    g.setMoisture(m); g.makeClods(); g.broken = 0;
+    g.setMoisture(m); g.makeClods(); g.broken = 0; this.moist = m;
     // the box's dirt now in grains: off the bed, onto this book (exactly what left)
     let took = 0, tookT = 0, tookS = 0;
     for (let i = 0; i < bed.n; i++) { if (!(bed.loose[i] > 0)) continue; took += bed.loose[i] * A; tookT += bed.ltop[i] * A; tookS += (bed.lsand ? bed.lsand[i] : 0) * A; bed.loose[i] = 0; bed.ltop[i] = 0; if (bed.lsand) bed.lsand[i] = 0; bed.touch(i % bed.nx, (i / bed.nx) | 0); }
@@ -118,9 +118,9 @@ export class GrainTip {
     this.defs = boxPlates(); this.plates = this.defs.map((d) => new Plate(d[4], d[5])); this.pose();
     this.box = { panels: () => this.plates, ang: 0, pos: [0, 0, 0], W: 2 * TRUCK.half };
     this.win = this.window(truck); this.gg = new GpuGrains(this.dev, g, this.box, this.win);
-    this.gg.setMoisture(m); this.gg.land = this.game.land ?? GRAINTIP.land; this.gg.landAir = GRAINTIP.air; this.gg.landKeep = GRAINTIP.keep;
+    this.gg.setMoisture(m); this.gg.land = this.game.landCap ?? GRAINTIP.land; this.gg.landAir = GRAINTIP.air; this.gg.landKeep = GRAINTIP.keep; this.gg.restHeavy = this.game.heavy ?? GRAINTIP.heavy;   // (landCap, not land: game.land is the merge function, read as the cap it put NaN on the chip and every landing limit was off; checker, 6 Dec)
     this.px = Float32Array.from(g.x.subarray(0, g.n)); this.py = Float32Array.from(g.y.subarray(0, g.n)); this.pz = Float32Array.from(g.z.subarray(0, g.n));
-    this.slowT = new Float32Array(g.n); this.age = 0; this.done = new Uint8Array(g.n); this.nDone = 0; this.winT = 0;
+    this.slowT = new Float32Array(g.n); this.popLog = this.game.popLog ? [] : null; this.pops = 0; this.popsG = 0; this.fly = new Uint8Array(g.n); this.wasHeld = new Uint8Array(g.n); this.flyN = 0; this.flyBox = 0; this.flySteel = 0; this.flyUp = 0; this.pg = new Float32Array(g.n); this.age = 0; this.done = new Uint8Array(g.n); this.nDone = 0; this.winT = 0;
     this.steps = 0; this.readAt = 0; this.lastRead = 0; this.inBox = took; this.dz0 = this.dx0 = 1e9; this.dz1 = this.dx1 = -1;
     return true;
   }
@@ -172,11 +172,22 @@ export class GrainTip {
       if (this.done[i]) continue;
       const x = g.x[i], y = g.y[i], z = g.z[i], r = g.r[i];
       const sp = Math.hypot(x - this.px[i], y - this.py[i], z - this.pz[i]) / ph;
+      // a pop: a grain that was lying still and then rose 5 cm or more by the next read (the owner, 6 Dec: "they pop out of
+      // the pile like popcorn")
+      const rose = this.slowT[i] > 0.2 && y - this.py[i] > 0.8 * r;   // (0.8 of its radius: ~5 cm for the computer's 6 cm grains; the phone's are 9 cm)
+      const up = (y - this.py[i]) / ph;   // (tests: a grain thrown up out of the stream or the heap)
       this.px[i] = x; this.py[i] = y; this.pz[i] = z;
       this.slowT[i] = sp < GRAINTIP.slow ? this.slowT[i] + ph : 0;
       const ok = Number.isFinite(x + y + z), off = !ok || x < w.x0 || z < w.z0 || x > w.x0 + (w.NX - 1) * w.D || z > w.z0 + (w.NZ - 1) * w.D;
       const [bx, by, bz] = ok ? t.toBox(x, y, z) : [0, 0, 0];
       const held = ok && bx > TRUCK.tail - 0.05 && bx < TRUCK.front + 0.05 && by > TRUCK.hinge[1] - 0.25 && by < 3 && Math.abs(bz) < TRUCK.half + 0.05;
+      const gh = ok ? this.game.groundAt(x, z) : this.pg[i], gRose = gh - this.pg[i]; this.pg[i] = gh;
+      if (up > 1.0 && !held && ok && bx < TRUCK.tail - 0.3 && !this.fly[i]) { this.fly[i] = 1; this.flyN++; if (this.wasHeld[i]) this.flyBox++; if (this.nearSteel(x, y, z)) this.flySteel++; this.flyUp = Math.max(this.flyUp, up); }
+      this.wasHeld[i] = held ? 1 : 0;
+      // (not by the steel: the box lifting its load, or the tail's top corner squeezing grains against the ground at full
+      // tip: on the phone all its 8 pops were there, 0.1-0.2 m past the tail at 3.3-3.4 m up the box)
+      const bySteel = ok && bx > TRUCK.tail - GRAINTIP.near && by < 3.3 + GRAINTIP.near && Math.abs(bz) < TRUCK.half + GRAINTIP.near;
+      if (rose && !held && !bySteel && !this.nearSteel(x, y, z)) { this.pops++; if (gRose > 0.03) this.popsG++; if (this.popLog && this.popLog.length < 40) this.popLog.push([+this.age.toFixed(1), t.state, +t.tip.toFixed(2), +bx.toFixed(2), +by.toFixed(2), +bz.toFixed(2), +(y - gh).toFixed(2), +(y - this.py[i]).toFixed(2), +gRose.toFixed(2)]); }   // (not the box lifting its load)
       if (held && !down && !force) { inBox += this.vol[i]; continue; }
       if (held) {   // the box back down (or the minute up) with it still in: carry-back, into the box's own dirt
         t.bed.deposit(bx, bz, this.vol[i], this.top[i], 1.5 * r, this.sand[i]);
@@ -198,6 +209,20 @@ export class GrainTip {
       this.game.land(dep[0], dep[1], this.vol[i], this.top[i], this.sand[i], lone && !edge ? GRAINTIP.spread : GRAINTIP.merge * r, lone ? 1.25 * r : 0, lone ? [x, z] : null);   // (merge: 1.5 r made a heap of little cones, "an ant hill"; 6 Dec)
       this.dirty(dep[0], dep[1], GRAINTIP.merge * r + 0.1);
       this.gone(i); merged++;
+    }
+    // grains the merges just buried, or touching it within half a radius (a merged grain's dirt spreads under its neighbours): they merge
+    // now too, still or moving. Left, the chip's ground rose under them at its next update and threw them up out of the
+    // pile, ~4,900 of a 12,500-grain tip at up to 15 m/s ("they pop out of the pile like popcorn": the owner, 6 Dec). Merging
+    // them also brought the heap to a real shape (across / high 7 before, 3.3 after; real tips 2.5 to 4)
+    for (let i = 0; i < g.n; i++) {
+      if (this.done[i] || (!(this.slowT[i] > 0) && !this.game.buryAll)) continue;
+      const x = g.x[i], y = g.y[i], z = g.z[i], r = g.r[i];
+      if (!Number.isFinite(x + y + z)) continue;
+      const gh = this.game.groundAt(x, z), gain = gh - this.h0At(x, z);
+      if (y - r > gh + (this.game.buryM || 0) * r || gain < 0.005 || this.nearSteel(x, y, z)) continue;   // (on the bare ground nothing buries it)
+      const lone = alone(x, z) && gain < GRAINTIP.bare, edge = lone ? this.heapEdge(x, z) : null, dep = edge || [x, z];
+      this.game.land(dep[0], dep[1], this.vol[i], this.top[i], this.sand[i], lone && !edge ? GRAINTIP.spread : GRAINTIP.merge * r, lone ? 1.25 * r : 0, lone ? [x, z] : null);
+      this.dirty(dep[0], dep[1], GRAINTIP.merge * r + 0.1); this.gone(i); merged++;
     }
     this.inBox = inBox;
     // the ground window follows the dirt merged into it (the rows it touched, 4 times a second)

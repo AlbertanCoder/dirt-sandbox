@@ -2,37 +2,37 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=9892ca460a';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=9892ca460a';
-import { rigFromGltf, Excavator } from './excavator.js?b=9892ca460a';
-import { AutoOperator } from './operator.js?b=9892ca460a';
-import { Controls } from './controls.js?b=9892ca460a';
-import { TouchUI } from './touch.js?b=9892ca460a';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=9892ca460a';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=9892ca460a';
-import { makeHoses } from './hoses.js?b=9892ca460a';
-import { makeTracks } from './tracks.js?b=9892ca460a';
-import { makeTyres, RIDE } from './tyres.js?b=9892ca460a';
-import { cakeMud } from './grime.js?b=9892ca460a';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=9892ca460a';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=9892ca460a';
-import { makeBite } from './bite.js?b=9892ca460a';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=9892ca460a';
-import { makeTumble } from './tumble.js?b=9892ca460a';
-import { makeStreaks } from './pour.js?b=9892ca460a';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=9892ca460a';
-import { makePileSkin } from './pileskin.js?b=9892ca460a';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand } from './dirt.js?b=a937206240';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=a937206240';
+import { rigFromGltf, Excavator } from './excavator.js?b=a937206240';
+import { AutoOperator } from './operator.js?b=a937206240';
+import { Controls } from './controls.js?b=a937206240';
+import { TouchUI } from './touch.js?b=a937206240';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=a937206240';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=a937206240';
+import { makeHoses } from './hoses.js?b=a937206240';
+import { makeTracks } from './tracks.js?b=a937206240';
+import { makeTyres, RIDE } from './tyres.js?b=a937206240';
+import { cakeMud } from './grime.js?b=a937206240';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=a937206240';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=a937206240';
+import { makeBite } from './bite.js?b=a937206240';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=a937206240';
+import { makeTumble } from './tumble.js?b=a937206240';
+import { makeStreaks } from './pour.js?b=a937206240';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=a937206240';
+import { makePileSkin } from './pileskin.js?b=a937206240';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=9892ca460a';
-import { ExEngine, TruckEngine } from './engine.js?b=9892ca460a';
-import { makeSmoke, makeDust } from './smoke.js?b=9892ca460a';
-import { JobSite } from './jobsite.js?b=9892ca460a';
-import { Fleet, TRIP_S } from './fleet.js?b=9892ca460a';
-import { Menu } from './menu.js?b=9892ca460a';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=9892ca460a';
-import { rock, unrock, clearRock } from './rock.js?b=9892ca460a';
-import { repaintTrackFrames } from './trackframe.js?b=9892ca460a';
-import { Steel } from './collide.js?b=9892ca460a';
+import { Sounds } from './audio.js?b=a937206240';
+import { ExEngine, TruckEngine } from './engine.js?b=a937206240';
+import { makeSmoke, makeDust } from './smoke.js?b=a937206240';
+import { JobSite } from './jobsite.js?b=a937206240';
+import { Fleet, TRIP_S } from './fleet.js?b=a937206240';
+import { Menu } from './menu.js?b=a937206240';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=a937206240';
+import { rock, unrock, clearRock } from './rock.js?b=a937206240';
+import { repaintTrackFrames } from './trackframe.js?b=a937206240';
+import { Steel } from './collide.js?b=a937206240';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -608,9 +608,10 @@ const grounds = [grid, yard, piles];   // falling dirt lands on whichever of the
 // with the switch on (the game without it is unchanged).
 const GT_ON = Q.get('grains') === '1';
 let grainTip = null, grainAcc = 0;
-if (GT_ON) Promise.all([import('./graintip.js?b=9892ca460a'), import('./grainsgpu.js?b=9892ca460a')]).then(async ([gt, gg]) => {
+if (GT_ON) Promise.all([import('./graintip.js?b=a937206240'), import('./grainsgpu.js?b=a937206240')]).then(async ([gt, gg]) => {
   const dev = await gg.gpuDevice(); if (!dev) return;
-  grainTip = new gt.GrainTip(dev, { R: Math.min(0.15, Math.max(0.04, +Q.get('gtr') || (TOUCH || LITE ? 0.09 : 0.06))), land: Q.has('gtland') ? Math.max(0, +Q.get('gtland') || 0) : undefined, groundAt, moist: () => Q.get('moist') || (menu && menu.settings && menu.settings.moist) || 'damp', land: landGrain });
+  if (Q.has('gtrelax')) gg.GPU_TUNE.relax = Math.min(2, Math.max(0.5, +Q.get('gtrelax') || 1.5)); if (Q.has('gtiters')) gg.GPU_TUNE.iters = Math.min(32, Math.max(2, +Q.get('gtiters') || 8));   // (tests: the chip solver's settings)
+  grainTip = new gt.GrainTip(dev, { R: Math.min(0.15, Math.max(0.04, +Q.get('gtr') || (TOUCH || LITE ? 0.09 : 0.06))), landCap: Q.has('gtland') ? Math.max(0, +Q.get('gtland') || 0) : undefined, popLog: Q.has('poplog'), buryAll: Q.get('gtbury') !== '0', buryM: Q.has('gtburym') ? +Q.get('gtburym') || 0 : 0.5, heavy: Q.has('gtheavy') ? Math.max(0, +Q.get('gtheavy') || 0) : undefined, groundAt, moist: () => Q.get('moist') || (menu && menu.settings && menu.settings.moist) || 'damp', land: landGrain });
   TRUCKHOOK.letGo = (t) => grainTip.start(t); TRUCKHOOK.boxLoad = (t) => grainTip.boxLoad(t);
 }).catch((e) => console.warn('grains off:', e));
 // a grain's dirt into the ground grid it is over (or the nearest, kept its landIn inside the edge, as a landing clod)
@@ -693,43 +694,63 @@ const clodMeshes = CLOD_GEOS.map((geo) => {
 });
 const clodMesh = clodMeshes[0];
 // the truck tip's grains (?grains=1): each drawn as a clod of the game's own look, coloured by the dirt it carries
-const GT_MAX = GT_ON ? (LITE ? 6000 : 30000) : 1, gtMeshes = [0, 1].map((k) => {
-  const m = new THREE.InstancedMesh(CLOD_GEOS[k], clodMat, GT_MAX);
-  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = Q.get('gtshadow') === '0' ? false : Q.get('gtshadow') === '1' || k === 0; m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
+const GT_MAX = GT_ON ? (LITE ? 12000 : 30000) : 1, gtMeshes = [0, 1, 2, 3].map((k) => {   // (0, 1: clods; 2, 3: crumbs, plainer: small, and four a grain)
+  const m = new THREE.InstancedMesh(k < 2 ? CLOD_GEOS[k] : k === 2 ? clodGeometry(11, 2, 0.5, 0) : clodGeometry(5, 4, 0.35, 0), clodMat, k < 2 ? GT_MAX : 2 * GT_MAX);   // (crumbs: two a grain in each)
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = Q.get('gtshadow') === '0' ? false : Q.get('gtshadow') === '1' || k === 0 || (k === 2 && !LITE); m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
   m.setColorAt(0, new THREE.Color(1, 1, 1)); m.instanceColor.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m;
 });
-// each grain's turn, size and colour never change: worked out once per tip (each frame only its place is written, and
-// only the slots in use go up to the graphics card: the whole 30 000-slot buffer every frame cost a few fps; 6 Dec)
+// how the tip's grains are drawn (as the lab's truck tip, scored 8+ by the owner): most as 4 small crumbs round the grain's
+// centre, a share (more in damp and wet earth, which comes out in lumps) as one whole clod of its own size. One round
+// chunk a grain, all the same size, read as popcorn (the owner, 6 Dec). Each crumb's place round its grain, turn, size and
+// colour never change: worked out once per tip; each frame only the grains' places are added, and only the slots in use
+// go up to the graphics card.
+const GT_CLODS = { dry: 0.05, damp: 0.16, wet: 0.22, mud: 0.22 }, GT_TET = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]].map((v) => new THREE.Vector3(...v).normalize());
 let gtCache = null;
 function grainTipCache(gt) {
-  const g = gt.g, rs = new Float32Array(9 * g.n), col = new Float32Array(3 * g.n), kind = new Uint8Array(g.n);
+  const g = gt.g, clodK = GT_CLODS[gt.moist] ?? 0.16, hu = (i, s) => { let h = Math.imul(i + 1, 2654435761) ^ Math.imul(s, 40503); h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+  const NC = Q.has('gtcrumbs') ? Math.min(4, Math.max(1, +Q.get('gtcrumbs') || 1)) : 4;   // (tests: crumbs a grain)
+  let E = 0; for (let i = 0; i < g.n; i++) E += hu(i, 21) < clodK || NC === 1 ? 1 : NC;
+  const own = new Int32Array(E), mk = new Uint8Array(E), off = new Float32Array(3 * E), rs = new Float32Array(9 * E), col = new Float32Array(3 * E), _q2 = new THREE.Quaternion();
+  let e = 0;
+  const put = (i, k, ox, oy, oz, q, sx, sy, sz, w) => {
+    own[e] = i; mk[e] = k; off[3 * e] = ox; off[3 * e + 1] = oy; off[3 * e + 2] = oz;
+    _s.set(sx, sy, sz); _M.compose(_p.set(0, 0, 0), q, _s); const m = _M.elements;
+    rs.set([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]], 9 * e);
+    const v = gt.vol[i] || 1; looseMix(_c, gt.top[i] / v, gt.sand[i] / v).multiplyScalar(w);
+    col[3 * e] = _c.r; col[3 * e + 1] = _c.g; col[3 * e + 2] = _c.b; e++;
+  };
   for (let i = 0; i < g.n; i++) {
-    const sd = Math.imul(i + 1, 2654435761) >>> 0, h1 = (sd & 1023) / 1023, h2 = ((sd >>> 10) & 1023) / 1023, h3 = ((sd >>> 20) & 1023) / 1023;
-    kind[i] = (sd >>> 30) & 1;
-    const r = g.r[i] * 1.25;
-    _q.setFromEuler(_e.set(h1 * 6.3, h2 * 6.3, h3 * 6.3)); _s.set(r * (0.8 + 0.4 * h3), r * (0.8 + 0.4 * h1), r * (0.8 + 0.4 * h2));
-    _M.compose(_p.set(0, 0, 0), _q, _s); const e = _M.elements;
-    rs.set([e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10]], 9 * i);
-    const v = gt.vol[i] || 1; looseMix(_c, gt.top[i] / v, gt.sand[i] / v).multiplyScalar(0.62 + 0.25 * h1);
-    col[3 * i] = _c.r; col[3 * i + 1] = _c.g; col[3 * i + 2] = _c.b;
+    const r = g.r[i] * 1.35, shade = 0.62 + 0.25 * hu(i, 4);
+    _q.setFromEuler(_e.set(hu(i, 1) * 6.28, hu(i, 2) * 6.28, hu(i, 6) * 6.28));
+    if (hu(i, 21) < clodK || NC === 1) {   // a clod: one whole lump, fist to football size
+      const cr = r * (0.7 + 0.6 * hu(i, 22));
+      put(i, hu(i, 5) < 0.5 ? 0 : 1, 0, 0, 0, _q, cr, cr * (0.7 + 0.25 * hu(i, 23)), cr * (0.85 + 0.3 * hu(i, 24)), shade);
+      continue;
+    }
+    for (let c = 0; c < NC; c++) {   // crumbs: a tetrahedron's corners half a radius out, each turned its own way
+      _p.copy(GT_TET[c & 3]).applyQuaternion(_q).multiplyScalar(g.r[i] * 0.5); const ox = _p.x, oy = _p.y, oz = _p.z;
+      const cr = r * 0.62 * (0.85 + 0.3 * hu(i * 7 + c, 12));
+      _q2.setFromEuler(_e.set(hu(i * 7 + c, 13) * 6.28, hu(i * 7 + c, 14) * 6.28, 0));
+      put(i, 2 + (c & 1), ox, oy, oz, _q2, cr, cr * (0.85 + 0.3 * hu(i * 7 + c, 15)), cr, shade * 1.12 * (1 + (hu(i * 7 + c, 11) - 0.5) * 0.15));
+    }
   }
-  return { g, rs, col, kind };
+  return { g, own, mk, off, rs, col, E };
 }
 function drawGrainTip() {
-  const gt = grainTip, n = [0, 0];
+  const gt = grainTip, n = [0, 0, 0, 0];
   if (gt && gt.busy) {
     const g = gt.g;
     if (!gtCache || gtCache.g !== g) gtCache = grainTipCache(gt);
-    const { rs, col, kind } = gtCache, MA = gtMeshes.map((m) => m.instanceMatrix.array), CA = gtMeshes.map((m) => m.instanceColor.array);
-    for (let i = 0; i < g.n; i++) {
-      if (gt.done[i]) continue;
-      const k = kind[i], s = n[k]; if (s >= GT_MAX) continue;
-      const a = MA[k], o = 16 * s, q = 9 * i;
+    const { own, mk, off, rs, col, E } = gtCache, MA = gtMeshes.map((m) => m.instanceMatrix.array), CA = gtMeshes.map((m) => m.instanceColor.array);
+    for (let e = 0; e < E; e++) {
+      const i = own[e]; if (gt.done[i]) continue;
+      const k = mk[e], s = n[k]; if (s >= gtMeshes[k].instanceMatrix.count) continue;
+      const a = MA[k], o = 16 * s, q = 9 * e;
       a[o] = rs[q]; a[o + 1] = rs[q + 1]; a[o + 2] = rs[q + 2]; a[o + 3] = 0;
       a[o + 4] = rs[q + 3]; a[o + 5] = rs[q + 4]; a[o + 6] = rs[q + 5]; a[o + 7] = 0;
       a[o + 8] = rs[q + 6]; a[o + 9] = rs[q + 7]; a[o + 10] = rs[q + 8]; a[o + 11] = 0;
-      a[o + 12] = g.x[i]; a[o + 13] = g.y[i]; a[o + 14] = g.z[i]; a[o + 15] = 1;
-      const c = CA[k]; c[3 * s] = col[3 * i]; c[3 * s + 1] = col[3 * i + 1]; c[3 * s + 2] = col[3 * i + 2];
+      a[o + 12] = g.x[i] + off[3 * e]; a[o + 13] = g.y[i] + off[3 * e + 1]; a[o + 14] = g.z[i] + off[3 * e + 2]; a[o + 15] = 1;
+      const c = CA[k]; c[3 * s] = col[3 * e]; c[3 * s + 1] = col[3 * e + 1]; c[3 * s + 2] = col[3 * e + 2];
       n[k]++;
     }
   } else gtCache = null;
@@ -1793,12 +1814,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=9892ca460a`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=a937206240`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=9892ca460a`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=a937206240`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=9892ca460a`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=9892ca460a`), loadGlb(`./assets/${files.rocktruck}?b=9892ca460a`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=a937206240`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=a937206240`), loadGlb(`./assets/${files.rocktruck}?b=a937206240`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) bucket = new Bucket(bucketProfile(gameData.bucket_interior));
@@ -2223,7 +2244,7 @@ const menu = new Menu({ Q, SHOT, TOUCH, input, camera, controls, grid, sounds, h
 // hooks for headless screenshots and number checks
 window.sim = {
   ready: false,
-  grainTip() { const t = grainTip; return t ? { busy: t.busy, n: t.g ? t.g.n : 0, done: t.nDone || 0, left: t.left, inBox: t.inBox || 0, age: t.age || 0, ms: t.gg ? t.gg.ms || 0 : 0, inflight: t.gg ? t.gg.inflight || 0 : 0 } : null; },   // tests only
+  grainTip() { const t = grainTip; return t ? { busy: t.busy, n: t.g ? t.g.n : 0, done: t.nDone || 0, left: t.left, inBox: t.inBox || 0, age: t.age || 0, ms: t.gg ? t.gg.ms || 0 : 0, inflight: t.gg ? t.gg.inflight || 0 : 0, pops: t.pops || 0, popsG: t.popsG || 0, popLog: t.popLog, fly: [t.flyN || 0, t.flyBox || 0, t.flySteel || 0, +(t.flyUp || 0).toFixed(1)] } : null; },   // tests only
   advance(sec) { handleEvents(); const n = Math.round(sec / DT); for (let k = 0; k < n; k++) simStep(DT); render(); hud(); return this.state(); },
   view(name) { view(name); render(); },
   dig(x, z, r, depth) { const c0 = grid.cellX(x - r), c1 = grid.cellX(x + r), d0 = grid.cellZ(z - r), d1 = grid.cellZ(z + r); for (let cz = Math.max(0, d0); cz <= Math.min(N - 1, d1); cz++) for (let cx = Math.max(0, c0); cx <= Math.min(N - 1, c1); cx++) { const i = grid.idx(cx, cz); grid.bank[i] -= depth; grid.touch(cx, cz); } render(); },
