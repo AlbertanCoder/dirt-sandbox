@@ -2,7 +2,7 @@
 // out the grains, so the drawing never waits on the physics. It runs the same js/grains.js as the page does
 // (loadBucket is fully repeatable, so both start from the very same load); each "tick" it steps and sends back
 // where every grain is.
-import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=2164515e5d';
+import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=9acb70d2c2';
 
 let g = null, bk = null, dumping = false, tDump = 0, gen = 0;
 onmessage = (e) => {

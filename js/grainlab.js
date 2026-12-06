@@ -2,12 +2,17 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=2164515e5d';
-import { makeDust } from './smoke.js?b=2164515e5d';
+import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=9acb70d2c2';
+import { makeDust } from './smoke.js?b=9acb70d2c2';
+import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=9acb70d2c2';
+if (new URLSearchParams(location.search).has('ease')) GPU_TUNE.ease = new URLSearchParams(location.search).get('ease');
+for (const [k, q] of [['mu', 'gmu'], ['relax', 'relax'], ['iters', 'giters'], ['sub', 'gsub'], ['onePass', 'onepass'], ['dbg', 'dbg'], ['sleepK', 'sleepk']]) if (new URLSearchParams(location.search).has(q)) GPU_TUNE[k] = +new URLSearchParams(location.search).get(q);
 
 const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
-const R = +(Q.get('r') || 0.045);
+// the graphics chip when the device has one (finer grains); ?cpu=1 or ?sync=1 (the tests): the core version
+const DEV = Q.has('cpu') || Q.has('sync') ? null : await gpuDevice();
+const R = +(Q.get('r') || (DEV ? 0.028 : 0.045));
 const renderer = new THREE.WebGLRenderer({ antialias: !PHONE });
 renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 2 : 1.5));
 renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -30,7 +35,7 @@ const LOOK = {
 };
 
 const BOX = Q.get('box') === '1';
-const g = new Grains(PHONE ? 3000 : 6000), bk = makeBucket(BOX);
+const g = new Grains(DEV ? 16000 : PHONE ? 3000 : 6000), bk = makeBucket(BOX);
 // the bucket drawn: the game's shape (its curved back as a 5 cm shell, side plates cut to its outline, teeth at the lip),
 // one group turned about the pin; the old box as plates
 const steel = new THREE.MeshStandardMaterial({ color: 0xd2a72a, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
@@ -73,7 +78,8 @@ const vn = (x, y, z, s) => {   // value noise in 3D, about 1 across
            l(l(h(fx, fy, fz + 1), h(fx + 1, fy, fz + 1), tx), l(h(fx, fy + 1, fz + 1), h(fx + 1, fy + 1, fz + 1), tx), ty), tz);
 };
 function clodShape(seed) {
-  const geo = new THREE.IcosahedronGeometry(1, 2), a = geo.attributes.position, col = new Float32Array(a.count * 3);
+  const geo = new THREE.IcosahedronGeometry(1, DEV ? 1 : 2), a = geo.attributes.position,   // (thousands more grains on the chip: plainer shapes)
+    col = new Float32Array(a.count * 3);
   for (let i = 0; i < a.count; i++) {
     const x = a.getX(i), y = a.getY(i), z = a.getZ(i);
     const k = 0.62 + 0.55 * vn(x * 1.6 + seed * 3.1, y * 1.6, z * 1.6, seed) + 0.18 * vn(x * 4 + 9, y * 4, z * 4, seed + 7);
@@ -111,7 +117,7 @@ function drawGrains() {
 // dust where grains land hard (the game's dust, js/smoke.js): how much follows the moisture (the dust rule in
 // research/run3_step5_dry_damp_wet.md: dust falls off steeply with water, so damp raises little, wet none). A landing:
 // a grain that was falling faster than 2.5 m/s and has been stopped (by the ground or the pile) this update
-const DUSTY = { dry: 1, damp: 0.12, wet: 0 }, DUST_COL = [0.64, 0.58, 0.49];
+const DUSTY = Q.has('nodust') ? {} : { dry: 1, damp: 0.12, wet: 0 }, DUST_COL = [0.64, 0.58, 0.49];
 const dust = makeDust(THREE, scene, renderer, cam, { max: PHONE ? 120 : 220 });
 const pY = new Float32Array(g.max), pV = new Float32Array(g.max);
 let dustCarry = 0;
@@ -120,7 +126,7 @@ function landings(dt) {
   const k = DUSTY[moist] || 0; let hits = 0, hx = 0, hy = 0, hz = 0;
   for (let i = 0; i < g.n; i++) {
     const v = (g.y[i] - pY[i]) / dt;
-    if (pV[i] < -2.5 && v > -0.8 && g.y[i] < 1.6) { hits++; if (hu(i, Math.floor(T * 60)) < 0.3) { hx = g.x[i]; hy = g.y[i]; hz = g.z[i]; } }
+    if (pV[i] < -2.5 && v > -0.8 && g.y[i] < 1.6) { hits += (g.r[i] / 0.045) ** 3; if (hu(i, Math.floor(T * 60)) < 0.3) { hx = g.x[i]; hy = g.y[i]; hz = g.z[i]; } }
     pY[i] = g.y[i]; pV[i] = v;
   }
   if (!k || !hits) return;
@@ -130,7 +136,8 @@ function landings(dt) {
 let moist = ['dry', 'damp', 'wet'].includes(Q.get('m')) ? Q.get('m') : 'damp', T = 0, dumping = false, tDump = 0;
 // the physics on its own core (a worker), so the drawing never waits for it (?sync=1: on the page, as the tests use)
 let worker = null, busy = false, gen = 0, owed = 0;
-if (!Q.has('sync') && typeof Worker !== 'undefined') {
+let gg = null;   // the graphics chip's grains (js/grainsgpu.js), when it has one
+if (!DEV && !Q.has('sync') && typeof Worker !== 'undefined') {
   try {
     worker = new Worker(new URL('./grainworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
     worker.onmessage = (e) => {
@@ -143,6 +150,7 @@ if (!Q.has('sync') && typeof Worker !== 'undefined') {
 }
 function reset(m = moist) {
   moist = m; loadBucket(g, bk, R, 7, m);
+  if (DEV) { if (gg) gg.destroy(); gg = new GpuGrains(DEV, g, bk); }
   gen++; if (worker) { worker.postMessage({ type: 'reset', max: g.max, R, moist: m, gen, box: BOX }); busy = false; owed = 0; }
   dumping = false; T = 0; dust.clear(); for (let i = 0; i < g.n; i++) { pY[i] = g.y[i]; pV[i] = 0; } paint(); drawGrains(); drawBucket();
   for (const b of document.querySelectorAll('[data-m]')) b.classList.toggle('on', b.dataset.m === m);
@@ -173,31 +181,38 @@ const info = document.getElementById('info');
 // can this device run the physics on its graphics chip (WebGPU compute: iOS 26 and newer)? shown, so the owner can say
 let gpu = 'checking';
 (async () => { try { const a = navigator.gpu && await navigator.gpu.requestAdapter(); gpu = a ? 'yes' : 'no'; } catch (e) { gpu = 'no'; } })();
+let steps = 0, since = performance.now(), speed = 1;   // physics steps a second against real time's 60
 let simMs = 0, frameMs = 16, last = performance.now(), auto = true;
 function tick(dt) {
   if (dumping) { tDump += dt; bk.ang = dumpAngle(bk, tDump); }
   bk.place();
-  const t0 = performance.now(); g.step(dt); simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
+  const t0 = performance.now(); if (gg) { gg.step(); if (gg.fresh) gg.into(g); } else g.step(dt); simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
   T += dt; landings(dt); dust.step(dt);
 }
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); frameMs = frameMs * 0.95 + (now - last) * 0.05; last = now;
+  if (now - since > 1000) { speed = steps * 1000 / (now - since) / 60; steps = 0; since = now; }
   if (auto && worker) {   // real time, in 1/60 s steps; if the phone's core falls behind, it runs slower, never stutters
     owed = Math.min(2, owed + dt * 60);
-    if (!busy && owed >= 1) { const k = Math.floor(owed); owed -= k; busy = true; worker.postMessage({ type: 'tick', steps: k }); }
-  } else if (auto) { tick(1 / 60); drawGrains(); drawBucket(); }
+    if (!busy && owed >= 1) { const k = Math.floor(owed); owed -= k; busy = true; steps += k; worker.postMessage({ type: 'tick', steps: k }); }
+  } else if (auto && gg) {   // the chip: real time in 1/60 s steps, up to 3 waiting on it, past that slow motion; draws what it read back
+    owed = Math.min(3, owed + dt * 60);
+    while (owed >= 1 && !(gg.inflight >= 3)) { tick(1 / 60); steps++; owed--; }
+    drawGrains(); drawBucket();
+  } else if (auto) { tick(1 / 60); steps++; drawGrains(); drawBucket(); }
   if (auto && worker) dust.step(dt);
   look(); renderer.render(scene, cam);
-  info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${simMs.toFixed(1)} ms a frame${worker ? ' (own core)' : ''}\n${(1000 / frameMs).toFixed(0)} frames a second\ngraphics chip physics: ${gpu}`;
+  info.textContent = `${moist}: ${g.n} grains, ${(2 * R * 100).toFixed(0)} cm\nphysics ${gg ? 'on the graphics chip' : simMs.toFixed(1) + ' ms a frame' + (worker ? ' (own core)' : '')}, ${Math.round(100 * Math.min(1, speed))}% of real speed\n${(1000 / frameMs).toFixed(0)} frames a second\ngraphics chip physics: ${gpu}`;
   requestAnimationFrame(frame);
 }
 reset(moist); requestAnimationFrame(frame);
 
 // for the tests: step exactly, look from a set place
 window.lab = {
-  ready: true, g, bk,
+  ready: true, g, bk, gpu: () => gg,
   set: (m) => reset(m), dump: () => { dumping = true; tDump = 0; },
   manual: () => { auto = false; if (worker) { worker.terminate(); worker = null; } },
-  advance: (sec) => { for (let t = 0; t < sec - 1e-9; t += 1 / 60) tick(1 / 60); drawGrains(); drawBucket(); look(); renderer.render(scene, cam); return { T, ang: bk.ang, simMs }; },
+  advance: (sec) => gg ? (async () => { for (let t = 0; t < sec - 1e-9; t += 1 / 60) tick(1 / 60); await gg.settle(); gg.into(g); drawGrains(); drawBucket(); look(); renderer.render(scene, cam); return { T, ang: bk.ang, simMs }; })() : window.lab._x(sec),
+  _x: (sec) => { for (let t = 0; t < sec - 1e-9; t += 1 / 60) tick(1 / 60); drawGrains(); drawBucket(); look(); renderer.render(scene, cam); return { T, ang: bk.ang, simMs }; },
   view: (y, p, d) => { yaw = y; pitch = p; dist = d; look(); renderer.render(scene, cam); },
 };
