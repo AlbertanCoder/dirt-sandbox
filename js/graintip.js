@@ -1,5 +1,5 @@
-// A truck's load tipped as grains in the game (Run 4 step 4, behind ?grains=1; on the graphics chip only for now, the
-// phone keeps the old way). the owner scored the lab's truck tip 8+ (5 Dec night): this puts that tip in the game.
+// A truck's load tipped as grains in the game (Run 4 step 4; the normal tip since green-100, ?grains=0 for the old
+// one; on the graphics chip only, without it the old tip). the owner scored the lab's truck tip 8+ (5 Dec night): this puts that tip in the game.
 //   - At let-go the box's loose dirt becomes grains: the box is cut into columns two grains wide, each column's dirt (the
 //     cells nearest it) shared out among the grains stacked in it, so the grains hold exactly what left the box.
 //   - The chip moves them (js/grainsgpu.js): the box's steel plates where the truck really is (its turn, lean and tip),
@@ -10,8 +10,8 @@
 //   - The books: total() is the loose dirt still in grains; the game's dirtBook adds total() / SOIL.swell.
 // Drawing: crumbs while moving (js/grainlook.js makeCrumbs); settled ones merge so fast the game's own pile skin takes
 // over.
-import { Grains, TRUCK, MOIST } from './grains.js?b=a937206240';
-import { GpuGrains } from './grainsgpu.js?b=a937206240';
+import { Grains, TRUCK, MOIST } from './grains.js?b=f57155e618';
+import { GpuGrains } from './grainsgpu.js?b=f57155e618';
 
 const D2R = Math.PI / 180;
 // the lab truck box's steel (grains.js TruckBox, in the rear frame at tip 0, relative to the hinge): its plates set

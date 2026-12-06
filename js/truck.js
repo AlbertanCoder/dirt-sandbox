@@ -6,7 +6,7 @@
 // With a dump yard (yardMode, demo): loading --honk--> drives to the yard, backs up to the next free spot in a row of
 // end-dumps, tips (pulling ahead while it pours), lowers, loops back round to its waiting spot. No free spot = yard full.
 // The box carries its own little dirt grid, so loads heap at the resting angle and spill over the rim.
-import { DirtGrid, SOIL } from './dirt.js?b=a937206240';
+import { DirtGrid, SOIL } from './dirt.js?b=f57155e618';
 
 const D2R = Math.PI / 180;
 const fwd = (h) => [Math.cos(h), -Math.sin(h)];        // heading (rad, +left about +Y) -> forward (x, z)
@@ -27,7 +27,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // then a thick dark curtain of crumbly earth the width of the tail pours for 12-15 s while the box goes on up; the
 // truck stands still and the pile builds up against the tail. So: a slow steady slide (vmax), lumps one or two cells
 // across (a curtain of small pieces, not slabs), no pulling ahead (pull 0; it still creeps when the pile dams the tail).
-// the truck tip as grains (?grains=1, js/graintip.js): letGo(truck) takes the load at let-go (true: taken); boxLoad(truck)
+// the truck tip as grains (js/graintip.js; ?grains=0 for the old tip): letGo(truck) takes the load at let-go (true: taken); boxLoad(truck)
 // is the loose m3 of it still in the box as grains (loadLoose adds it)
 export const TRUCKHOOK = { letGo: null, boxLoad: null };
 export const TIPMASS = { on: true, brk: 23 * D2R, mu: Math.tan(21 * D2R), vmax: 0.5, pull: 0, face: 78, rows: [1, 2], piece: 0.18 };

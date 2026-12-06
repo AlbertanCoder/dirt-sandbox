@@ -222,6 +222,9 @@
     #ov .title img { width: 44px; height: 44px; border-radius: 10px; } #ov h2 { font-size: 24px; } #ov h3 { font-size: 20px; }
     #ov button.big { min-height: 52px; font-size: 17px; }
     #ov .stick2 .g { grid-template-columns: repeat(3, 78px); grid-auto-rows: 48px; }
+    /* Settings on a phone on its side: two columns of settings (with the site's dirt, four no longer fit one under another) */
+    #ov.s-settings .col { width: min(820px, calc(100vw - 32px)); display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+    #ov.s-settings .col > h3, #ov.s-settings .col > .note, #ov.s-settings .col > .row { grid-column: 1 / -1; } #ov.s-settings .set { margin: 6px 0 8px; } #ov.s-settings .set p { font-size: 13px; margin: 4px 0 0; }
     #ov .col > .row:last-child { position: sticky; bottom: -14px; margin: 10px 0 -14px; padding: 8px 0 14px; background: rgb(22,19,15); }   /* Back always on screen */
   }
 </style>
@@ -268,6 +271,6 @@
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
 </script>
-<script type="module" src="./js/main.js?b=a937206240"></script>
+<script type="module" src="./js/main.js?b=f57155e618"></script>
 </body>
 </html>

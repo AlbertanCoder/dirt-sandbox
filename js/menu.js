@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=a937206240';
-import { DemoCam } from './democam.js?b=a937206240';
-import { Lesson } from './lesson.js?b=a937206240';
-import { JOBS, RATES } from './job.js?b=a937206240';
+import { SOIL } from './dirt.js?b=f57155e618';
+import { DemoCam } from './democam.js?b=f57155e618';
+import { Lesson } from './lesson.js?b=f57155e618';
+import { JOBS, RATES } from './job.js?b=f57155e618';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
@@ -31,7 +31,7 @@ export class Menu {
     const save = loadSave(), st = save.settings || {};
     this.settings = { pattern: st.pattern === 'SAE' ? 'SAE' : 'ISO', sound: st.sound !== false, speed: this.speeds.includes(+st.speed) ? +st.speed : 1,
       moist: ['dry', 'damp', 'wet'].includes(st.moist) ? st.moist : 'damp' };   // the site's dirt (Run 4: the grains read it)
-    this.grains = new URLSearchParams(location.search).get('grains') === '1';
+    this.grains = false;   // (main.js turns it on once the grain tip runs on the chip: the normal truck tip since green-100)
     this.ov = document.getElementById('ov');
     const lel = document.getElementById('lesson');
     this.lesson = new Lesson(api, lel); this.lastTick = performance.now();
