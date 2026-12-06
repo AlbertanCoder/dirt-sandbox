@@ -1,10 +1,11 @@
-// The grain lab (lab/grains.html): one bucket of dirt dumped as dry, damp or wet grains (js/grains.js), to prove the
+// The grain lab (lab/grains.html): one bucket of dirt dumped (or with ?truck=1 a rock truck's load tipped) as dry,
+// damp or wet grains (js/grains.js), to prove the
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, makeBucket, dumpAngle, loadBucket } from './grains.js?b=9acb70d2c2';
-import { makeDust } from './smoke.js?b=9acb70d2c2';
-import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=9acb70d2c2';
+import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck } from './grains.js?b=04fcc8b6ed';
+import { makeDust } from './smoke.js?b=04fcc8b6ed';
+import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=04fcc8b6ed';
 if (new URLSearchParams(location.search).has('ease')) GPU_TUNE.ease = new URLSearchParams(location.search).get('ease');
 for (const [k, q] of [['mu', 'gmu'], ['relax', 'relax'], ['iters', 'giters'], ['sub', 'gsub'], ['onePass', 'onepass'], ['dbg', 'dbg'], ['sleepK', 'sleepk']]) if (new URLSearchParams(location.search).has(q)) GPU_TUNE[k] = +new URLSearchParams(location.search).get(q);
 
@@ -12,7 +13,8 @@ const Q = new URLSearchParams(location.search);
 const PHONE = matchMedia('(pointer: coarse)').matches;
 // the graphics chip when the device has one (finer grains); ?cpu=1 or ?sync=1 (the tests): the core version
 const DEV = Q.has('cpu') || Q.has('sync') ? null : await gpuDevice();
-const R = +(Q.get('r') || (DEV ? 0.028 : 0.045));
+const TRUCKM = Q.get('truck') === '1';   // a rock truck's box tipped instead of the bucket
+const R = +(Q.get('r') || (TRUCKM ? (DEV ? 0.06 : 0.09) : DEV ? 0.028 : 0.045));
 const renderer = new THREE.WebGLRenderer({ antialias: !PHONE });
 renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 2 : 1.5));
 renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -22,7 +24,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0xb9c9d6); s
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 200);
 scene.add(new THREE.HemisphereLight(0xdfe9f2, 0x6b5a45, 1.1));
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.position.set(-4, 9, 5); sun.castShadow = true;
-sun.shadow.mapSize.set(PHONE ? 1024 : 2048, PHONE ? 1024 : 2048); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 25 }); sun.shadow.bias = -0.0005;
+sun.shadow.mapSize.set(PHONE ? 1024 : 2048, PHONE ? 1024 : 2048); Object.assign(sun.shadow.camera, TRUCKM ? { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 } : { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 25 }); sun.shadow.bias = -0.0005;
 scene.add(sun);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x9c8a6c, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
@@ -35,13 +37,13 @@ const LOOK = {
 };
 
 const BOX = Q.get('box') === '1';
-const g = new Grains(DEV ? 16000 : PHONE ? 3000 : 6000), bk = makeBucket(BOX);
+const g = new Grains(DEV ? 16000 : PHONE ? 3000 : 6000), bk = TRUCKM ? new TruckBox() : makeBucket(BOX);
 // the bucket drawn: the game's shape (its curved back as a 5 cm shell, side plates cut to its outline, teeth at the lip),
 // one group turned about the pin; the old box as plates
 const steel = new THREE.MeshStandardMaterial({ color: 0xd2a72a, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
 const bucketGroup = new THREE.Group(); scene.add(bucketGroup);
 let plates = [];
-if (BOX) {
+if (BOX || TRUCKM) {
   plates = bk.panels().map((p) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.03), steel); m.castShadow = m.receiveShadow = true; scene.add(m); m.userData.p = p; return m; });
 } else {
   const pr = bk.prof, W = bk.W;
@@ -59,7 +61,7 @@ if (BOX) {
 }
 const _m = new THREE.Matrix4(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _n = new THREE.Vector3();
 function drawBucket() {
-  if (!BOX) { bucketGroup.position.fromArray(bk.pos); bucketGroup.rotation.set(0, 0, bk.ang); return; }
+  if (!BOX && !TRUCKM) { bucketGroup.position.fromArray(bk.pos); bucketGroup.rotation.set(0, 0, bk.ang); return; }
   for (const m of plates) {
     const p = m.userData.p; _u.fromArray(p.u); _v.fromArray(p.v); _n.fromArray(p.n);
     _v.crossVectors(_n, _u); _m.makeBasis(_u, _v, _n); m.quaternion.setFromRotationMatrix(_m); m.position.fromArray(p.c).addScaledVector(_n, -0.015);
@@ -117,7 +119,8 @@ function drawGrains() {
 // dust where grains land hard (the game's dust, js/smoke.js): how much follows the moisture (the dust rule in
 // research/run3_step5_dry_damp_wet.md: dust falls off steeply with water, so damp raises little, wet none). A landing:
 // a grain that was falling faster than 2.5 m/s and has been stopped (by the ground or the pile) this update
-const DUSTY = Q.has('nodust') ? {} : { dry: 1, damp: 0.12, wet: 0 }, DUST_COL = [0.64, 0.58, 0.49];
+const DUSTY = Q.has('nodust') ? {} : { dry: 1, damp: 0.03, wet: 0 },   // (damp at 0.12 threw a white puff off a truck load: the real moist earth raises none to speak of)
+  DUST_COL = [0.64, 0.58, 0.49];
 const dust = makeDust(THREE, scene, renderer, cam, { max: PHONE ? 120 : 220 });
 const pY = new Float32Array(g.max), pV = new Float32Array(g.max);
 let dustCarry = 0;
@@ -143,38 +146,42 @@ if (!DEV && !Q.has('sync') && typeof Worker !== 'undefined') {
     worker.onmessage = (e) => {
       const d = e.data; busy = false; if (d.gen !== gen) return;
       for (let i = 0; i < d.n; i++) { g.x[i] = d.buf[3 * i]; g.y[i] = d.buf[3 * i + 1]; g.z[i] = d.buf[3 * i + 2]; }
-      bk.ang = d.ang; bk.place(); simMs = simMs * 0.9 + d.ms * 0.1; T += (d.steps || 1) / 60; landings((d.steps || 1) / 60); drawGrains(); drawBucket();
+      bk.ang = d.ang; if (d.x !== undefined) bk.pos[0] = d.x; bk.place(); simMs = simMs * 0.9 + d.ms * 0.1; T += (d.steps || 1) / 60; landings((d.steps || 1) / 60); drawGrains(); drawBucket();
     };
     worker.onerror = () => { worker = null; };   // no workers here: back on the page
   } catch (e) { worker = null; }
 }
 function reset(m = moist) {
-  moist = m; loadBucket(g, bk, R, 7, m);
+  moist = m; if (TRUCKM) loadTruck(g, bk, R, 7, m); else loadBucket(g, bk, R, 7, m);
   if (DEV) { if (gg) gg.destroy(); gg = new GpuGrains(DEV, g, bk); }
-  gen++; if (worker) { worker.postMessage({ type: 'reset', max: g.max, R, moist: m, gen, box: BOX }); busy = false; owed = 0; }
+  gen++; if (worker) { worker.postMessage({ type: 'reset', max: g.max, R, moist: m, gen, box: BOX, truck: TRUCKM }); busy = false; owed = 0; }
   dumping = false; T = 0; dust.clear(); for (let i = 0; i < g.n; i++) { pY[i] = g.y[i]; pV[i] = 0; } paint(); drawGrains(); drawBucket();
   for (const b of document.querySelectorAll('[data-m]')) b.classList.toggle('on', b.dataset.m === m);
-  go.textContent = 'Dump';
+  go.textContent = TRUCKM ? 'Tip' : 'Dump';
 }
 const go = document.getElementById('go');
 go.onclick = () => { if (dumping || bk.ang > bk.carry + 0.01) reset(); else { dumping = true; tDump = 0; go.textContent = 'Again'; if (worker) worker.postMessage({ type: 'dump' }); } };
 for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => reset(b.dataset.m);
+// bucket or truck: the other one's page (same moisture)
+const what = document.getElementById('what');
+if (what) { what.textContent = TRUCKM ? 'Bucket' : 'Truck'; what.onclick = () => { const q = new URLSearchParams(location.search); if (TRUCKM) q.delete('truck'); else q.set('truck', '1'); q.set('m', moist); location.search = q.toString(); }; }
 
 // the view: drag to turn, pinch or wheel to zoom
-let yaw = -0.75, pitch = 0.32, dist = 7.5;
+const VIEWK = TRUCKM ? 2.2 : 1;   // the truck is about twice the bucket's size: the view stands back
+let yaw = -0.75, pitch = 0.32, dist = 7.5 * VIEWK;
 let aimX = 0.9;   // the view follows where the dirt is (the game's bucket drops it under its pin)
-const look = () => { const tx = aimX, ty = 0.7, tz = 0; cam.position.set(tx + dist * Math.sin(yaw) * Math.cos(pitch), ty + dist * Math.sin(pitch), tz + dist * Math.cos(yaw) * Math.cos(pitch)); cam.lookAt(tx, ty, tz); };
+const look = () => { const tx = aimX, ty = TRUCKM ? 1.2 : 0.7, tz = 0; cam.position.set(tx + dist * Math.sin(yaw) * Math.cos(pitch), ty + dist * Math.sin(pitch), tz + dist * Math.cos(yaw) * Math.cos(pitch)); cam.lookAt(tx, ty, tz); };
 const pts = new Map(); let pinch = 0;
 renderer.domElement.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); renderer.domElement.setPointerCapture(e.pointerId); });
 renderer.domElement.addEventListener('pointermove', (e) => {
   const o = pts.get(e.pointerId); if (!o) return;
   if (pts.size === 1) { yaw -= (e.clientX - o[0]) * 0.008; pitch = Math.min(1.3, Math.max(0.05, pitch + (e.clientY - o[1]) * 0.006)); }
   pts.set(e.pointerId, [e.clientX, e.clientY]);
-  if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) dist = Math.min(20, Math.max(2.5, dist * pinch / d)); pinch = d; }
+  if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) dist = Math.min(20 * VIEWK, Math.max(2.5, dist * pinch / d)); pinch = d; }
 });
 const up = (e) => { pts.delete(e.pointerId); pinch = 0; };
 renderer.domElement.addEventListener('pointerup', up); renderer.domElement.addEventListener('pointercancel', up);
-renderer.domElement.addEventListener('wheel', (e) => { dist = Math.min(20, Math.max(2.5, dist * Math.exp(e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+renderer.domElement.addEventListener('wheel', (e) => { dist = Math.min(20 * VIEWK, Math.max(2.5, dist * Math.exp(e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
 
 const info = document.getElementById('info');
@@ -184,7 +191,7 @@ let gpu = 'checking';
 let steps = 0, since = performance.now(), speed = 1;   // physics steps a second against real time's 60
 let simMs = 0, frameMs = 16, last = performance.now(), auto = true;
 function tick(dt) {
-  if (dumping) { tDump += dt; bk.ang = dumpAngle(bk, tDump); }
+  if (dumping) { tDump += dt; dumpPose(bk, tDump); }
   bk.place();
   const t0 = performance.now(); if (gg) { gg.step(); if (gg.fresh) gg.into(g); } else g.step(dt); simMs = simMs * 0.9 + (performance.now() - t0) * 0.1;
   T += dt; landings(dt); dust.step(dt);
@@ -214,5 +221,5 @@ window.lab = {
   manual: () => { auto = false; if (worker) { worker.terminate(); worker = null; } },
   advance: (sec) => gg ? (async () => { for (let t = 0; t < sec - 1e-9; t += 1 / 60) tick(1 / 60); await gg.settle(); gg.into(g); drawGrains(); drawBucket(); look(); renderer.render(scene, cam); return { T, ang: bk.ang, simMs }; })() : window.lab._x(sec),
   _x: (sec) => { for (let t = 0; t < sec - 1e-9; t += 1 / 60) tick(1 / 60); drawGrains(); drawBucket(); look(); renderer.render(scene, cam); return { T, ang: bk.ang, simMs }; },
-  view: (y, p, d) => { yaw = y; pitch = p; dist = d; look(); renderer.render(scene, cam); },
+  view: (y, p, d) => { yaw = y; pitch = p; dist = d * VIEWK; look(); renderer.render(scene, cam); },
 };

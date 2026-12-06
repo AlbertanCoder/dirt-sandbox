@@ -13,7 +13,7 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=9acb70d2c2';
+import { bucketProfile } from './dirt.js?b=04fcc8b6ed';
 
 const G = 9.81;
 export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002 };
@@ -379,7 +379,9 @@ export function makeBucket(box = false) {
   bk.pos = box ? [0, 2.4, 0] : [0, 3.0, 0]; bk.carry = box ? CARRY : CARRY_SHELL; bk.end = box ? 2.1 : DUMP_SHELL;
   return bk;
 }
-export const dumpAngle = (bk, t) => Math.min(bk.end, bk.carry + t * CURL);
+export const dumpAngle = (bk, t) => bk.tipAt ? bk.tipAt(t) : Math.min(bk.end, bk.carry + t * CURL);
+// the steel's pose t s into the dump: its angle, and for a truck how far it has pulled ahead
+export function dumpPose(bk, t) { bk.ang = dumpAngle(bk, t); if (bk.driveAt) bk.pos[0] = bk.x0 + bk.driveAt(t); }
 export const CARRY_SHELL = Math.PI - 0.35, DUMP_SHELL = 2 * Math.PI - 0.55;
 export class ShellBucket {
   constructor(prof = bucketProfile()) {
@@ -491,4 +493,75 @@ export function fillBucket(gr, bk, R = 0.04, heap = 0.25, seed = 1) {
     gr.add(p[0], p[1], p[2], r, h);
   }
   return k;
+}
+
+// The rock truck's box (the game's v2 box, js/truck.js BOX_V2: x along the truck with the tail at -6.31 and the
+// headboard at -1.26, y up from the rear frame, z across) as steel plates: the floor, the ramp it sweeps up into at the
+// open tail, the 45 deg lower sides, the upright sides and the headboard. It tips about its hinge (-5.245, 0.52),
+// raising the front, to 70 deg in about 12 s (the game's hoist: js/truck.js tipMax, raiseS). pos: the hinge in the
+// world; ang: the tip.
+export const TRUCK = { hinge: [-5.245, 0.52], frameY: 1.1, tipMax: 70 * Math.PI / 180, raiseS: 12, tail: -6.311, front: -1.261, half: 1.345 };
+const truckFloor = (x) => x > -4.791 ? 0.48 : 0.48 + (-4.791 - x) * (0.617 / 1.52);   // the floor height along the box
+export class TruckBox {
+  constructor(at = [-1.5, 0]) {
+    const [hx, hy] = TRUCK.hinge, r2 = Math.SQRT1_2, P = (c, u, v, n, hu, hv) => ({ c: [c[0] - hx, c[1] - hy, c[2]], u, v, n, hu, hv });
+    const d = [-1.52 / 1.64, 0.617 / 1.64];   // down the ramp toward the tail
+    this.defs = [
+      P([-3.026, 0.48, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], 1.765, 0.66),                        // floor
+      P([-5.551, 0.7885, 0], [d[0], d[1], 0], [0, 0, 1], [d[1], -d[0], 0], 0.82, 1.2),           // tail ramp
+      P([-3.786, 0.87, 0.955], [1, 0, 0], [0, r2, r2], [0, r2, -r2], 2.525, 0.56),               // lower sides, 45 deg
+      P([-3.786, 0.87, -0.955], [1, 0, 0], [0, r2, -r2], [0, r2, r2], 2.525, 0.56),
+      P([-3.596, 1.525, TRUCK.half], [1, 0, 0], [0, 1, 0], [0, 0, -1], 2.335, 0.265),           // upright sides
+      P([-3.596, 1.525, -TRUCK.half], [1, 0, 0], [0, 1, 0], [0, 0, 1], 2.335, 0.265),
+      P([-6.121, 1.25, TRUCK.half], [1, 0, 0], [0, 1, 0], [0, 0, -1], 0.19, 0.23),              // their low ends at the tail
+      P([-6.121, 1.25, -TRUCK.half], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.19, 0.23),
+      P([-1.261, 1.3525, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], 0.8725, TRUCK.half),            // headboard
+    ];
+    this.P = this.defs.map((q) => new Panel(q.hu, q.hv, 0.12));
+    this.ang = 0; this.carry = 0; this.end = TRUCK.tipMax; this.W = 2 * TRUCK.half;
+    this.pos = [at[0], TRUCK.frameY + hy, at[1]]; this.x0 = at[0];
+    this.place();
+  }
+  panels() { return this.P; }
+  tipAt(t) {   // the hoist: 12 s to the top, eased in over its first half second
+    const v = TRUCK.tipMax / (TRUCK.raiseS - 0.25);
+    return Math.min(TRUCK.tipMax, t < 0.5 ? v * t * t : v * (t - 0.25));
+  }
+  // the driver creeps ahead once the box is past 45 deg, so the heap the load builds under the tail doesn't back up
+  // into the box: 0.6 m/s for 5 s (3 m)
+  driveAt(t) { const t0 = (45 / 70) * TRUCK.raiseS; return 0.6 * Math.min(5, Math.max(0, t - t0)); }
+  toWorld(lx, ly, lz) { const c = Math.cos(this.ang), s = Math.sin(this.ang); return [this.pos[0] + lx * c - ly * s, this.pos[1] + lx * s + ly * c, this.pos[2] + lz]; }
+  dir(lx, ly, lz) { const c = Math.cos(this.ang), s = Math.sin(this.ang); return [lx * c - ly * s, lx * s + ly * c, lz]; }
+  place() { this.P.forEach((p, k) => { const q = this.defs[k]; p.set(this.toWorld(...q.c), this.dir(...q.u), this.dir(...q.v), this.dir(...q.n)); }); }
+  // a world point in the box's own frame (x, y as in BOX_V2)
+  local(x, y, z) {
+    const c = Math.cos(this.ang), s = Math.sin(this.ang), dx = x - this.pos[0], dy = y - this.pos[1];
+    return [dx * c + dy * s + TRUCK.hinge[0], -dx * s + dy * c + TRUCK.hinge[1], z - this.pos[2]];
+  }
+  holds(x, y, z) {
+    const [bx, by, bz] = this.local(x, y, z);
+    return bx > TRUCK.tail - 0.02 && bx < TRUCK.front + 0.02 && by > truckFloor(bx) - 0.1 && by < 2.4 && Math.abs(bz) < TRUCK.half + 0.05;
+  }
+  // a load as the excavator leaves it: heaped a little down the middle, sloping down to the open tail's lip and kept
+  // under the side tops at the sides (any higher and it rolls off before the tip)
+  fillPoints(R) {
+    const pts = [], sp = 2 * R * 0.98;
+    for (let y = 0.48 + R; y < 2.1; y += sp * 0.87) for (let x = TRUCK.tail + R; x < TRUCK.front - R; x += sp) for (let z = -TRUCK.half + R; z < TRUCK.half - R; z += sp) {
+      const t = (x - (TRUCK.tail + TRUCK.front) / 2) / ((TRUCK.front - TRUCK.tail) / 2), q = z / TRUCK.half;
+      const top = Math.min(1.62 + 0.32 * Math.max(0, 1 - t * t) * Math.max(0, 1 - q * q), 1.097 + (x - TRUCK.tail) * 0.6, 1.7 + (TRUCK.half - Math.abs(z)) * 0.6) - R;
+      if (y > top || y < truckFloor(x) + R || Math.abs(z) > Math.min(TRUCK.half, y + 0.085) - R) continue;
+      pts.push(this.toWorld(x - TRUCK.hinge[0], y - TRUCK.hinge[1], z));
+    }
+    return pts;
+  }
+}
+// a full truck load, level and still, its clods made: no settling here (the physics settles it before the tip)
+export function loadTruck(gr, tb, R = 0.06, seed = 7, moist = 'damp') {
+  tb.ang = 0; tb.pos[0] = tb.x0; for (const p of tb.panels()) p.p = null; tb.place();
+  gr.n = 0; gr.nl = 0; gr.broken = 0; gr.setMoisture('dry'); gr.panels = tb.panels(); gr.shell = null;
+  let k = 0;
+  for (const p of tb.fillPoints(R)) { if (gr.n >= gr.max) break; k++; gr.add(p[0] + (hu(k, 1, seed, 9) - 0.5) * 0.3 * R, p[1], p[2] + (hu(k, 2, seed, 9) - 0.5) * 0.3 * R, R * (0.8 + 0.4 * hu(k, 3, seed, 9)), Math.imul(k, 2654435761) ^ seed); }
+  for (let i = 0; i < gr.n; i++) { gr.vx[i] = gr.vy[i] = gr.vz[i] = 0; gr.ox[i] = gr.x[i]; gr.oy[i] = gr.y[i]; gr.oz[i] = gr.z[i]; }
+  gr.setMoisture(moist); gr.makeClods(); gr.broken = 0;
+  return gr.n;
 }

@@ -9,9 +9,9 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE } from './grains.js?b=9acb70d2c2';
+import { MOIST, TUNE } from './grains.js?b=04fcc8b6ed';
 
-const WG = 64, K = 8, L = 12, NB = 16, G = 9.81;
+const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
 // together the way real, angular grains of dirt do; with 9 cm ones the coarse heap made up for it, with 5 cm ones a dry
 // heap slid to 21 deg. Friction x1.6 (an effective friction for angular grains) and 6 small steps a frame bring a
@@ -41,11 +41,12 @@ struct P {
   bprev: vec4f, // pin xyz at the step's start, ang then
   map: vec4f,   // x0, y0, D, NX
   map2: vec4f,  // NY, out base (where "out" positions go), last pass (1/0), relax
+  x: vec4f,     // flat steel plates (the truck's box): how many, this small step's start and end as a share of the frame
 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> V: array<vec4f>;        // posA | posB | prev | vel | velB | tmp
 @group(0) @binding(2) var<storage, read_write> I: array<i32>;          // flags | links | cell items | near lists
-@group(0) @binding(3) var<storage, read_write> F: array<f32>;          // ws | link rest | map (sd, gx, gy) | outline xy
+@group(0) @binding(3) var<storage, read_write> F: array<f32>;          // ws | link rest | map (sd, gx, gy) | outline xy | plates
 @group(0) @binding(4) var<storage, read_write> C: array<atomic<u32>>;  // cell counts
 
 fn N() -> u32 { return u32(p.a.x); }
@@ -59,6 +60,7 @@ fn NBR() -> u32 { return CELLS() + (u32(p.a.y) + 1u) * ${K}u; }   // in I: each 
 fn REST() -> u32 { return N(); }                  // in F
 fn MAPB() -> u32 { return N() + N() * ${L}u; }    // in F
 fn OUTL() -> u32 { return MAPB() + 3u * u32(p.map.w) * u32(p.map2.x); }
+fn PANB() -> u32 { return OUTL() + 2u * u32(p.a.z); }   // plates: the frame's start pose (c u v n), its end pose, hu hv th -
 
 fn cellOf(q: vec3f) -> vec3i { return vec3i(floor(q / p.b.z)); }
 fn hashOf(c: vec3i) -> u32 {
@@ -211,6 +213,29 @@ fn mapAt(bx: f32, by: f32) -> vec3f {   // the bucket's distance map: distance f
       }
     }
   }
+  // flat steel plates (the truck's box), each where it is this small step, moving from where it was at its start
+  let np = u32(p.x.x); let psmu = 0.55 + p.e.x; let psgap = p.e.y;
+  for (var k = 0u; k < np; k++) {
+    let o = PANB() + k * 28u;
+    let c0 = vec3f(F[o], F[o + 1u], F[o + 2u]); let u0 = vec3f(F[o + 3u], F[o + 4u], F[o + 5u]);
+    let v0 = vec3f(F[o + 6u], F[o + 7u], F[o + 8u]); let n0 = vec3f(F[o + 9u], F[o + 10u], F[o + 11u]);
+    let c1 = vec3f(F[o + 12u], F[o + 13u], F[o + 14u]); let u1 = vec3f(F[o + 15u], F[o + 16u], F[o + 17u]);
+    let v1 = vec3f(F[o + 18u], F[o + 19u], F[o + 20u]); let n1 = vec3f(F[o + 21u], F[o + 22u], F[o + 23u]);
+    let c = mix(c0, c1, p.x.z); let u = mix(u0, u1, p.x.z); let v = mix(v0, v1, p.x.z); let n = normalize(mix(n0, n1, p.x.z));
+    let rel = q - c; let hgt = dot(rel, n);
+    if (hgt < -F[o + 26u] || hgt > ri * (1.0 + psgap) + 1e-4) { continue; }
+    let a = dot(rel, u); if (abs(a) > F[o + 24u]) { continue; }
+    let b = dot(rel, v); if (abs(b) > F[o + 25u]) { continue; }
+    flags = flags | 2;
+    let wmove = (c + a * u + b * v + hgt * n) - (mix(c0, c1, p.x.y) + a * mix(u0, u1, p.x.y) + b * mix(v0, v1, p.x.y) + hgt * mix(n0, n1, p.x.y));
+    if (hgt < ri) {
+      let pen = ri - hgt; q += n * pen;
+      var sl = (q - oi) - wmove; sl -= dot(sl, n) * n; let st = length(sl);
+      if (st > 1e-9) { var f = 1.0; if (st >= psmu * pen) { f = min(1.0, 0.8 * psmu * pen / st); } q -= sl * f; }
+    } else if (p.e.x > 0.0) {
+      let away = dot((q - oi) - wmove, n); if (away > 0.0) { q -= n * min(away, p.e.w * p.e.x); }
+    }
+  }
   V[OUT + i] = vec4f(q, ri);
   I[i] = flags;
 }
@@ -251,7 +276,8 @@ export class GpuGrains {
     this.rmax = rmax;
     let hs = 1; while (hs < 2 * n) hs <<= 1; this.hs = hs;
     const map = bk && bk.map, NX = map ? map.NX : 1, NY = map ? map.NY : 1;
-    const outline = bk ? bk.prof.outer.concat(bk.prof.teeth.slice(1, 2)) : [[0, 0]];
+    const outline = bk && bk.prof ? bk.prof.outer.concat(bk.prof.teeth.slice(1, 2)) : [[0, 0]];
+    this.plates = bk && !map && bk.panels ? bk.panels().slice(0, PMAX) : [];   // the truck's box (the game's bucket has its own map)
     this.nOut = outline.length;
     // V: posA | posB | prev | vel | velB | tmp
     const Vd = new Float32Array(6 * n * 4);
@@ -263,7 +289,8 @@ export class GpuGrains {
     }
     // I: flags | links (L a grain, -1 none) | cell items
     const Id = new Int32Array(n + n * L + hs * K + n * NB).fill(-1); for (let i = 0; i < n; i++) Id[i] = 0;
-    const Fd = new Float32Array(n + n * L + 3 * NX * NY + 2 * outline.length);
+    const Fd = new Float32Array(n + n * L + 3 * NX * NY + 2 * outline.length + 28 * PMAX);
+    this.panB = n + n * L + 3 * NX * NY + 2 * outline.length;
     const used = new Int32Array(n);
     for (let l = 0; l < cpu.nl; l++) {
       if (!cpu.lon[l]) continue;
@@ -320,10 +347,11 @@ export class GpuGrains {
       k.linkK, k.linkBreak, k.plastic, TUNE.crush,
       k.stick, k.stickGap, k.visc, adhere,
       TUNE.sleep * GPU_TUNE.sleepK, TUNE.still, TUNE.scale, 0,
-      0.9, this.bk ? this.bk.W / 2 : 0, 12, this.bk ? 1 : 0,
+      0.9, this.bk ? this.bk.W / 2 : 0, 12, this.bk && this.bk.map ? 1 : 0,
       ...bpos, ...bprev,
       this.map.x0, this.map.y0, this.map.D, this.map.NX,
       this.map.NY, OUT, it === this.iters - 1 ? 1 : 0, GPU_TUNE.relax,
+      this.plates.length, s / this.sub, (s + 1) / this.sub, 0,
     ];
   }
   ensure(count) {   // uniform blocks 256 bytes apart (the alignment every device allows)
@@ -331,7 +359,7 @@ export class GpuGrains {
     if (this.ubuf) this.ubuf.destroy();
     this.ubuf = this.dev.createBuffer({ size: count * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.groups = [];
-    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 176 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
+    for (let k = 0; k < count; k++) this.groups.push(this.dev.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.ubuf, offset: 256 * k, size: 192 } }, { binding: 1, resource: { buffer: this.V } }, { binding: 2, resource: { buffer: this.I } }, { binding: 3, resource: { buffer: this.F } }, { binding: 4, resource: { buffer: this.C } }] }));
   }
   // one frame (1/60 s) of physics; the bucket's pose at the frame's end (its start is the last call's)
   step() {
@@ -349,6 +377,11 @@ export class GpuGrains {
       if (MOIST[this.moist].visc > 0) { add('thicken', -1, wg); add('thickened', -1, wg); }
     }
     this.angPrev = a1; this.posPrev = p1.slice();
+    if (this.plates.length) {   // the plates' poses at the frame's start (kept last frame) and now
+      const P = new Float32Array(28 * this.plates.length);
+      this.plates.forEach((pl, k) => { const a = pl.p || pl; P.set([...a.c, ...a.u, ...a.v, ...a.n, ...pl.c, ...pl.u, ...pl.v, ...pl.n, pl.hu, pl.hv, pl.th, 0], 28 * k); pl.keep(); });
+      dev.queue.writeBuffer(this.F, 4 * this.panB, P);
+    }
     this.ensure(list.length);
     const U = new Float32Array(list.length * 64); list.forEach((x, k) => U.set(x[2], 64 * k));
     dev.queue.writeBuffer(this.ubuf, 0, U);
