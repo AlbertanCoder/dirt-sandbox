@@ -1,0 +1,11 @@
+{
+ "excavator": "excavator_v6.glb",
+ "rocktruck": "rocktruck_v6.glb",
+ "rig": "rig_v6.json",
+ "data": "game_data_v6.json",
+ "collision": "collision_v6.json",
+ "bytes": {
+  "excavator": 5424764,
+  "rocktruck": 3279352
+ }
+}
