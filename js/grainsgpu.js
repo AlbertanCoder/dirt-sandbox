@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=afa55b05be';
+import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=07197b2da4';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -39,7 +39,7 @@ struct P {
   c: vec4f,     // mu, muK, coh, cohGap
   d: vec4f,     // linkK, linkBreak, plastic, crush
   e: vec4f,     // stick, stickGap, visc, adhere
-  f: vec4f,     // sleep, still, scale, groundY
+  f: vec4f,     // sleep, still, scale, groundY (with a ground window: the slope past which the ground is a wall, 0: none)
   g: vec4f,     // groundMu, half width, vmax, bucket on
   bpos: vec4f,  // pin xyz, ang
   bprev: vec4f, // pin xyz at the step's start, ang then
@@ -74,6 +74,21 @@ fn PANB() -> u32 { return OUTL() + 2u * u32(p.a.z); }   // plates: the frame's s
 // link slot's offset when bonded (3 a slot), each grain's turn (a quaternion w x y z) and its bond count
 fn SB() -> u32 { return u32(p.y.z) + max(1u, u32(p.z.w) * u32(p.y.y)) + N(); }
 fn RVB() -> u32 { return SB() + 4u; }
+// FIRM GROUND AHEAD OF THE DIG (js/graindig.js holdAt). Ground fails in a wedge that reaches about as far ahead of the
+// cutting edge as the edge is deep; beyond it the ground does not know the bucket is there. A block of bonded grains
+// did: pushed at one end it slid and stretched as a sheet, and a carpet of crumbs ran out 2 to 3 bucket widths ahead
+// of the bucket while the bucket moved a quarter of one (the cold checker, 8 Dec: real dirt stays within half a bucket
+// width of the lip). So a grain still in the ground (32: set when the block is made, cleared for good the first time
+// the line has passed it) past a line across the pull is held like the rim. The line: F[SB + 1..3] = a point x, z on
+// it and the way the ground beyond lies (an angle + 100; 0: no line).
+fn firm(i: u32) -> bool {
+  let fl = I[i];
+  if ((fl & 16) != 0) { return true; }
+  if ((fl & 32) == 0) { return false; }
+  let a = F[SB() + 3u]; if (a == 0.0) { return false; }
+  let x = V[PREV() + i].xz;
+  return dot(x - vec2f(F[SB() + 1u], F[SB() + 2u]), vec2f(cos(a - 100.0), sin(a - 100.0))) > 0.0;
+}
 fn QB() -> u32 { return RVB() + 3u * N() * ${L}u; }
 fn CB() -> u32 { return QB() + 4u * N(); }
 fn rotOf(g: u32) -> mat3x3f {
@@ -94,7 +109,8 @@ fn hashOf(c: vec3i) -> u32 {
   V[PREV() + i] = vec4f(q.xyz, o.w);
   // held (16): the undug ground's rim, standing for the ground beyond (js/soilblock.js): it does not move, and counts
   // as far heavier than any grain pushing on it
-  if ((I[i] & 16) != 0) { V[VEL() + i] = vec4f(0.0); F[i] = 1e-6; I[i] = I[i] & ~15; return; }
+  if (firm(i)) { V[VEL() + i] = vec4f(0.0); F[i] = 1e-6; I[i] = I[i] & ~15; return; }
+  if ((I[i] & 32) != 0 && F[SB() + 3u] != 0.0) { I[i] = I[i] & ~32; }   // (the line has passed it: free from here on)
   var v = V[VEL() + i]; v.y -= p.b.y * p.b.x;
   q = vec4f(q.xyz + v.xyz * p.b.x, q.w);
   V[i] = q; V[VEL() + i] = v;
@@ -142,11 +158,11 @@ fn hashOf(c: vec3i) -> u32 {
 }
 @compute @workgroup_size(${WG}) fn applyUnOverlap(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
-  if ((I[i] & 16) != 0) { return; }
+  if (firm(i)) { return; }
   var c = V[TMP() + i].xyz;
   // the game's ground window: where it has risen under a grain (dirt merged into it), lifted with the grain's last
   // place too, so it gains no speed (pushed out in the solve it was flung up off the heap at metres a second)
-  if (p.y.y > 0.5) { let o = V[PREV() + i].xyz + c; c.y += max(0.0, groundH(o.x, o.z) + V[i].w - o.y); }
+  if (p.y.y > 0.5) { let o = V[PREV() + i].xyz + c; c += groundOut(o, V[i].w).xyz; }   // (a wall: out sideways, groundOut)
   V[i] = vec4f(V[i].xyz + c, V[i].w); V[PREV() + i] = vec4f(V[PREV() + i].xyz + c, V[PREV() + i].w);
 }
 
@@ -180,6 +196,22 @@ fn groundH(x: f32, z: f32) -> f32 {
   let k = hb + u32(j * nx + i);
   return mix(mix(F[k], F[k + 1u], tx), mix(F[k + u32(nx)], F[k + u32(nx) + 1u], tx), tz);
 }
+// what the ground pushes a grain out by (xyz; w 1: by a wall). Flat or sloping ground: straight up, as ever. A steep
+// bank in the height window (the side of the dig's pit, js/graindig.js: p.f.w, the slope past which it is one) is a
+// WALL: out along its face's own normal, hardly up at all. Pushed straight up there, a grain squeezed sideways past the
+// pit's rim onto the window's one-cell ramp (0.76 m of height in 0.1 m) went up 7 times as fast as it came in: dry
+// earth thrown 0.25 m up in a twentieth of a second at the trench's side and its near end, 5 to 28 grains a dig (8 Dec)
+fn groundOut(x: vec3f, r: f32) -> vec4f {
+  let gp = groundH(x.x, x.z) + r - x.y;
+  if (gp <= 0.0) { return vec4f(0.0); }
+  if (p.y.y > 0.5 && p.f.w > 0.0) {
+    let e = 0.25 * p.z.z;   // (a quarter cell either side: at half a cell, flat ground within 2.4 cm of the ramp's top or foot read as wall and a grain lying there lost its footing; the code checker, 8 Dec)
+    let gx = (groundH(x.x + e, x.z) - groundH(x.x - e, x.z)) / (2.0 * e); let gz = (groundH(x.x, x.z + e) - groundH(x.x, x.z - e)) / (2.0 * e);
+    let g2 = gx * gx + gz * gz;
+    if (g2 > p.f.w * p.f.w) { let k = gp / (1.0 + g2); return vec4f(-gx * k, k, -gz * k, 1.0); }
+  }
+  return vec4f(0.0, gp, 0.0, 0.0);
+}
 // grains leaving (merged into the game's ground, js/graintip.js): each moved far off to a spot of its own a metre
 // from the next, still, its links cut (the grains it was linked to break theirs on the stretch), so it touches
 // nothing again. Their numbers are in F after the ground window.
@@ -194,7 +226,7 @@ fn groundH(x: f32, z: f32) -> f32 {
 @compute @workgroup_size(${WG}) fn solve(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
   let IN = u32(p.a.w); let OUT = u32(p.map2.y); let last = p.map2.z > 0.5;
-  if ((I[i] & 16) != 0) { V[OUT + i] = V[IN + i]; return; }
+  if (firm(i)) { V[OUT + i] = V[IN + i]; return; }
   let pi = V[IN + i]; let oi = V[PREV() + i].xyz; let ri = pi.w; let wsi = F[i]; let wi = V[PREV() + i].w;
   let mu = p.c.x; let muK = p.c.y; let coh = p.c.z; let gap = p.c.w;
   var corr = vec3f(0.0); var cnt = 0.0; var corrB = vec3f(0.0); var cntB = 0.0; var flags = I[i];
@@ -254,8 +286,9 @@ fn groundH(x: f32, z: f32) -> f32 {
   // too: the more it was held, the less it gripped, and damp ran flatter than dry)
   var q = pi.xyz + select((corr + corrB) / max(1.0, cnt + cntB), corr / max(1.0, cnt) + corrB / max(1.0, cntB), p.y.x > 0.5) * p.map2.w;
   // the ground: flat, gripping
-  let gp = groundH(q.x, q.z) + ri - q.y;
-  if (gp > 0.0) {
+  let go = groundOut(q, ri); let gp = go.y;
+  if (gp > 0.0 && go.w > 0.5) { q += go.xyz; flags = flags | 1; }   // (a steep bank: a wall, it holds nothing up)
+  else if (gp > 0.0) {
     q.y += gp; flags = flags | 13;   // (8: on the ground itself)
     let sx = q.x - oi.x; let sz = q.z - oi.z; let st = sqrt(sx * sx + sz * sz);
     if (st > 1e-9) { var f = 1.0; if (st >= p.g.x * gp) { f = min(1.0, p.g.x * 0.8 * gp / st); } q.x -= sx * f; q.z -= sz * f; }
@@ -342,7 +375,7 @@ fn groundH(x: f32, z: f32) -> f32 {
 // speeds from the move; the at-rest hold (slow, resting on something, not on steel, for a while)
 @compute @workgroup_size(${WG}) fn finish(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
-  if ((I[i] & 16) != 0) { V[i] = vec4f(V[PREV() + i].xyz, V[i].w); V[VEL() + i] = vec4f(0.0); return; }   // (PREV's w is the inverse mass, not the radius)
+  if (firm(i)) { V[i] = vec4f(V[PREV() + i].xyz, V[i].w); V[VEL() + i] = vec4f(0.0); return; }   // (PREV's w is the inverse mass, not the radius)
   let q = V[i]; let o = V[PREV() + i];
   var v = (q.xyz - o.xyz) / p.b.x; let sp = length(v);
   if (sp > p.g.z) { v *= p.g.z / sp; }
@@ -466,12 +499,12 @@ export class GpuGrains {
       Vd.set([cpu.vx[i], cpu.vy[i], cpu.vz[i], 0], 4 * (3 * n + i));
     }
     // I: flags | links (L a grain, -1 none) | cell items
-    const Id = new Int32Array(n + n * L + hs * K + n * NB).fill(-1); for (let i = 0; i < n; i++) Id[i] = cpu.held && cpu.held[i] ? 16 : 0;   // (16: held, the undug ground's rim)
+    const Id = new Int32Array(n + n * L + hs * K + n * NB).fill(-1); for (let i = 0; i < n; i++) Id[i] = (cpu.held && cpu.held[i] ? 16 : 0) | (cpu.bank && cpu.bank[i] ? 32 : 0);   // (16: held, the undug ground's rim)
     const shear = cpu.kx && cpu.kx.shear && cpu.lrx ? cpu.kx.shear : 0; this.shear = shear;   // (dug ground: bonds also break by shear)
     const Fd = new Float32Array(n + n * L + 3 * NX * NY + 2 * outline.length + 28 * PMAX + (win ? win.NX * win.NZ : 1) + n + 4 + (shear ? 3 * n * L + 5 * n : 0));
     this.panB = n + n * L + 3 * NX * NY + 2 * outline.length; this.hB = this.panB + 28 * PMAX; this.win = win;
     this.parkB = this.hB + (win ? win.NX * win.NZ : 1); this.parkQ = []; this.parkN = 0;
-    const SB = this.parkB + n, RV = SB + 4, QB = RV + 3 * n * L; Fd[SB] = shear;   // (as SB(), RVB(), QB() in the shader)
+    const SB = this.parkB + n, RV = SB + 4, QB = RV + 3 * n * L; Fd[SB] = shear; this.sbB = SB;   // (as SB(), RVB(), QB() in the shader)
     if (shear) for (let i = 0; i < n; i++) Fd[QB + 4 * i] = 1;   // (no turn yet)
     if (win) Fd.set(win.h, this.hB);
     const used = new Int32Array(n);
@@ -528,7 +561,7 @@ export class GpuGrains {
       k.mu * this.muK, k.muK * this.muK, k.coh, k.cohGap,
       k.linkK, k.linkBreak, k.plastic, TUNE.crush,
       k.stick, k.stickGap, k.visc, adhere,
-      TUNE.sleep * GPU_TUNE.sleepK * (k.rest ?? 1) * TUNE.restK / GPU_SLEEP_R0, TUNE.still, TUNE.scale, 0,
+      TUNE.sleep * GPU_TUNE.sleepK * (k.rest ?? 1) * TUNE.restK / GPU_SLEEP_R0, TUNE.still, TUNE.scale, this.win && this.wall ? this.wall : 0,   // (wall: with a ground window, the slope past which the ground is a wall, groundOut; flat ground's height otherwise, 0)
       0.9, this.bk ? this.bk.W / 2 : 0, this.vmax || 12, this.bk && this.bk.map ? 1 : 0,   // (vmax: no grain faster than this, m/s; the game's dig sets its own, js/graindig.js)
       ...bpos, ...bprev,
       this.map.x0, this.map.y0, this.map.D, this.map.NX,
@@ -590,6 +623,9 @@ export class GpuGrains {
       this.read.mapAsync(GPUMapMode.READ).then(() => { this.pos.set(new Float32Array(this.read.getMappedRange())); this.read.unmap(); this.pending = false; this.fresh = true; }).catch(() => { this.pending = false; });
     }
   }
+  // the dig's firm ground (the shader's firm()): grains still in the ground past the line through x, z, on the side
+  // the angle points to, are held. No line: holdLine()
+  holdLine(x, z, ang) { this.dev.queue.writeBuffer(this.F, 4 * (this.sbB + 1), new Float32Array(x === undefined ? [0, 0, 0] : [x, z, ang + 100])); }
   // a new ground window (same place and size: the dirt merged into it has raised it), rows j0..j1
   ground(win, j0 = 0, j1 = win.NZ - 1) { this.win = win; this.dev.queue.writeBuffer(this.F, 4 * (this.hB + j0 * win.NX), win.h, j0 * win.NX, (j1 - j0 + 1) * win.NX); }
   // grain i leaves (merged into the game's ground) at the start of the next frame: see the park pass
