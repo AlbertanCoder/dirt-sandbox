@@ -10,8 +10,8 @@
 //   - The books: total() is the loose dirt still in grains; the game's dirtBook adds total() / SOIL.swell.
 // Drawing: crumbs while moving (js/grainlook.js makeCrumbs); settled ones merge so fast the game's own pile skin takes
 // over.
-import { Grains, TRUCK, MOIST } from './grains.js?b=1d09498b81';
-import { GpuGrains } from './grainsgpu.js?b=1d09498b81';
+import { Grains, TRUCK, MOIST } from './grains.js?b=35719cec87';
+import { GpuGrains } from './grainsgpu.js?b=35719cec87';
 
 const D2R = Math.PI / 180;
 // the lab truck box's steel (grains.js TruckBox, in the rear frame at tip 0, relative to the hinge): its plates set
@@ -213,7 +213,7 @@ export class GrainTip {
         if (this.slowT[i] < GRAINTIP.restS || this.nearSteel(x, y, z)) continue;
         const above = y - r - this.gAt(x, z);
         // on the ground: half a second still; on other grains (a heap): three times as long, so a heap goes in at once
-        if (above > 0.3 * r && this.slowT[i] < 3 * GRAINTIP.restS) continue;
+        if (above > 0.3 * r && this.slowT[i] < (this.heapK ? this.heapK * (1 + (Math.imul(i + 1, 2654435761) >>> 0) / 2147483648) : 3) * GRAINTIP.restS) continue;   // (heapK: the dig's, js/graindig.js: each piece in its own time, one to three times that, not all in one frame)
       }
       // merge: its dirt into the ground grid under it (a broken one, at the box's tail), off the chip
       if (ok && this.into(i, x, y, z, r)) { this.gone(i); merged++; continue; }   // (a bucket's dump: into a truck's box)

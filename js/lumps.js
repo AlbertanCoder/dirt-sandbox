@@ -195,7 +195,10 @@ export function makeFaceLumps(THREE, g, opt) {
         if (d > D) { D = d; hi = i; lo = j; }
       }
     }
-    const n = D > MIN_DROP ? Math.min(PER, Math.max(1, Math.round(D / 0.13))) : 0;
+    // (opt.live(cell), optional, 0 to 1: how much the ground is being broken there just now. No chunks where it is not
+    // (under 0.15), smaller as it fades: none stay stuck in the walls of a hole the dig has left)
+    const RK = opt.live ? (hi >= 0 ? opt.live(hi) : 0) : 1;
+    const n = D > MIN_DROP && RK > 0.15 ? Math.min(PER, Math.max(1, Math.round(D / 0.13))) : 0;
     if (!n) { for (let k = 0; k < K; k++) remove(b * K + k); return; }
     const xh = g.wx(hi % nx), zh = g.wz((hi / nx) | 0), xl = g.wx(lo % nx), zl = g.wz((lo / nx) | 0);
     const ux = (xh - xl) / dx, uz = (zh - zl) / dx;   // into the face, level
@@ -206,12 +209,12 @@ export function makeFaceLumps(THREE, g, opt) {
       if (h(v, 0) < 0.12) { remove(v); continue; }   // not every spot: gaps between the chunks
       const along = (h(v, 1) - 0.5) * B * dx, sh = h(v, 4) < 0.5 ? 0 : Math.min(NS - 1, 1), plain = (r) => sh + (r < MID_R ? NS : 0);
       if (k < PER) {   // stuck in the face: at its share of the height, its middle a little into the face
-        const t = (k + 0.15 + 0.7 * h(v, 2)) / n, y = bank[lo] + t * D, r = 0.035 + 0.085 * Math.pow(h(v, 3), 1.5);
+        const t = (k + 0.15 + 0.7 * h(v, 2)) / n, y = bank[lo] + t * D, r = (0.035 + 0.085 * Math.pow(h(v, 3), 1.5)) * RK;
         if (y > top - 0.4 * r) { remove(v); continue; }   // the face's top edge broke away here
         const into = t * dx + 0.3 * r;   // the drawn face leans back a cell over its height; the chunk's middle a little in
         put(v, plain(r), xl + ux * into - uz * along, y, zl + uz * into + ux * along, r, hi, h(v, 8) * 6.283);
       } else {   // fallen at the foot, up to 30 cm out from it
-        const out = 0.04 + 0.26 * h(v, 2) * h(v, 2), r = 0.03 + 0.06 * Math.pow(h(v, 3), 1.4) * Math.min(1, D / 0.6);
+        const out = 0.04 + 0.26 * h(v, 2) * h(v, 2), r = (0.03 + 0.06 * Math.pow(h(v, 3), 1.4) * Math.min(1, D / 0.6)) * RK;
         const x = xl - ux * out - uz * along * 1.5, z = zl - uz * out + ux * along * 1.5;
         put(v, plain(r), x, opt.height(x, z) - 0.35 * r, z, r, lo, h(v, 8) * 6.283);
       }
