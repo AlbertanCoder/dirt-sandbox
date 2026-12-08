@@ -13,12 +13,12 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=07197b2da4';
-import { GpuGrains } from './grainsgpu.js?b=07197b2da4';
-import { GrainTip, GRAINTIP } from './graintip.js?b=07197b2da4';
-import { GrainDump } from './graindump.js?b=07197b2da4';
-import { groundBlock } from './soilblock.js?b=07197b2da4';
-import { SOIL } from './dirt.js?b=07197b2da4';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=1d09498b81';
+import { GpuGrains } from './grainsgpu.js?b=1d09498b81';
+import { GrainTip, GRAINTIP } from './graintip.js?b=1d09498b81';
+import { GrainDump } from './graindump.js?b=1d09498b81';
+import { groundBlock } from './soilblock.js?b=1d09498b81';
+import { SOIL } from './dirt.js?b=1d09498b81';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -28,7 +28,8 @@ import { SOIL } from './dirt.js?b=07197b2da4';
 // checkers, 8 Dec. Now broken dirt rises at the teeth from the first frame. ?gdmoved=1 the old). settle: chip frames before "where it lay" is taken. up: how far the mouth faces up
 // once what it holds is its load (and rides in it as the grains it is until the dump; rideS: at most so long). clear: the bucket's pin this far over the ground is out of the dig; endS: seconds
 // after that before whatever is still out merges where it is.
-export const GRAINDIG = { R: 0.045, RLite: 0.06, max: 5600, maxLite: 3600, ahead: 0.45, back: 2.45, side: 0.3, deep: 0.65, near: 0.35, moved: 0.35, settle: 20, up: 0.55, clear: 0.9, endS: 6, rideS: 45, window: 24, mass: 2.4, tintK: 0, dark: 0.6, wall: 2, reach: [0.3, 1.2, 0.8] };   // (wall: ground steeper than this, 2 up in 1 along, is a wall to the chip; ?gdwall=0 off)
+export const GRAINDIG = { R: 0.045, RLite: 0.06, max: 5600, maxLite: 3600, ahead: 0.45, back: 2.45, side: 0.3, deep: 0.65, near: 0.35, moved: 0.35, settle: 20, up: 0.55, clear: 0.9, endS: 6, rideS: 45, window: 24, mass: 2.4, tintK: 0, dark: 0.6, wall: 2, reach: [0.3, 1.2, 0.8],
+  heave: [1, 1, 2.4, 0.5, 0.5, 2, 1, 0.7] };   // (heave, drape(): a top grain carries the drawn ground while it is within 1 radius of where it lay, sideways and up (at 2.5 and 3 the bulge hid the heap at the bucket's mouth: "gravel sprinkled on flat ground", cold checker 3, scored under green-109); each spreads over 2.4 radii, so one grain gone leaves no hole; a cell needs half a grain's weight; a let-go grain is hidden while half its radius is under the drawn ground)   // (wall: ground steeper than this, 2 up in 1 along, is a wall to the chip; ?gdwall=0 off)
 const TINT = { r: 0.30, g: 0.20, b: 0.12, isColor: true };
 const _o = { loose: 0, top: 0, sand: 0, bank: 0 };
 const inPoly = (P, x, y) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > y) !== (P[b][1] > y) && x < (P[b][0] - P[a][0]) * (y - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; return c; };
@@ -237,6 +238,7 @@ export class GrainDig extends GrainDump {
     // (where each grain lies: where it was packed, from the first frame. Taken once the block had settled on the chip,
     // 20 frames on, a bucket slammed down had its teeth 0.6 m into the block by then and nothing had "moved", 8 Dec)
     this.home = { x: Float32Array.from(g.x.subarray(0, N)), y: Float32Array.from(g.y.subarray(0, N)), z: Float32Array.from(g.z.subarray(0, N)) };
+    this.drapeOn();
     this.skinned = new Uint8Array(N); this.loose = Uint8Array.from(this.looseHome); this.out = 0; this.settled = false; this.awayT = 0; this.digging = true;
     this.steps = 0; this.readAt = 0; this.lastRead = 0; this.lastFresh = 0; this.inBox = 0; this.dz0 = this.dx0 = 1e9; this.dz1 = this.dx1 = -1;
     if (carry) for (const c of carry) {
@@ -250,6 +252,85 @@ export class GrainDig extends GrainDump {
   // failure wedge reaches: K.reach[0] m, more with depth (K.reach[1] times how deep the bucket is under the ground as it
   // lay), K.reach[2] at most, measured along the pull from the bucket's foremost part down at the ground. Past that
   // line the block's grains are held until the bucket comes to them. ?gdhold=0: off
+  // THE GROUND BULGES BEFORE IT BREAKS (8 Dec, the cold checker: "0.35 bucket widths of rubble there complete in 1/20 s",
+  // "a pile lying on an intact floor"; real ground lifts and tears first). Drawing only: the books and the chip know
+  // nothing of it. The block's top grains carry the drawn ground: while one lies within GRAINDIG.heave of where it lay
+  // (let go of the grid or not), the drawn ground at it is where it was at the block's start, plus how far the grain has
+  // risen: grid.heave, metres over the grid's own height per cell, read by the ground's drawing (js/main.js groundPatch).
+  // Let-go grains under that surface are not drawn as pieces (this.draped). A top grain pushed further is crumbs for
+  // good (this.crumb): the drawn ground lets go of it and falls back to the grid, the hole its dirt left. ?gdheave=0: off.
+  drapeOn() {
+    this.drapeOff(); if (this.game.digHeave === false || !this.home) return;
+    const grid = this.game.grid(), g = this.g, H = this.home, N = H.x.length, R = this.F.R, dx = grid.dx, C = 2.5 * R, top = new Map();
+    let xa = 1e9, xb = -1e9, za = 1e9, zb = -1e9;
+    // (the top grains: every grain of the ground within 0.8 of a radius of the highest in its square of 2.5 radii. Taken
+    // as the one highest per 1.8-radius square, one square in ten held no top-layer grain and a second-layer grain stood
+    // in: after a shallow scrape it held the drawn ground a layer proud of the scraped floor. The code checker, 8 Dec)
+    for (let i = 0; i < N; i++) {
+      if (this.looseHome[i]) continue; const x = H.x[i], z = H.z[i]; if (x < xa) xa = x; if (x > xb) xb = x; if (z < za) za = z; if (z > zb) zb = z;
+      const k = Math.floor(x / C) * 65536 + Math.floor(z / C), t = H.y[i] + g.r[i]; if (!(top.get(k) >= t)) top.set(k, t);
+    }
+    if (!top.size) return;
+    const list = []; for (let i = 0; i < N; i++) if (!this.looseHome[i] && H.y[i] + g.r[i] > top.get(Math.floor(H.x[i] / C) * 65536 + Math.floor(H.z[i] / C)) - 0.8 * R) list.push(i);
+    const m = 0.4, cx0 = Math.max(0, Math.floor((xa - m - grid.x0) / dx)), cx1 = Math.min(grid.nx - 1, Math.ceil((xb + m - grid.x0) / dx)), cz0 = Math.max(0, Math.floor((za - m - grid.z0) / dx)), cz1 = Math.min(grid.nz - 1, Math.ceil((zb + m - grid.z0) / dx)), W = cx1 - cx0 + 1, Hh = cz1 - cz0 + 1;
+    if (W < 2 || Hh < 2) return;
+    const base = new Float32Array(W * Hh); for (let b = 0; b < Hh; b++) for (let a = 0; a < W; a++) base[b * W + a] = grid.bank[(cz0 + b) * grid.nx + cx0 + a];   // (the firm ground's own top: with the loose dirt lying on it counted, a spoil heap scooped off the block stayed drawn, in firm ground's colour, till the dig ended. The code checker, 8 Dec)
+    if (!grid.heave) grid.heave = new Float32Array(grid.nx * grid.nz);
+    this.drp = { grid, cx0, cz0, W, Hh, base, acc: new Float32Array(W * Hh), ws: new Float32Array(W * Hh), fl: new Float32Array(W * Hh), list: Int32Array.from(list), max: 0, n: 0 };
+    this.crumb = new Uint8Array(N); this.draped = new Uint8Array(N); this.shown = new Uint8Array(N);
+  }
+  drapeOff() {
+    const D = this.drp; this.drp = null; this.draped = null; if (!D || !D.grid.heave) return;
+    const { grid, cx0, cz0, W, Hh } = D, L = grid.heave, d = grid.dirty; let any = false;
+    for (let b = 0; b < Hh; b++) for (let a = 0; a < W; a++) { const c = (cz0 + b) * grid.nx + cx0 + a; if (L[c] !== 0) { L[c] = 0; any = true; } }
+    if (any) { d.x0 = Math.min(d.x0, cx0); d.x1 = Math.max(d.x1, cx0 + W - 1); d.z0 = Math.min(d.z0, cz0); d.z1 = Math.max(d.z1, cz0 + Hh - 1); }
+  }
+  drape() {
+    const D = this.drp; if (!D) return;
+    const { grid, cx0, cz0, W, Hh, base, acc, ws, fl } = D, g = this.g, H = this.home, R = this.F.R, K = this.game.digHeaveK || GRAINDIG.heave, dx = grid.dx, rad = K[2] * R, n = Math.ceil(rad / dx), s2 = (K[0] * R) ** 2, set = this.settled;
+    acc.fill(0); ws.fill(0); this.draped.fill(0);
+    for (const i of D.list) {
+      if (this.crumb[i]) continue;
+      let x = H.x[i], z = H.z[i], dy = 0;
+      if (this.moved[i]) {
+        if (this.done[i]) { this.crumb[i] = 1; continue; }   // (in the bucket, or lying still and back in the grid: the grid draws it)
+        const ex = g.x[i] - x, ez = g.z[i] - z; dy = g.y[i] - H.y[i];
+        if (ex * ex + ez * ez > s2 || dy > K[1] * R || dy < -K[0] * R) { this.crumb[i] = 1; continue; }
+        x = g.x[i]; z = g.z[i];
+      } else if (set) dy = g.y[i] - H.y[i];
+      const fx = (x - grid.x0) / dx - cx0, fz = (z - grid.z0) / dx - cz0, a0 = Math.max(0, Math.ceil(fx - n)), a1 = Math.min(W - 1, Math.floor(fx + n)), b0 = Math.max(0, Math.ceil(fz - n)), b1 = Math.min(Hh - 1, Math.floor(fz + n));
+      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const d = Math.hypot(a - fx, b - fz) * dx; if (d < rad) { const w = 1 - d / rad; acc[b * W + a] += w * dy; ws[b * W + a] += w; } }
+    }
+    // NO BLACK HOLES AMONG THE CRUMBS (cold checker 5: "real gaps between clods are dark brown with soil visible inside,
+    // never pure black holes in the ground"). A let-go grain still lying about where it lay (K[5] radii sideways, K[6] up
+    // or down) has its dirt out of the grid, so the grid under it is a shaft as deep as the block; the drawn ground
+    // there comes up to K[7] of its radius under its middle: the crumbs lie in soil, not over a void. K[5] 0: off.
+    const N = H.x.length, f2 = (K[5] * R) ** 2, fr = 1.2 * R, fn = Math.ceil(fr / dx); fl.fill(-1e9);
+    if (K[5] > 0) for (let i = 0; i < N; i++) {
+      if (this.done[i] || this.looseHome[i]) continue;
+      const ex = g.x[i] - H.x[i], ez = g.z[i] - H.z[i], ey = g.y[i] - H.y[i]; if (ex * ex + ez * ez > f2 || Math.abs(ey) > K[6] * R) continue;
+      const fx = (g.x[i] - grid.x0) / dx - cx0, fz = (g.z[i] - grid.z0) / dx - cz0, t = g.y[i] - K[7] * g.r[i];
+      for (let b = Math.max(0, Math.ceil(fz - fn)); b <= Math.min(Hh - 1, Math.floor(fz + fn)); b++) for (let a = Math.max(0, Math.ceil(fx - fn)); a <= Math.min(W - 1, Math.floor(fx + fn)); a++) if (Math.hypot(a - fx, b - fz) * dx < fr && t > fl[b * W + a]) fl[b * W + a] = t;
+    }
+    const L = grid.heave; let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, mx = 0;
+    for (let b = 0; b < Hh; b++) for (let a = 0; a < W; a++) {
+      const k = b * W + a, c = (cz0 + b) * grid.nx + cx0 + a, w = ws[k]; let l = 0;
+      if (w > K[3]) l = Math.max(0, base[k] + acc[k] / w - grid.surf(c)) * Math.min(1, (w - K[3]) / K[3]);   // (thinning out at the torn edge)
+      if (fl[k] > -1e8 && fl[k] - grid.surf(c) > l) l = fl[k] - grid.surf(c);
+      if (grid.own && !grid.own[c]) l = 0;   // (the block's own cells only: beside it the ground is the grid's alone, whoever digs it)
+      if (l > mx) mx = l;
+      if (Math.abs(l - L[c]) > 5e-4 || (l === 0 && L[c] !== 0)) { L[c] = l; if (a < x0) x0 = a; if (a > x1) x1 = a; if (b < z0) z0 = b; if (b > z1) z1 = b; }
+    }
+    if (x1 >= 0) { const d = grid.dirty; d.x0 = Math.min(d.x0, cx0 + x0); d.x1 = Math.max(d.x1, cx0 + x1); d.z0 = Math.min(d.z0, cz0 + z0); d.z1 = Math.max(d.z1, cz0 + z1); }
+    // the let-go grains of the ground lying under that surface: not drawn as pieces
+    let nd = 0;
+    for (let i = 0; i < N; i++) {
+      if (this.done[i] || this.looseHome[i] || this.shown[i]) continue;   // (shown: once drawn as pieces, drawn for good; hidden again when the surface rose over it, the crumbs came and went, cold checker 3)
+      const ex = g.x[i] - H.x[i], ez = g.z[i] - H.z[i], a = Math.round((g.x[i] - grid.x0) / dx) - cx0, b = Math.round((g.z[i] - grid.z0) / dx) - cz0, c = (cz0 + b) * grid.nx + cx0 + a;
+      if (ex * ex + ez * ez <= s2 && a >= 0 && b >= 0 && a < W && b < Hh && L[c] > 0 && g.y[i] + K[4] * g.r[i] < grid.surf(c) + L[c]) { this.draped[i] = 1; nd++; } else this.shown[i] = 1;
+    }
+    D.max = mx; D.n = nd;
+  }
   holdAt(bk) {
     const F = this.F, K = GRAINDIG; if (!this.gg || !F) return;
     // (not before the block has settled on the chip, look(): held from its first frame, the ground past the line
@@ -407,6 +488,7 @@ export class GrainDig extends GrainDump {
     }
     this.wasDown = down; bk.riding = this.riders; this.poseRiders();
     this.inTip = true; const m = GrainTip.prototype.look.call(this, false); this.inTip = false;
+    this.drape();   // (after this look's grains have gone back into the grid: worked out before, the ground stood a frame too high over dirt just landed. The code checker, 8 Dec)
     // drawn as one dirt surface (js/grainlook.js, the game's makeRestSkin): what has left the ground and lies slow outside
     // the bucket; the rest of what is out is drawn as lumps (in the bucket, riding on it, on the move)
     // (from the ground up: a slow grain is part of the surface only if it lies on the ground or on the surface under it.
@@ -502,6 +584,7 @@ export class GrainDig extends GrainDump {
     if (bk) { bk.scoopHeld = 0; bk.riding = 0; bk.grainBank = 0; bk.grainDepth = 0; bk.grainFace = 0; bk.grainIn = 0; }
     this.riders = 0;
     if (this.ownList && grid.own) for (const c of this.ownList) grid.own[c] = 0;
+    this.drapeOff();
     this.ownList = null; this.F = null; this.home = null; this.out = 0;
     super.finish();
   }
