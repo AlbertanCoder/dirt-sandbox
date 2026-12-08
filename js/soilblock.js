@@ -7,7 +7,7 @@
 //  - natural clods (peds): cells about CLOD across; a link across a cell's edge cracks at `weak` of the stretch a link
 //    inside one does, so the ground breaks into pieces that size (all links equal broke it grain by grain into crumbs);
 //  - held: the grains at the block's ends, sides and bottom stand for the ground beyond and do not move.
-import { MOIST } from './grains.js?b=731b3ad28a';
+import { MOIST } from './grains.js?b=37dfd1f512';
 
 // dug ground holds together better than the loose clods a dump drops (MOIST, tuned on the dump's look): damp links
 // stretch twice as far before they crack; mud creeps up to 1.4x its length, then tears (endless creep lifted the whole
@@ -24,14 +24,16 @@ export const BANK = {
 const hu = (a, b, c) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // gr: a js/grains.js Grains (emptied here). box: { x0, x1, z0, z1, y0 (bottom), y1 (top) }. Returns { held, surface, n }.
-// over: overrides of BANK[moist] (weak, clod, linkBreak, creep, ...)
-export function groundBlock(gr, box, { R = 0.045, moist = 'damp', seed = 7, over = {}, hold = 2.5 } = {}) {
+// over: overrides of BANK[moist] (weak, clod, linkBreak, creep, ...). keep(x, y, z, r): only the grains it says yes to
+// (the game's dig: up to the ground as it lies, js/graindig.js)
+export function groundBlock(gr, box, { R = 0.045, moist = 'damp', seed = 7, over = {}, hold = 2.5, keep = null } = {}) {
   gr.n = 0; gr.nl = 0; gr.broken = 0; gr.setMoisture(moist);
   const kx = { ...(BANK[moist] || {}), ...over }; gr.kx = kx; Object.assign(gr.k, kx);
   const sx = 2 * R, sz = Math.sqrt(3) * R, sy = Math.sqrt(8 / 3) * R;
   let k = 0;
   for (let ly = 0, y = box.y0 + R; y < box.y1 - R * 0.5; ly++, y += sy) for (let lz = 0, z = box.z0; z < box.z1; lz++, z += sz) for (let x = box.x0 + (lz % 2) * R + (ly % 2) * R; x < box.x1; x += sx) {   // (a B layer sits R along and a third of a row across, in the A layer's hollows)
     k++; const j = 0.04 * R;
+    if (keep && !keep(x, y, z + (ly % 2 ? sz / 3 : 0), R)) continue;
     if (gr.add(x + (hu(k, 1, seed) - 0.5) * j, y + (hu(k, 2, seed) - 0.5) * j * 0.5, z + (ly % 2 ? sz / 3 : 0) + (hu(k, 3, seed) - 0.5) * j, R * (0.94 + 0.02 * hu(k, 4, seed)), k) < 0) break;
   }
   const n = gr.n, held = new Uint8Array(gr.max);

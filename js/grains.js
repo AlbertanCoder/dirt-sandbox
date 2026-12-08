@@ -13,7 +13,7 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=4f72149024';
+import { bucketProfile } from './dirt.js?b=37dfd1f512';
 
 const G = 9.81;
 export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002, restK: 1 };
@@ -242,19 +242,74 @@ export class Grains {
   }
   solveLinks(last) {
     const { x, y, z, w, la, lb, lrest, lon } = this, k = this.k, nl = this.nl;
+    const cut = k.weak && this.shell && this.shell.map ? this.shell : null;
+    const shear = last && k.shear && this.lrx ? k.shear : 0; if (shear) this.fitRot();   // (dug ground: bonds also break by shear)
     for (let l = 0; l < nl; l++) {
       if (!lon[l]) continue;
       const i = la[l], j = lb[l];
       let dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, rest = lrest[l], strain = (d - rest) / rest;
-      if (strain > k.linkBreak || strain < -CRUSH * k.linkBreak) { lon[l] = 0; this.broken++; continue; }   // cracked: pulled apart, or crushed when it lands
+      const brk = this.lweak && this.lweak[l] && k.weak ? k.linkBreak * k.weak : k.linkBreak;   // (dug ground, js/soilblock.js: weaker between its natural clods, so it cracks along them)
+      if (strain > brk || strain < -CRUSH * k.linkBreak) { lon[l] = 0; this.broken++; continue; }
+      if (shear && this.lcnt[i] >= 3 && this.lcnt[j] >= 3) {   // sheared: the link's offset no longer fits either end's turn
+        const rx = this.lrx[l], ry = this.lry[l], rz = this.lrz[l], L0 = Math.hypot(rx, ry, rz) || 1e-6, ex = x[j] - x[i], ey = y[j] - y[i], ez = z[j] - z[i];
+        let best = 1e9; for (const g of [i, j]) { const R = this.rotM(g); best = Math.min(best, Math.hypot(ex - (R[0] * rx + R[1] * ry + R[2] * rz), ey - (R[3] * rx + R[4] * ry + R[5] * rz), ez - (R[6] * rx + R[7] * ry + R[8] * rz))); }
+        if (best / L0 > shear) { lon[l] = 0; this.broken++; continue; }
+      }
+      if (cut && this.cutBy(cut, (x[i] + x[j]) / 2, (y[i] + y[j]) / 2, (z[i] + z[j]) / 2, z[i], z[j])) { lon[l] = 0; this.broken++; continue; }   // (dug ground: the steel cuts a bond, as on the chip)   // cracked: pulled apart, or crushed when it lands
       if (last && k.plastic > 0) lrest[l] = rest + (d - rest) * k.plastic;   // clay: it sets in its new shape
+      if (last && k.creep && lrest[l] > k.creep * (this.r[i] + this.r[j])) lrest[l] = k.creep * (this.r[i] + this.r[j]);   // (dug ground: mud creeps only so far longer, then tears; endless creep lifted the whole bed in sheets, 6 Dec)
       if (d < rest) continue;   // a link only holds together; the contacts push apart
       const c = (d - rest) * k.linkK, ws = w[i] + w[j];
       dx /= d; dy /= d; dz /= d;
       x[i] -= dx * c * w[i] / ws; y[i] -= dy * c * w[i] / ws; z[i] -= dz * c * w[i] / ws;
       x[j] += dx * c * w[j] / ws; y[j] += dy * c * w[j] / ws; z[j] += dz * c * w[j] / ws;
     }
+  }
+  // each grain's turn: the best-fit rotation of its bonded neighbours' offsets now against when bonded (shape matching;
+  // rotation extraction after Mueller et al. 2016, warm started from the last step), so a clod tumbling whole keeps its
+  // bonds and only ground that is sheared out of shape breaks
+  fitRot() {
+    const n = this.n, A = this.rA || (this.rA = new Float32Array(9 * this.max)), cnt = this.lcnt || (this.lcnt = new Uint8Array(this.max)), q = this.rq;
+    A.fill(0, 0, 9 * n); cnt.fill(0, 0, n);
+    for (let l = 0; l < this.nl; l++) {
+      if (!this.lon[l]) continue; const i = this.la[l], j = this.lb[l], rx = this.lrx[l], ry = this.lry[l], rz = this.lrz[l];
+      const ex = this.x[j] - this.x[i], ey = this.y[j] - this.y[i], ez = this.z[j] - this.z[i];
+      for (const g of [i, j]) { const o = 9 * g; A[o] += ex * rx; A[o + 1] += ex * ry; A[o + 2] += ex * rz; A[o + 3] += ey * rx; A[o + 4] += ey * ry; A[o + 5] += ey * rz; A[o + 6] += ez * rx; A[o + 7] += ez * ry; A[o + 8] += ez * rz; if (cnt[g] < 255) cnt[g]++; }
+    }
+    for (let g = 0; g < n; g++) {
+      if (cnt[g] < 3) continue; const o = 9 * g;
+      for (let it = 0; it < 4; it++) {
+        const R = this.rotM(g);
+        // omega = sum over columns c of R_c x A_c, over |sum R_c . A_c|
+        let wx = 0, wy = 0, wz = 0, dd = 0;
+        for (let c = 0; c < 3; c++) {
+          const r0 = R[c], r1 = R[3 + c], r2 = R[6 + c], a0 = A[o + c], a1 = A[o + 3 + c], a2 = A[o + 6 + c];
+          wx += r1 * a2 - r2 * a1; wy += r2 * a0 - r0 * a2; wz += r0 * a1 - r1 * a0; dd += r0 * a0 + r1 * a1 + r2 * a2;
+        }
+        const s2 = 1 / (Math.abs(dd) + 1e-9); wx *= s2; wy *= s2; wz *= s2; const w = Math.hypot(wx, wy, wz); if (w < 1e-7) break;
+        const h = Math.sin(w / 2) / w, qw = Math.cos(w / 2), qx = wx * h, qy = wy * h, qz = wz * h, p = 4 * g;
+        const a = q[p], b = q[p + 1], c2 = q[p + 2], d = q[p + 3];   // (w, x, y, z) = turn * q
+        let nw = qw * a - qx * b - qy * c2 - qz * d, nx = qw * b + qx * a + qy * d - qz * c2, ny = qw * c2 - qx * d + qy * a + qz * b, nz = qw * d + qx * c2 - qy * b + qz * a;
+        const m = Math.hypot(nw, nx, ny, nz) || 1; q[p] = nw / m; q[p + 1] = nx / m; q[p + 2] = ny / m; q[p + 3] = nz / m;
+      }
+    }
+  }
+  rotM(g) {   // grain g's turn as a 3x3 (row major)
+    const p = 4 * g, w = this.rq[p], x = this.rq[p + 1], y = this.rq[p + 2], z = this.rq[p + 3], R = this._R || (this._R = new Float32Array(9));
+    R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - w * z); R[2] = 2 * (x * z + w * y);
+    R[3] = 2 * (x * y + w * z); R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - w * x);
+    R[6] = 2 * (x * z - w * y); R[7] = 2 * (y * z + w * x); R[8] = 1 - 2 * (x * x + y * y);
+    return R;
+  }
+  // does the bucket's steel lie across a link (its middle in the shell or teeth, or its ends either side of a side plate)?
+  cutBy(bk, mx, my, mz, zi, zj) {
+    const hw = bk.W / 2, dz = Math.abs(mz - bk.pos[2]); if (dz > hw + 0.03) return false;
+    const c = Math.cos(bk.ang), s = Math.sin(bk.ang), ux = mx - bk.pos[0], uy = my - bk.pos[1], bx = ux * c + uy * s, by = -ux * s + uy * c, M = bk.map;
+    const a = Math.round((bx - M.x0) / M.D), b = Math.round((by - M.y0) / M.D);
+    if (a >= 0 && b >= 0 && a < M.NX && b < M.NY && M.sd[b * M.NX + a] < 0) return true;
+    if ((Math.abs(zi - bk.pos[2]) > hw) !== (Math.abs(zj - bk.pos[2]) > hw)) { bk._outl = bk._outl || bk.prof.outer.concat(bk.prof.teeth.slice(1, 2)); return inPoly(bk._outl, bx, by); }
+    return false;
   }
   solveSteel() {
     const { x, y, z, ox, oy, oz, r } = this, n = this.n, k = this.k, gy = this.groundY, gm = this.groundMu;
@@ -406,7 +461,8 @@ export const dumpAngle = (bk, t) => bk.tipAt ? bk.tipAt(t) : Math.min(bk.end, bk
 export function dumpPose(bk, t) { bk.ang = dumpAngle(bk, t); if (bk.driveAt) bk.pos[0] = bk.x0 + bk.driveAt(t); }
 export const CARRY_SHELL = Math.PI - 0.35, DUMP_SHELL = 2 * Math.PI - 0.55;
 export class ShellBucket {
-  constructor(prof = bucketProfile()) {
+  // opts.teeth: the teeth's wedge is steel too (digging; the dump never meets them)
+  constructor(prof = bucketProfile(), opts = {}) {
     this.prof = prof; this.W = prof.width; this.inner = prof.inner; this.outer = prof.outer;
     this.cav = prof.inner.concat([prof.inner[0]]);                 // the hollow: the inside line, closed by the mouth
     let cx = 0, cy = 0; for (const [x, y] of prof.inner) { cx += x / prof.inner.length; cy += y / prof.inner.length; }
@@ -417,18 +473,18 @@ export class ShellBucket {
     // the back as a distance map (side view, 2 cm squares): how far each square is from the steel (the 5 cm shell
     // between the inside and outside lines, closed at both ends), below 0 inside the steel, and which way is out of it.
     // A grain then needs one look-up a pass, not a test against every piece of the curve (built once)
-    const solid = prof.outer.concat(prof.inner.slice().reverse()), D = 0.02;
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of solid) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const solid = prof.outer.concat(prof.inner.slice().reverse()), D = 0.02, solids = opts.teeth ? [solid, prof.teeth] : [solid];   // (without the teeth a dig met the shell's blunt front end and pushed the ground under the bottom plate, 6 Dec)
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of solids.flat()) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     x0 -= 0.25; y0 -= 0.25; x1 += 0.25; y1 += 0.25;
     const NX = Math.ceil((x1 - x0) / D) + 1, NY = Math.ceil((y1 - y0) / D) + 1, sd = new Float32Array(NX * NY), gx = new Float32Array(NX * NY), gy = new Float32Array(NX * NY);
     for (let b = 0; b < NY; b++) for (let a = 0; a < NX; a++) {
       const px = x0 + a * D, py = y0 + b * D; let best = 1e9, nx = 0, ny = 1;
-      for (let k = 0; k < solid.length; k++) {
-        const [ax, ay] = solid[k], [bx, by] = solid[(k + 1) % solid.length], ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey || 1e-9;
+      for (const sol of solids) for (let k = 0; k < sol.length; k++) {
+        const [ax, ay] = sol[k], [bx, by] = sol[(k + 1) % sol.length], ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey || 1e-9;
         const t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / l2)), qx = px - (ax + ex * t), qy = py - (ay + ey * t), d2 = qx * qx + qy * qy;
         if (d2 < best) { best = d2; const d = Math.sqrt(d2) || 1e-9; nx = qx / d; ny = qy / d; }
       }
-      const inside = inPoly(solid, px, py), d = Math.sqrt(best), o = b * NX + a;
+      const inside = solids.some((sol) => inPoly(sol, px, py)), d = Math.sqrt(best), o = b * NX + a;
       sd[o] = inside ? -d : d; gx[o] = inside ? -nx : nx; gy[o] = inside ? -ny : ny;
     }
     this.map = { x0, y0, D, NX, NY, sd, gx, gy };

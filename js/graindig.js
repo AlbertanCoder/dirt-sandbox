@@ -1,0 +1,487 @@
+// The excavator's dig as bonded grains (Run 5 step 4). As the bucket comes down to dig, the ground under it becomes a
+// packed, bonded block of grains (js/soilblock.js, proven in the lab: lab/grains.html?dig=1) on the graphics chip. The
+// steel then cuts real grains: the ground heaves and cracks ahead of the teeth, slabs break off and ride in. (The first
+// scoop as grains, js/grainscoop.js, made loose grains at the bucket's mouth from what the old cut took: they started
+// overlapped and burst apart, "a mini explosion under the soil": the owner, 6 Dec.)
+//
+// The books: a grain's dirt STAYS in the game's ground grid until the grain moves. Each grain of the block knows the
+// slices of grid cells it stands for (its layer's slab of each cell nearest it); when it has moved its own size from where
+// it lay, those slices come off the grid (removeTop: exact volumes, topsoil and sand shares) and the grain carries them.
+// So a block made and never touched changes nothing at all; ground that never moved needs no putting back; and whatever
+// else changes the grid meanwhile (the old cut beside the block, a slide), a grain takes only what is there.
+//  - grains that have not moved are not drawn: the game's own ground is still there;
+//  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
+//  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
+//    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
+import { Grains, MOIST, ShellBucket } from './grains.js?b=37dfd1f512';
+import { GpuGrains } from './grainsgpu.js?b=37dfd1f512';
+import { GrainTip, GRAINTIP } from './graintip.js?b=37dfd1f512';
+import { GrainDump } from './graindump.js?b=37dfd1f512';
+import { groundBlock } from './soilblock.js?b=37dfd1f512';
+import { SOIL } from './dirt.js?b=37dfd1f512';
+
+// R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
+// budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
+// side plate, `deep` down. near: the teeth this close over the ground start a dig. moved: a grain this many radii from
+// where it lay has left the ground. settle: chip frames before "where it lay" is taken. up: how far the mouth faces up
+// once what it holds is its load (and rides in it as the grains it is until the dump; rideS: at most so long). clear: the bucket's pin this far over the ground is out of the dig; endS: seconds
+// after that before whatever is still out merges where it is.
+export const GRAINDIG = { R: 0.045, RLite: 0.06, max: 5600, maxLite: 3600, ahead: 0.45, back: 2.45, side: 0.3, deep: 0.65, near: 0.35, moved: 1, settle: 20, up: 0.55, clear: 0.9, endS: 6, rideS: 45, window: 24, mass: 2.4, tintK: 0, dark: 0.6 };
+const TINT = { r: 0.30, g: 0.20, b: 0.12, isColor: true };
+const _o = { loose: 0, top: 0, sand: 0, bank: 0 };
+const inPoly = (P, x, y) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > y) !== (P[b][1] > y) && x < (P[b][0] - P[a][0]) * (y - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; return c; };
+
+export class GrainDig extends GrainDump {
+  // game: as GrainDump's, plus grid(): the ground grid the bucket digs, lite: the phone's sizes, busy(): a dump is out
+  constructor(dev, game) {
+    super(dev, { ...game, land: (x, z, v, ...a) => { this.sc.ground += v; return game.land(x, z, v, ...a); } });
+    this.maxAge = 1e9;
+    this.sc = { cut: 0, grains: 0, load: 0, ground: 0, direct: 0, digs: 0, block: 0, ms: 0, flung: 0, flungUp: 0 };   // (tests: what the dig did)
+  }
+  shell(prof) {   // (the teeth are steel too: they do the cutting)
+    if (this.truck && this.sb && this.prof !== prof) return this.sb;
+    if (!this.sb || this.prof !== prof) { this.sb = new ShellBucket(prof, { teeth: true }); this.prof = prof; } return this.sb;
+  }
+  isDown() { const bk = this.truck; return !this.inTip && !bk.contact && bk.mouthUpWorld() > GRAINDIG.up; }   // (inTip: the tip's own look would put a held grain away; here it rides)
+  tag() { return ['dig', Math.round(this.truck.curl)]; }
+  carryBack(H, i) { const bk = this.truck; this.sc.load += this.vol[i]; bk.fill += this.vol[i]; bk.fillTop += this.top[i]; bk.fillSand = (bk.fillSand || 0) + this.sand[i]; }
+  // The load rides as the grains it was dug as. The moment the bucket is curled up and out, the heap it holds is lodged:
+  // each grain's dirt is the bucket's load (bk.fill: the game's books, weight, operator and spill rule see it), deepest
+  // first up to what the bucket carries; the grain leaves the chip and is drawn where it lay in the bucket, carried with
+  // it, in place of the game's drawn load. (Left on the chip to ride, most of the load streamed out of the bucket on the
+  // swing: its steel does not hold dirt through a fast swing yet. 8 Dec.) What the game's spill rule then drops off a
+  // heaped bucket comes off the top of the riders. At the dump (release) they are put away: the dump's own grains
+  // start from the same load.
+  lodge(i, H) {
+    this.carryBack(null, i); this.left -= this.vol[i]; this.ride[i] = 1; this.riders++; this.rideVol += this.vol[i]; this.done[i] = 1; this.nDone++; this.out--; this.skinned[i] = 0;
+    this.rl[3 * i] = H.b[0]; this.rl[3 * i + 1] = H.b[1]; this.rl[3 * i + 2] = H.b[2]; this.gg.park(i);
+  }
+  // the riders where the bucket is now
+  poseRiders() {
+    if (!this.riders) return;
+    const g = this.g, sb = this.sb, rl = this.rl;
+    for (let i = 0; i < g.n; i++) if (this.ride[i]) { const U = sb.toWorld(rl[3 * i], rl[3 * i + 1], rl[3 * i + 2]), P = this.fromShell(U[0], U[1], U[2]); g.x[i] = P[0]; g.y[i] = P[1]; g.z[i] = P[2]; }
+  }
+  // the game spilled some of the load (over what the bucket holds as it tilts): the riders on top go with it
+  trimRiders() {
+    const bk = this.truck, g = this.g; if (!this.riders || bk.fill >= this.rideVol - 1e-4) return;
+    const top = []; for (let i = 0; i < g.n; i++) if (this.ride[i]) top.push(i);
+    top.sort((a, b) => g.y[b] - g.y[a]);
+    for (const i of top) { if (bk.fill >= this.rideVol - 1e-4) break; this.ride[i] = 0; this.riders--; this.rideVol -= this.vol[i]; }
+    if (!this.riders) this.rideVol = 0;
+  }
+  // the dump begins (or the dig must end): dirt still loose in or on the bucket joins its load, and the riders are put away
+  release() {
+    if (!this.truck || !this.g) return;
+    // (deepest in the bucket first, up to what it carries, as at breakout: a long pull that ran out of its block put
+    // everything in and on the bucket into its load, 1.34 m3 in a bucket that heaps 0.92. The rest stays loose dirt)
+    const g = this.g, bk = this.truck, sb = this.sb, room = Math.max(bk.cap, bk.struck), cand = [];
+    for (let i = 0; i < g.n; i++) if (this.moved[i] && !this.done[i]) { const H = this.where(g.x[i], g.y[i], g.z[i]); if (H.held || (H.bySteel && g.y[i] > this.F.G0 + 0.3)) cand.push([i, (H.b[0] - sb.E1[0]) * sb.nOut[0] + (H.b[1] - sb.E1[1]) * sb.nOut[1], H]); }
+    cand.sort((a, b) => a[1] - b[1]);
+    for (const [i, , H] of cand) if (bk.fill + this.vol[i] <= room) this.lodge(i, H);
+    this.ride.fill(0); this.riders = 0; this.rideVol = 0; this.truck.riding = 0;
+  }
+  lostAt() { return this.toW(0, 0); }
+  // the block's own frame: u along the bucket's heading (the machine is toward -u), v across, from where the teeth came down
+  toW(u, v) { const F = this.F; return [F.x + u * F.c + v * F.s, F.z - u * F.s + v * F.c]; }
+  toB(x, z) { const F = this.F, dx = x - F.x, dz = z - F.z; return [dx * F.c - dz * F.s, dx * F.s + dz * F.c]; }
+  inPit(x, z, m = 0) { const F = this.F, [u, v] = this.toB(x, z); return u > F.u0 - m && u < F.u1 + m && Math.abs(v) < F.hw + m; }
+  // the ground the chip sees: under the block its pit's floor (the grains are the ground there), the game's ground round it
+  gAt(x, z) { return this.F && this.inPit(x, z, GRAINTIP.cell) ? this.F.y0 : this.game.groundAt(x, z); }
+  // while the bucket digs, dirt at rest in the block stays grains (the bucket may come back through it)
+  nearSteel(x, y, z) { return super.nearSteel(x, y, z) || (this.digging && this.inPit(x, z)); }
+  // each frame no dig is out: the bucket coming down to the ground starts one. Any part of it: a player brings it down
+  // curled as often as teeth first, and with the teeth alone watched the belly went in on the old cut, no grains at all
+  // (found digging by hand, dev/try_levers.mjs, 8 Dec)
+  // the bucket's lowest point over the ground under it: [m over the ground, x, y, z]
+  low(bk, B = bk.basis()) {
+    const grid = this.game.grid(), o = [1e9, 0, 0, 0];
+    for (const p of bk.env) { const P = bk.toWorld(p[0], p[1], 0, B), h = P[1] - grid.heightAt(P[0], P[2]); if (h < o[0]) { o[0] = h; o[1] = P[0]; o[2] = P[1]; o[3] = P[2]; } }
+    return o;
+  }
+  where(x, y, z) { const H = super.where(x, y, z); if (this.noHold) H.held = false; return H; }
+  // (game.busy: a way to hold the dig back while the last dump's grains are still out, ?gdbusy=1. Off: a player is back
+  // digging within seconds of a dump, the dump's grains take 7 s or more to come to rest, and every such bite went in
+  // on the old cut with no grains at all. Found 8 Dec once the dig pushed back and the game's own dig slowed)
+  watch(bk) {
+    if (this.truck || !this.dev || !this.sb) return false;
+    const grid = this.game.grid(), B = bk.basis(), L = bk.lipWorld(B);
+    if (grid.gap(L[0], L[2]) > 0) return false;
+    // (coming down fast, sooner: a quarter of a second ahead of where it will be; a slammed boom comes at 3.7 m/s)
+    const h = this.low(bk, B)[0], dh = Math.min(0.1, Math.max(0, (this.lowH ?? h) - h)); this.lowH = h;
+    const why = h > GRAINDIG.near + 15 * dh ? '' : h < -0.05 ? 'no block: in the ground already' : this.game.busy && this.game.busy() ? 'no block: the dump is still out' : 'go';
+    if (this.log && why && why !== 'go' && this.whyWas !== why) this.log.push(why); this.whyWas = why;
+    if (why !== 'go') return false;   // (already in the ground: the old cut until it comes out)
+    if (this.start(bk)) return true;
+    if (this.log && this.whyWas !== 'failed') this.log.push('no block: could not be made here'); this.whyWas = 'failed'; return false;
+  }
+  // at the game's start: one block made and put away untouched, so the chip has its programs ready. The first block of
+  // a game took 0.7 s to answer (later ones under 0.1 s): the first bite's ground stood still that long
+  warm(bk) { if (this.start(bk)) { this.warming = true; this.sc.digs--; } }
+  start(bk) {
+    if (this.truck || !this.dev) return false;
+    const t0 = performance.now(), r = this.begin(bk); if (r) { this.sc.ms = performance.now() - t0; this.t0 = t0; this.sc.digs++; if (this.log) this.log.push(`start teeth ${bk.lipWorld(bk.basis()).map((v) => v.toFixed(2))} curl ${Math.round(bk.curl)} load ${bk.fill.toFixed(2)} block ${this.g.n}`); }
+    return r;
+  }
+  // carry: loose grains brought over from the block before (recentre); away: the bucket is being pushed away from the
+  // machine, so the block's room lies that way
+  begin(bk, carry = null, away = false) {
+    const K = GRAINDIG, grid = this.game.grid(), sb = this.shell(bk.prof), lite = !!this.game.lite, R = this.game.digR || (lite ? K.RLite : K.R), cap = lite ? K.maxLite : K.max;
+    const L = bk.lipWorld(bk.basis()), sy = Math.sqrt(8 / 3) * R, sz = Math.sqrt(3) * R, hw = sb.W / 2 + K.side;
+    // (the block's top: the ground under the teeth as they come down. Moved on in the middle of a pull the teeth are in
+    // their own trench: the ground just ahead of them then, and never so high that the block's floor is not 0.2 m under the teeth)
+    // (over a pile: no higher than 0.4 m over the lowest ground the pull will cross, so the block's floor is under the
+    // pile and not inside it. With its floor inside a pile the bucket went under it, on the old cut, which shoved the
+    // pile's dirt up in spikes beside the bucket. Moved on: the floor 0.3 m under the bucket's lowest part)
+    const c0 = Math.cos(bk.yaw), s0 = Math.sin(bk.yaw), hw0 = bk.W / 2; let gMin = grid.heightAt(L[0], L[2]);
+    if (!carry) for (let u = -K.back; u <= K.ahead; u += 0.2) for (let v = -hw0; v <= hw0; v += hw0) gMin = Math.min(gMin, grid.heightAt(L[0] + u * c0 + v * s0, L[2] - u * s0 + v * c0));
+    const w0 = away ? 0.6 : -0.6, G0 = carry ? Math.min(grid.heightAt(L[0] + w0 * c0, L[2] - w0 * s0), Math.min(L[1], this.low(bk)[2]) + K.deep - 0.3) : Math.min(grid.heightAt(L[0], L[2]), gMin + 0.4), nl = Math.max(3, Math.round((K.deep - 2 * R) / sy) + 1), y0 = G0 - (2 * R + (nl - 1) * sy);   // (the top layer's tops at the ground)
+    // as long as the chip's budget allows
+    // (along the pull, u, 0 at the teeth, + away from the machine: from a little past the whole bucket back toward the
+    // machine. Brought down curled, the bucket's body is up to 1.4 m PAST its teeth: with the block measured from the
+    // teeth alone the body came down outside it, on the old cut. Found digging by hand, 8 Dec. Only the parts of it down
+    // near the ground: teeth first, the body stands a metre up in the air past them, and counting it took 0.7 m off the
+    // pull's room: the game's own 2.2 m pull ran out of its block halfway)
+    const c = Math.cos(bk.yaw), s = Math.sin(bk.yaw), B = bk.basis(); let far = 0, near = 0;
+    for (const p of bk.env) { const P = bk.toWorld(p[0], p[1], 0, B); if (P[1] - G0 < 0.5) { const u = (P[0] - L[0]) * c - (P[2] - L[2]) * s; far = Math.max(far, u); near = Math.min(near, u); } }
+    // (grains brought over count against the chip's budget past a quarter of it)
+    const room = cap - Math.max(0, (carry ? carry.length : 0) - 0.25 * cap), per = (2 * hw / sz) * nl / (2 * R), len = Math.min(K.ahead + K.back, room / per);
+    if (!(len > 0.8)) return false;
+    // (moved on mid-pull the bucket's body, up to 1.4 m behind its teeth, lies in the trench it has dug: a metre of
+    // block behind the teeth is enough there. With all of the body covered, only 0.8 m of a 2.7 m block lay ahead of
+    // the pull and it ran out again in a second)
+    let u1 = away ? Math.min(-K.ahead, Math.max(near - 0.25, carry ? -1.0 : -9)) + len : Math.max(K.ahead, Math.min(far + 0.25, carry ? 1.0 : 9)), u0 = u1 - len;
+    const F = this.F = { x: L[0], z: L[2], c, s, u0, u1, hw, y0, G0, R };
+    // (with a pile standing on it the block holds more dirt than its box of flat ground: as long as the chip's budget
+    // allows, counted from the dirt really in it)
+    { let n = 0; for (let u = u0 + 0.1; u < u1; u += 0.2) for (let v = -hw + 0.1; v < hw; v += 0.2) { const P = this.toW(u, v); n += Math.max(0, Math.min(grid.heightAt(P[0], P[1]), G0 + 0.5) - y0) * 0.04; }
+      n /= sz * sy * 2 * R; if (n > 1.2 * room) { const cut = len * (1 - 1.2 * room / n); if (away) u1 -= cut; else u0 += cut; F.u0 = u0; F.u1 = u1; } }
+    const off = () => { this.F = null; return false; };
+    for (const [u, v] of [[u0, -hw], [u0, hw], [u1, -hw], [u1, hw]]) { const P = this.toW(u, v); if (grid.gap(P[0], P[1]) > 0.5) return off(); }   // (all of it on the pad)
+    // the block, packed in its own frame up to the ground as it lies
+    let yTop = G0; for (let u = u0; u <= u1; u += 0.2) for (let v = -hw; v <= hw; v += 0.2) { const P = this.toW(u, v); yTop = Math.max(yTop, grid.heightAt(P[0], P[1])); }
+    yTop = Math.min(yTop, G0 + 0.5);
+    let m = this.game.moist ? this.game.moist() : 'damp'; if (!MOIST[m]) m = 'damp';
+    const g = new Grains(Math.ceil(cap * (1 + (yTop - G0) / K.deep) * 1.1) + 200 + (carry ? carry.length : 0));
+    const keep = (u, y, v, r) => { const P = this.toW(u, v); return y + 0.3 * r <= grid.heightAt(P[0], P[1]); };
+    const info = groundBlock(g, { x0: u0, x1: u1, z0: -hw, z1: hw, y0, y1: yTop }, { R, moist: m, keep });
+    let N = g.n; if (N < 50) return off();
+    const bu = Float32Array.from(g.x.subarray(0, N)), bv = Float32Array.from(g.z.subarray(0, N));
+    for (let i = 0; i < N; i++) { const P = this.toW(bu[i], bv[i]); g.x[i] = g.ox[i] = P[0]; g.z[i] = g.oz[i] = P[1]; }
+    if (g.lrx) for (let l = 0; l < g.nl; l++) { const a = g.lrx[l], b = g.lrz[l]; g.lrx[l] = a * F.c + b * F.s; g.lrz[l] = -a * F.s + b * F.c; }   // (each bond's offset, for the shear test: turned with the block)
+    this.slices(grid, g, bu, bv, sy);
+    // loose dirt lying on the ground there (a pile, the last bite's spill) is loose: a grain in it has no bonds
+    // (packed and bonded like the firm ground under it, a spoil pile came up in slabs)
+    { const lo = new Uint8Array(N); let any = 0;
+      for (let i = 0; i < N; i++) { const cx = grid.cellX(g.x[i]), cz = Math.round((g.z[i] - grid.z0) / grid.dx); if (grid.inside(cx, cz) && g.y[i] > grid.bank[grid.idx(cx, cz)]) { lo[i] = 1; any++; } }
+      if (any) for (let l = 0; l < g.nl; l++) if (lo[g.la[l]] || lo[g.lb[l]]) g.lon[l] = 0;
+      this.looseHome = lo; this.sc.loose = any; }
+    // colours: the topsoil at the top, from where each grain lies (its dirt is still in the ground)
+    this.shareTop = new Float32Array(N); this.shareSand = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const cx = grid.cellX(g.x[i]), cz = Math.round((g.z[i] - grid.z0) / grid.dx); if (!grid.inside(cx, cz)) continue;
+      const k = grid.idx(cx, cz), r = g.r[i];
+      // (loose dirt lying there is what the ground's books say it is: a pile of brown till counted as topsoil, being
+      // above where the ground first lay, turned to coal-black lumps as the bucket touched it)
+      if (this.looseHome[i] && grid.loose[k] > 1e-6) { this.shareTop[i] = Math.min(1, grid.ltop[k] / grid.loose[k]); this.shareSand[i] = grid.lsand ? Math.min(1, grid.lsand[k] / grid.loose[k]) : 0; continue; }
+      this.shareTop[i] = Math.min(1, Math.max(0, (g.y[i] + r - (grid.orig[k] - SOIL.topsoilDepth)) / (2 * r)));
+      if (grid.sandOn || grid.sand) this.shareSand[i] = Math.min(1, Math.max(0, grid.sandIn(k, g.y[i] - r, g.y[i] + r) / (2 * r)));
+    }
+    // (dug dirt comes up mixed: each grain mostly the block's own mix, a third its own layer. Each its own layer alone
+    // drew coal-dark topsoil lumps beside cream patches of till; the game's loose dirt is the mix. 8 Dec)
+    { let a = 0, b = 0, nb = 0; for (let i = 0; i < N; i++) if (!this.looseHome[i]) { a += this.shareTop[i]; b += this.shareSand[i]; nb++; } a /= nb || 1; b /= nb || 1; const own = +(this.game.digOwn ?? 0.35); for (let i = 0; i < N; i++) if (!this.looseHome[i]) { this.shareTop[i] = own * this.shareTop[i] + (1 - own) * a; this.shareSand[i] = own * this.shareSand[i] + (1 - own) * b; } }
+    // the loose grains brought over: as they lie, no bonds, each with the dirt it carries
+    const N0 = N;
+    if (carry && carry.length) {
+      // (nudged clear of the new block's grains: its lattice is not the old one's, and a grain lying 3 cm into one of
+      // them was thrown off at metres a second, 383 thrown in a 2-minute dig. Each pushed straight out of what it lies
+      // in, a few rounds; lifted clear instead, the ones under the bucket went up into its steel)
+      { const C = 2.2 * R, key = (a, b) => a * 65536 + b, bins = new Map(), near = (M, x, z, f) => { const a = Math.floor(x / C) + 32768, b = Math.floor(z / C) + 32768; for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const B = M.get(key(a + da, b + db)); if (B) for (const j of B) f(j); } };
+        for (let i = 0; i < N; i++) { const k = key(Math.floor(g.x[i] / C) + 32768, Math.floor(g.z[i] / C) + 32768); let b = bins.get(k); if (!b) bins.set(k, b = []); b.push(i); }
+        for (let it = 0; it < 12; it++) {
+          let worst = 0; const cb = new Map();
+          carry.forEach((cg, q) => { const k = key(Math.floor(cg.x / C) + 32768, Math.floor(cg.z / C) + 32768); let b = cb.get(k); if (!b) cb.set(k, b = []); b.push(q); });
+          carry.forEach((cg, q) => {
+            near(bins, cg.x, cg.z, (j) => { const dx = cg.x - g.x[j], dy = cg.y - g.y[j], dz = cg.z - g.z[j], d = Math.hypot(dx, dy, dz), rr = g.r[j] + cg.r; if (d < rr && d > 1e-6) { const m = (rr - d) / d; cg.x += dx * m; cg.y += dy * m; cg.z += dz * m; if (rr - d > worst) worst = rr - d; } });
+            near(cb, cg.x, cg.z, (o) => { if (o <= q) return; const og = carry[o], dx = cg.x - og.x, dy = cg.y - og.y, dz = cg.z - og.z, d = Math.hypot(dx, dy, dz), rr = og.r + cg.r; if (d < rr && d > 1e-6) { const m = 0.5 * (rr - d) / d; cg.x += dx * m; cg.y += dy * m; cg.z += dz * m; og.x -= dx * m; og.y -= dy * m; og.z -= dz * m; } });
+          });
+          this.sc.over = Math.round(worst * 1000); if (worst < 0.003) break;
+        } }
+      for (const c of carry) c.i = g.add(c.x, c.y, c.z, c.r, (Math.imul(g.n + 1, 2654435761) >>> 0));
+      N = g.n;
+      const st = new Float32Array(N), ss = new Float32Array(N), lo = new Uint8Array(N); st.set(this.shareTop); ss.set(this.shareSand); lo.set(this.looseHome);
+      for (const c of carry) if (c.i >= 0) { st[c.i] = c.st; ss[c.i] = c.ss; lo[c.i] = 1; }
+      this.shareTop = st; this.shareSand = ss; this.looseHome = lo;
+    }
+    sb.pos = bk.P.slice(); sb.ang = -(bk.curl + 90) * (Math.PI / 180); sb.yaw = bk.yaw;
+    this.truck = bk; this.g = g; this.tr = null; this.plates = null; sb.steelPlates = null; this.moist = m; this.surface = info.surface;
+    this.vol = new Float64Array(N); this.top = new Float64Array(N); this.sand = new Float64Array(N); this.left = 0;
+    this.lift = this.game.digLift || 1.7; this.clodShare = 1; this.mass = this.game.digMass || K.mass; this.tint = TINT; this.tintK = this.game.digTintK ?? K.tintK; this.dark = this.game.digDark || K.dark;   // (the dump's dirt, the owner's answer 24: the dump's grains take over from these in the bucket)
+    this.win = this.window(); this.gg = new GpuGrains(this.dev, g, sb, this.win);
+    this.gg.land = GRAINTIP.land; this.gg.landAir = GRAINTIP.air; this.gg.landKeep = GRAINTIP.keep;
+    if (!carry) { this.dirX = this.dirZ = undefined; this.dirP = null; }
+    // (no grain faster than dirt falls off a lifted bucket; and for the first third of a second of a block with grains
+    // brought over, hardly faster than the bucket digs: they find their places on the new block's grains without a pop)
+    this.calm = carry && carry.length ? 20 : 0; this.gg.vmax = this.calm ? 1.5 : 7;
+    this.px = Float32Array.from(g.x.subarray(0, N)); this.py = Float32Array.from(g.y.subarray(0, N)); this.pz = Float32Array.from(g.z.subarray(0, N));
+    this.slowT = new Float32Array(N); this.popLog = null; this.pops = 0; this.popsG = 0; this.fly = new Uint8Array(N); this.wasHeld = new Uint8Array(N);
+    this.flyN = 0; this.flyBox = 0; this.flySteel = 0; this.flyUp = 0; this.pg = new Float32Array(N).fill(y0); this.age = 0; this.winT = 0;
+    this.done = new Uint8Array(N).fill(1); this.nDone = N;   // (done: not out as a grain of its own. All of them, until they move)
+    this.moved = new Uint8Array(N); this.ride = new Uint8Array(N); this.rl = new Float32Array(3 * N); this.riders = 0; this.rideVol = 0; this.rideT = 0; this.pool = 0; this.lipP = null; this.wasDown = false;
+    // (where each grain lies: where it was packed, from the first frame. Taken once the block had settled on the chip,
+    // 20 frames on, a bucket slammed down had its teeth 0.6 m into the block by then and nothing had "moved", 8 Dec)
+    this.home = { x: Float32Array.from(g.x.subarray(0, N)), y: Float32Array.from(g.y.subarray(0, N)), z: Float32Array.from(g.z.subarray(0, N)) };
+    this.skinned = new Uint8Array(N); this.loose = Uint8Array.from(this.looseHome); this.out = 0; this.settled = false; this.awayT = 0; this.digging = true;
+    this.steps = 0; this.readAt = 0; this.lastRead = 0; this.lastFresh = 0; this.inBox = 0; this.dz0 = this.dx0 = 1e9; this.dz1 = this.dx1 = -1;
+    if (carry) for (const c of carry) {
+      if (c.i < 0) { this.game.land(c.x, c.z, c.vol, c.top, c.sand, GRAINTIP.merge * c.r, 0, null); continue; }   // (no room for it: into the ground where it lies)
+      const i = c.i; this.vol[i] = c.vol; this.top[i] = c.top; this.sand[i] = c.sand; this.left += c.vol; this.moved[i] = 1; this.done[i] = 0; this.nDone--; this.out++; this.slowT[i] = c.slow; this.pg[i] = this.gAt(c.x, c.z);
+    }
+    this.sc.block = N0;
+    return true;
+  }
+  // which slices of the grid each grain stands for. A cell's column is cut into the layers' slabs; each slab belongs to the
+  // grain of that layer nearest the cell (the top one's reaches up to the ground, loose dirt and all). Only cells whose
+  // every slab has a free grain are the block's own (grid.own: the old cut leaves them alone); the held rim and the
+  // bottom layer stand for the ground beyond and keep theirs
+  slices(grid, g, bu, bv, sy) {
+    const F = this.F, R = F.R, N = g.n, C = 2 * R, key = (ly, a, b) => (ly * 2048 + a + 1024) * 2048 + b + 1024, bins = new Map(), lyOf = new Int16Array(N);
+    let nly = 0;
+    for (let i = 0; i < N; i++) {
+      const ly = lyOf[i] = Math.round((g.y[i] - (F.y0 + R)) / sy); nly = Math.max(nly, ly + 1);
+      const k = key(ly, Math.floor(bu[i] / C), Math.floor(bv[i] / C)); let b = bins.get(k); if (!b) bins.set(k, b = []); b.push(i);
+    }
+    const near = (ly, u, v) => {
+      const a = Math.floor(u / C), b = Math.floor(v / C); let best = (1.25 * R) ** 2, at = -1;
+      for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const L = bins.get(key(ly, a + da, b + db)); if (L) for (const i of L) { const d = (bu[i] - u) ** 2 + (bv[i] - v) ** 2; if (d < best) { best = d; at = i; } } }
+      return at;
+    };
+    this.floorY = F.y0 + R + 0.5 * sy;   // (the top of the bottom layer's slab: nothing of the block's is under it)
+    const sCell = [], sH = [], sNext = [], head = new Int32Array(N).fill(-1), ownList = [], h0 = new Map();
+    if (!grid.own) grid.own = new Uint8Array(grid.n);
+    const P = [[F.u0, -F.hw], [F.u0, F.hw], [F.u1, -F.hw], [F.u1, F.hw]].map(([u, v]) => this.toW(u, v));
+    const cx0 = Math.max(0, grid.cellX(Math.min(...P.map((p) => p[0])))), cx1 = Math.min(grid.nx - 1, grid.cellX(Math.max(...P.map((p) => p[0]))));
+    const cz0 = Math.max(0, Math.round((Math.min(...P.map((p) => p[1])) - grid.z0) / grid.dx)), cz1 = Math.min(grid.nz - 1, Math.round((Math.max(...P.map((p) => p[1])) - grid.z0) / grid.dx));
+    const col = [];
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+      const [u, v] = this.toB(grid.wx(cx), grid.wz(cz)); if (u < F.u0 || u > F.u1 || Math.abs(v) > F.hw) continue;
+      const c = grid.idx(cx, cz); if (grid.solid && grid.solid[c]) continue;
+      const S = grid.surf(c); col.length = 0; let free = true;
+      for (let ly = 1; ly < nly; ly++) { const i = near(ly, u, v); if (i < 0) continue; if (g.held[i]) { free = false; break; } col.push(ly, i); }
+      if (!free || !col.length) continue;
+      for (let k = 0; k < col.length; k += 2) {
+        const lo = F.y0 + R + (col[k] - 0.5) * sy, hi = k + 2 < col.length ? F.y0 + R + (col[k + 2] - 0.5) * sy : S, h = Math.min(hi, S) - Math.min(lo, S);
+        if (h > 1e-6) { const i = col[k + 1]; sCell.push(c); sH.push(h); sNext.push(head[i]); head[i] = sCell.length - 1; }
+      }
+      grid.own[c] = 1; ownList.push(c); h0.set(c, grid.surf(c));
+    }
+    grid.ownFloor = this.floorY;
+    this.sCell = Int32Array.from(sCell); this.sH = Float64Array.from(sH); this.sNext = Int32Array.from(sNext); this.sHead = head; this.ownList = ownList; this.h0 = h0;   // (h0: the ground's height over each cell before the dig, for what the bucket feels)
+  }
+  // grain i has left the ground: its slices come off the grid and it carries them (never under the block's floor: where
+  // something else has already taken the ground, it takes what is left)
+  take(i) {
+    const grid = this.game.grid(), g = this.g; let v = 0, t = 0, s = 0;
+    for (let k = this.sHead[i]; k >= 0; k = this.sNext[k]) {
+      const c = this.sCell[k], h = Math.min(this.sH[k], grid.surf(c) - this.floorY); if (!(h > 1e-9)) continue;
+      grid.removeTop(c, h, _o); v += _o.loose; t += _o.top; s += _o.sand; this.pool += _o.bank;
+    }
+    this.vol[i] = v; this.top[i] = t; this.sand[i] = s; this.left += v; this.sc.cut += v; this.sc.grains++;
+    this.moved[i] = 1; this.done[i] = 0; this.nDone--; this.out++;
+    this.px[i] = g.x[i]; this.py[i] = g.y[i]; this.pz[i] = g.z[i]; this.slowT[i] = 0; this.wasHeld[i] = 0; this.pg[i] = this.gAt(g.x[i], g.z[i]);
+  }
+  gone(i) { super.gone(i); this.out--; }
+  // WHAT THE BUCKET FEELS (answer 16: hard ground fights back, the engine bogs; loose dirt cuts easily). The game's own
+  // dig force (js/dirt.js bucketStep: the soil wedge) reads the grid's cut, and inside the block there is none: the steel
+  // cuts grains. So the grains say what is being cut: the firm ground they break out of (each grain's bank volume as it
+  // leaves the ground, let out over 0.4 s: slabs let go in bursts; never more than the teeth's own depth under the ground
+  // as it lay, across the bucket) and how deep the broken dirt lies against the teeth
+  // (the live grains just ahead of the cutting edge, across the bucket's width, as a depth). Ground cut a second time, or
+  // a heap of loose lumps, has nothing left to break: only its weight pushes back.
+  feel(bk) {
+    if (this.game.digForce === false) { bk.grainBank = 0; bk.grainDepth = 0; bk.grainFace = 0; bk.grainIn = 0; return; }
+    const g = this.g, B = bk.basis(), L = bk.lipWorld(B), P = this.lipP; this.lipP = L;
+    // (the way the teeth go: over 5 cm of travel, so a slow pull counts too)
+    { const Q = this.dirP || (this.dirP = L.slice()), dx = L[0] - Q[0], dz = L[2] - Q[2], d = Math.hypot(dx, dz); if (d > 0.05) { this.dirX = dx / d; this.dirZ = dz / d; this.dirP = L.slice(); } }
+    const out = this.pool * (1 - Math.exp(-(1 / 60) / 0.4)); this.pool -= out; bk.grainBank = out * 60;
+    // (how deep the bucket is under the ground as it lay, any part of it: pressed in belly first the teeth are in the
+    // air, and the ground gave way under it as if it were not there. The grid cannot say: its ground is gone as soon
+    // as the grains move)
+    let dep = 0;
+    { const grid = this.game.grid(), at = (x, z) => this.h0.get(grid.idx(Math.round((x - grid.x0) / grid.dx), Math.round((z - grid.z0) / grid.dx)));
+      for (const p of bk.env) { const Q = bk.toWorld(p[0], p[1], 0, B), h = at(Q[0], Q[2]); if (h !== undefined && h - Q[1] > dep) dep = h - Q[1]; }
+      const h = at(L[0] + (this.dirX || 0) * 0.15, L[2] + (this.dirZ || 0) * 0.15); if (h !== undefined && h - L[1] > dep) dep = h - L[1];
+      bk.grainIn = dep; bk.grainFace = bk.W * Math.min(GRAINDIG.deep, dep); }   // (a block is that deep, no deeper: against ground heaped up by earlier bites the face read over a metre, 131 kN)
+    let V = 0; const hw = bk.W / 2, A = 0.5;
+    if (P && this.dirX !== undefined && (bk.contact || dep > 0)) for (let i = 0; i < g.n; i++) {
+      if (this.done[i] || g.y[i] < L[1]) continue;
+      const rx = g.x[i] - L[0], rz = g.z[i] - L[2], a = rx * this.dirX + rz * this.dirZ; if (a < -0.05 || a > A || Math.abs(rz * this.dirX - rx * this.dirZ) > hw) continue;
+      V += this.vol[i];
+    }
+    bk.grainDepth = Math.min(1, V / ((A + 0.05) * bk.W));
+  }
+  // how big grain i may be drawn, as a share of its drawn size: its lump is bigger than the grain (one torn mass), and
+  // beside the steel it showed through the bucket's plates. The back only between the plates, a plate only inside its
+  // own outline (as the lab's, js/grainlab.js steelClear)
+  // (a test's look at the lumps beside the side plates: how many, how far from the plate, how big they are drawn)
+  plateStats() {
+    const g = this.g, sb = this.sb, o = { W: sb.W, in: 0, out: 0, big: 0, list: [] }; if (!g) return o;
+    this.plateLine ||= sb.prof.outer.concat((sb.prof.teeth || []).slice(1, 2));
+    for (let i = 0; i < g.n; i++) { if (!this.moved[i] || (this.done[i] && !this.ride[i])) continue; const Q = this.toShell(g.x[i], g.y[i], g.z[i]), [bx, by] = sb.local(Q[0], Q[1]); if (!inPoly(this.plateLine, bx, by)) continue;
+      const dz = Math.abs(Q[2] - sb.pos[2]), d = dz - sb.W / 2; if (Math.abs(d) > 0.12) continue; const f = this.drawK(i); if (d < 0) o.in++; else o.out++; if (f * g.r[i] * this.mass * 1.5 > Math.abs(d) + 0.02) o.big++; if (o.list.length < 12) o.list.push([+d.toFixed(3), +f.toFixed(2), +g.r[i].toFixed(3)]); }
+    return o;
+  }
+  drawK(i) {
+    const g = this.g, sb = this.sb, Q = this.toShell(g.x[i], g.y[i], g.z[i]), M = sb.map, [bx, by] = sb.local(Q[0], Q[1]);
+    const fa = Math.round((bx - M.x0) / M.D), fb = Math.round((by - M.y0) / M.D); if (fa < 0 || fb < 0 || fa >= M.NX || fb >= M.NY) return 1;
+    const dz = Math.abs(Q[2] - sb.pos[2]), r = g.r[i]; let d = 9;
+    if (dz < sb.W / 2 + 0.03 + r) d = Math.abs(M.sd[fb * M.NX + fa]);
+    this.plateLine ||= sb.prof.outer.concat((sb.prof.teeth || []).slice(1, 2));
+    // (the bucket is W wide over its plates: a side plate's outside is at W / 2 and its inside 3 to 4 cm in from there.
+    // Measured to W / 2 from inside, the lumps of grains pressed on a plate stood through it: specks of dirt all over
+    // the bucket's side, seen in the clips of 8 Dec)
+    if (inPoly(this.plateLine, bx, by)) d = Math.min(d, Math.max(0, dz < sb.W / 2 ? sb.W / 2 - 0.04 - dz : dz - sb.W / 2));
+    // (down to a tenth: pressed on a side plate a grain's middle is 2 to 4 cm from it, and at a quarter its lump still
+    // stood 4 cm out, through the plate: specks of dirt all over the bucket's side. 8 Dec)
+    return Math.min(1, Math.max(0.1, (d - 0.012) / (r * this.mass * 1.5)));   // (a lump reaches up to 1.5 times its drawn size: its own shape, stretched; with less it still stood through the side plates, 8 Dec)
+  }
+  window() {
+    const N = Math.round(GRAINDIG.window / GRAINTIP.cell) + 1, D = GRAINTIP.cell, F = this.F, P = this.toW((F.u0 + F.u1) / 2, 0);
+    const w = { x0: P[0] - (N - 1) * D / 2, z0: P[1] - (N - 1) * D / 2, D, NX: N, NZ: N, h: new Float32Array(N * N) };
+    this.fill(w); w.h0 = w.h.slice(); return w;
+  }
+  look(fresh = true) {
+    const g = this.g, K = GRAINDIG;
+    if (fresh) this.gg.into(g);
+    if (fresh && this.t0) { this.sc.lat = performance.now() - this.t0; this.t0 = 0; }   // (tests: ms from the block's start to the chip's first answer)
+    // (where each grain lies: where it was packed at first, and "moved" is 2.5 of its radius then, the steel's doing
+    // alone: a few dozen grains shift more than one radius as the chip settles the block. Once it has settled, where
+    // each unmoved grain lies then, and one radius)
+    if (!this.settled && this.readAt > K.settle) { this.settled = true; const H = this.home; for (let i = 0; i < g.n; i++) if (!this.moved[i]) { H.x[i] = g.x[i]; H.y[i] = g.y[i]; H.z[i] = g.z[i]; } }
+    {
+      const H = this.home, lim = ((this.settled ? K.moved : 2.5) * this.F.R) ** 2, held = g.held;
+      for (let i = 0; i < g.n; i++) if (!this.moved[i] && !held[i]) {
+        const dx = g.x[i] - H.x[i], dy = g.y[i] - H.y[i], dz = g.z[i] - H.z[i];
+        if (dx * dx + dy * dy + dz * dz > lim) this.take(i);
+      }
+    }
+    // the bucket curled up and out with its load: dirt outside it, up off the ground, lets go of its bonds and falls as
+    // loose dirt (bonded, a string of lumps hung from the bucket's lip down to the trench all the way up: bonds here
+    // crack by stretch and shear, not by the weight hanging on them)
+    const down = !!this.home && this.isDown(), bk = this.truck, sb = this.sb;
+    // (tests: dirt thrown up, faster than the bucket ever lifts it; and how high over the ground dirt clear of the bucket gets)
+    { const ph = Math.max(1, this.readAt - this.lastRead) / 60; if (!this.calm) for (let i = 0; i < g.n; i++) if (this.moved[i] && !this.done[i] && (g.y[i] - this.py[i]) / ph > 4 && !this.where(g.x[i], g.y[i], g.z[i]).bySteel) { if (this.loose[i] < 2) { this.loose[i] |= 2; this.sc.flung++; if (this.log && this.log.length < 60) this.log.push(`thrown: grain ${i} of ${this.sc.block} block grains, step ${this.steps}, read ${this.readAt}/${this.lastRead}, from y ${this.py[i].toFixed(2)} to ${g.y[i].toFixed(2)}, x ${g.x[i].toFixed(2)} z ${g.z[i].toFixed(2)}, teeth ${this.truck.lipWorld(this.truck.basis()).map((v) => v.toFixed(2))}`); } this.sc.flungUp = Math.max(this.sc.flungUp, (g.y[i] - this.py[i]) / ph); } }
+    if (down) {
+      // what the bucket holds: deepest in it first, up to what it carries (the rest stays loose dirt: it falls off)
+      const cand = [], room = Math.max(bk.cap, bk.struck);
+      for (let i = 0; i < g.n; i++) {
+        if (!this.moved[i] || this.done[i]) continue;
+        const H = this.where(g.x[i], g.y[i], g.z[i]);
+        if (H.held) cand.push([i, (H.b[0] - sb.E1[0]) * sb.nOut[0] + (H.b[1] - sb.E1[1]) * sb.nOut[1], H]);
+        else if (!(this.loose[i] & 1) && g.y[i] > this.F.G0 + 0.2) { this.gg.cut(i); this.loose[i] |= 1; }
+      }
+      cand.sort((a, b) => a[1] - b[1]);
+      for (const [i, , H] of cand) { if (bk.fill + this.vol[i] > room) { if (!(this.loose[i] & 1)) { this.gg.cut(i); this.loose[i] |= 1; } continue; } this.lodge(i, H); }
+    }
+    this.wasDown = down; bk.riding = this.riders; this.poseRiders();
+    this.inTip = true; const m = GrainTip.prototype.look.call(this, false); this.inTip = false;
+    // drawn as one dirt surface (js/grainlook.js, the game's makeRestSkin): what has left the ground and lies slow outside
+    // the bucket; the rest of what is out is drawn as lumps (in the bucket, riding on it, on the move)
+    // (from the ground up: a slow grain is part of the surface only if it lies on the ground or on the surface under it.
+    // One lying on dirt still on the move drew a pale spike of surface up to it, half a metre high)
+    if (this.g) {
+      // (and the heap at the bucket's mouth while the bucket is down at it: lumps. As one surface it drew a smooth
+      // boulder half a metre high in front of the bucket, hand dig of 8 Dec)
+      const S = this.skinned, ord = [], C = 2 * this.F.R, tops = new Map(), LW = bk.lipWorld(bk.basis()), atIt = this.low(bk)[0] < 0.8;
+      for (let i = 0; i < g.n; i++) { S[i] = 0; if (!this.done[i] && this.slowT[i] > 0.08) ord.push(i); }
+      ord.sort((a, b) => g.y[a] - g.y[b]);
+      for (const i of ord) {
+        const x = g.x[i], y = g.y[i], z = g.z[i], r = g.r[i], H = this.where(x, y, z); if (H.held || (H.bySteel && y > this.F.G0 + 0.15)) continue;
+        const a = Math.floor(x / C), b = Math.floor(z / C); let under = this.game.groundAt(x, z);
+        if (atIt && y - r > under + 1.2 * r && (Math.hypot(x - bk.P[0], z - bk.P[2]) < 1.4 || Math.hypot(x - LW[0], z - LW[2]) < 1.1)) continue;
+        for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const t = tops.get((a + da) * 65536 + b + db); if (t > under) under = t; }
+        if (y - r > under + 0.7 * r) continue;
+        S[i] = 1; const k = a * 65536 + b; if (!(tops.get(k) > y + r)) tops.set(k, y + r);
+      }
+      // the dirt in the bucket just now, still grains (the readout's load climbs through the bite; it becomes the
+      // bucket's own load at breakout)
+      let v = 0; for (let i = 0; i < g.n; i++) if (!this.done[i] && this.where(g.x[i], g.y[i], g.z[i]).held) v += this.vol[i]; this.inBox = v;
+    }
+    return m;
+  }
+  step() {
+    if (!this.truck) return 0;
+    if (this.warming && (!this.t0 || this.steps > 240)) { this.warming = false; return this.flush(); }
+    const bk = this.truck, gg = this.gg, K = GRAINDIG, F = this.F; let merged = 0;
+    this.age = Math.min(this.age + 1 / 60, 1);   // (no time limit on the block: each grain's own is its rest)
+    const now = performance.now(); if (gg.fresh || !this.lastFresh) this.lastFresh = now;
+    if (gg.fresh) merged = this.look(); else if (now - this.lastFresh > 5000) return this.flush();
+    this.pose(); this.trimRiders(); this.poseRiders(); bk.riding = this.riders; this.feel(bk);
+    if (!(gg.inflight >= 3)) { const rd = !gg.pending; gg.step(); this.steps++; if (rd) this.readAt = this.steps; if (this.calm && --this.calm === 0) gg.vmax = 7; }
+    bk.scoopHeld = this.inBox;
+    // the bucket up and clear of the dig (or gone far from it): what is still out comes to rest and merges; then the
+    // block is put away (the ground that never moved is the game's ground, as it always was)
+    const c = this.toW((F.u0 + F.u1) / 2, 0), far = Math.hypot(bk.P[0] - c[0], bk.P[2] - c[1]) > K.window / 2 - 1.5;
+    // (with a load riding, a swing right round to dump behind the machine: the riders stay as they are, they are not
+    // on the chip; only what is still loose back at the dig goes into the ground)
+    if (far && !this.riders) { if (this.log) this.log.push('end: far'); this.release(); return merged + this.flush(); }
+    if (far && this.out > 0) { this.all = this.noHold = true; merged += GrainTip.prototype.look.call(this, false); this.all = this.noHold = false; }
+    // (its teeth too: coming down to bite, the pin is 2 m up with the teeth a hand over the ground, and the block was put
+    // away and made again)
+    // (and every part of it well over where a block would start: the next frame's watch would make one again)
+    const lo = this.low(bk), clear = !bk.contact && bk.P[1] - F.G0 > K.clear && bk.lipWorld(bk.basis())[1] - F.G0 > 0.5 && lo[0] > K.near + 0.1 && lo[2] - F.G0 > K.near + 0.1;
+    this.awayT = clear ? this.awayT + 1 / 60 : 0; this.digging = !(this.awayT > 0.3);
+    this.rideT = this.riders ? this.rideT + 1 / 60 : 0;
+    if (this.rideT > K.rideS) this.release();   // (a load carried about for ever: the game's drawn load from here)
+    // the teeth coming down somewhere else with nothing riding: this block is over, the next one starts there
+    // (the teeth, not any part: by its lowest point a long pull ended its own block halfway, 18 blocks for 6 loads)
+    const L = bk.lipWorld(bk.basis()), again = !this.riders && clear === false && !this.inPit(L[0], L[2], -0.15) && L[1] - this.game.groundAt(L[0], L[2]) < K.near && bk.mouthUpWorld() < 0.3;
+    // THE PULL RUNS ON: the bucket, still digging, has come to the end of its block (a player's pull is up to 4 m, a
+    // block has about 2.3 m of room): a new block where the bucket is now, the loose dirt round it brought over
+    { const lu = this.toB(L[0], L[2])[0], lw = this.toB(lo[1], lo[3]), goAway = (this.dirX || 0) * F.c - (this.dirZ || 0) * F.s > 0.3;
+      // (only while the teeth are still down in the dig: curled up and lifting, its heel still at the ground, the
+      // bucket made a new block every 0.75 s, seven in a row, and threw the dirt it had heaped. 8 Dec)
+      const edge = !this.riders && !clear && lo[0] < K.near && L[1] - F.G0 < 0.3 && this.steps > 45 && ((!goAway && Math.min(lu, lw[0]) < F.u0 + 0.3) || (goAway && Math.max(lu, lw[0]) > F.u1 - 0.15) || Math.abs(lw[1]) > 0.2 || lo[2] < this.floorY - 0.1);   // (well under the block's floor: moved on at the floor itself, an ordinary pull moved on 25 times in 9 bites and dug half as deep again)
+      if (edge || again) { if (this.log) this.log.push(`moved on: ${again ? 'teeth down elsewhere' : 'the end of the block'}, ${this.out} out; teeth u ${lu.toFixed(2)} lowest u ${lw[0].toFixed(2)} v ${lw[1].toFixed(2)} y ${lo[2].toFixed(2)}, block u ${F.u0.toFixed(2)}..${F.u1.toFixed(2)} floor ${this.floorY.toFixed(2)}, ${goAway ? 'going away' : 'coming in'}, teeth up ${(L[1] - F.G0).toFixed(2)}, mouth ${bk.mouthUpWorld().toFixed(2)}`); return merged + this.recentre(bk, goAway); } }
+    if (this.awayT > 0.5 && this.out === 0 && !this.riders) { if (this.log) this.log.push(`end: clear, cut so far ${this.sc.cut.toFixed(2)}`); this.finish(); }
+    else if (this.awayT > K.endS && !this.riders && this.out > 0) { this.all = true; merged += GrainTip.prototype.look.call(this, false); this.all = false; if (!this.riders) this.finish(); }
+    return merged;
+  }
+  recentre(bk, away) {
+    const g = this.g, L = bk.lipWorld(bk.basis()), carry = [], cy = Math.cos(bk.yaw), sy = Math.sin(bk.yaw);
+    for (let i = 0; i < g.n; i++) if (this.moved[i] && !this.done[i]) {
+      const x = g.x[i], y = g.y[i], z = g.z[i]; if (!Number.isFinite(x + y + z)) continue;
+      // (what the bucket holds, and what lies where the new block will be: the way the pull goes from the teeth. Dirt
+      // left behind in the trench goes into the ground: brought over, it lay outside the new block, the ground's loose
+      // dirt slid in over it and it was shoved up through that, 20 cm in a blink)
+      const u = (x - L[0]) * cy - (z - L[2]) * sy, d = Math.hypot(x - L[0], z - L[2]);
+      if (!(d < 1.0 || (d < 2.2 && (away ? u > -0.8 : u < 0.8)) || this.where(x, y, z).held)) continue;
+      carry.push({ x, y, z, r: g.r[i], vol: this.vol[i], top: this.top[i], sand: this.sand[i], st: this.shareTop[i], ss: this.shareSand[i], slow: this.slowT[i], i: -1 });
+      this.left -= this.vol[i]; this.done[i] = 1; this.nDone++; this.out--;
+    }
+    this.all = true; const m = GrainTip.prototype.look.call(this, false); this.all = false;   // (the rest: into the ground where it lies)
+    // (at the edge of what is brought over, the ground has just risen with its neighbours' dirt: on top of it, not in it)
+    for (const c of carry) { const gy = this.game.groundAt(c.x, c.z); if (c.y - c.r < gy - 0.3 * c.r) c.y = gy + 0.7 * c.r; }
+    const ib = this.inBox; this.finish(); this.sc.moves = (this.sc.moves || 0) + 1;
+    if (this.begin(bk, carry, away)) { this.inBox = ib; bk.scoopHeld = ib; }   // (the readout's load does not blink)
+    else for (const c of carry) this.game.land(c.x, c.z, c.vol, c.top, c.sand, GRAINTIP.merge * c.r, 0, null);   // (no block there, off the pad: it lands)
+    return m;
+  }
+  flush() {
+    if (!this.truck) return 0;
+    this.release();
+    // (what the bucket could not take lands where it is: a forced end put everything in the bucket into its load,
+    // 1.3 m3 in a bucket that holds 0.8 there)
+    this.all = this.noHold = true; const m = GrainTip.prototype.look.call(this, false); this.all = this.noHold = false;
+    this.finish(); return m;
+  }
+  finish() {
+    const bk = this.truck, grid = this.game.grid(); this.warming = false;
+    if (bk) { bk.scoopHeld = 0; bk.riding = 0; bk.grainBank = 0; bk.grainDepth = 0; bk.grainFace = 0; bk.grainIn = 0; }
+    this.riders = 0;
+    if (this.ownList && grid.own) for (const c of this.ownList) grid.own[c] = 0;
+    this.ownList = null; this.F = null; this.home = null; this.out = 0;
+    super.finish();
+  }
+  idle() {}
+}

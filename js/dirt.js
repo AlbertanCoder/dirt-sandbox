@@ -1144,7 +1144,16 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   // past the grid's edge (3 Dec, Equipment Physics' find): firm ground the bucket bears on but never cuts
   const off = offGridBank(bk, B, grid);
   let contact = cut0.contact || off.over > 0;
-  const bankCut = cut0.bankCut + off.cut, looseCut = cut0.looseCut;
+  // (the dig as grains, js/graindig.js: inside its block the steel cuts grains on the chip, not the grid. What the bucket
+  // feels there comes from the grains: bk.grainBank, the firm ground they are breaking out of just now (bank m3 a second),
+  // and bk.grainDepth, how deep the broken dirt lies against the teeth (m, over the ground still standing))
+  const bankCut = cut0.bankCut + off.cut, looseCut = cut0.looseCut, gRate = bk.grainBank || 0, gDepth = bk.grainDepth || 0, gOwn = cut0.own || 0, bankAll = bankCut + gRate * dt + gOwn;
+  // (in a block the grid's ground is gone as soon as its grains move, so "touching" there is: under the ground as it lay
+  // (bk.grainIn, m) with grains breaking out or lying against the teeth)
+  // (gOwn: steel standing in block ground whose grains have not moved yet. The chip's answer comes a few frames late,
+  // 0.7 s late for the first block of a game; a slammed boom had its teeth at the block's floor, 0.65 m down, before
+  // anything pushed back. The grid still holds that ground, so it says so at once: a full face)
+  const gFeel = (contact || (bk.grainIn || 0) > 0) && (gRate > 0 || gDepth > 0 || gOwn > 0);
   bk.biteCut = cut0.bankCut;   // m3 of firm ground cut on the grid this step (drawing only: js/bite.js)
   // THE PLUNGE (2 Dec): how far the teeth have been pushed DOWN into firm ground (bk.pen, m). Driven straight down the
   // ground "ahead" of the teeth is the bottom of the bucket's own cut, so the depth below reads nothing and a bucket
@@ -1153,7 +1162,7 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   // down, 0 at PLUNGE.from (as steep as an ordinary angled bite, which has open ground ahead for the dirt to break out to:
   // the cut model's), 1 at PLUNGE.full and steeper (straight down: nowhere to break out to)
   const down = sp > 1e-3 ? Math.max(0, Math.min(1, (-vl[1] / sp - PLUNGE.from) / (PLUNGE.full - PLUNGE.from))) : 0;
-  if (contact && bankCut > 0 && down > 0) bk.pen = (bk.pen || 0) - down * vl[1] * dt;
+  if ((contact || gFeel) && bankAll > 0 && down > 0) bk.pen = (bk.pen || 0) - down * vl[1] * dt;
   else bk.pen = (bk.pen || 0) * Math.exp(-dt / PLUNGE.relax);
   let buried = 0;
 
@@ -1163,14 +1172,20 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   const W = bk.W, gB = SOIL.bankDensity * 9.81, gLo = gB / SOIL.swell;
   const cut = bankCut + Math.max(0, looseCut) / SOIL.swell;
   let F = 0;
-  if (contact && cut > 0) {
+  if ((contact && cut > 0) || gFeel) {
     // depth of the teeth below the ground they are about to cut (the ground under the bucket is already cut away)
     let ax = lip[0], az = lip[2];
     if (sp > 1e-3) { ax += vl[0] / sp * 0.15; az += vl[2] / sp * 0.15; }
-    buried = Math.max(0, grid.heightAt(ax, az) - lip[1]);
-    const bankShare = bankCut / cut, d = Math.min(1.5, buried);
-    const gam = gLo + (gB - gLo) * bankShare, coh = SOIL.cohesionTill * bankShare;
-    F = W * (gam * d * d * 1.6 + coh * d * 2.8);
+    const stand = Math.max(0, grid.heightAt(ax, az) - lip[1]); buried = stand + gDepth;
+    const d = Math.min(1.5, buried);
+    // the firm face being broken (m2 for each metre the teeth go): on the grid, the standing ground's depth across the
+    // bucket, by its share of firm ground; in a block of grains, the firm ground the grains are breaking out of as the
+    // teeth go (ground already broken has no hold left: only its weight pushes back)
+    const face = (cut > 0 ? W * Math.min(1.5, stand) * bankCut / cut : 0) + Math.min(bk.grainFace || 0, gRate / Math.max(0.25, sp));   // (gOwn counts for the plunge below only: as a full face here too, an ordinary pull pushed back twice as hard, 104 kN at its peak for the live scoop's 40)
+    const bankShare = Math.min(1, face / (W * Math.max(d, 1e-3)));
+    const gam = gLo + (gB - gLo) * bankShare;
+    F = W * gam * d * d * 1.6 + SOIL.cohesionTill * face * 2.8;
+    { const fd = bk.feelDbg || (bk.feelDbg = [0, 0, 0, 0]); fd[0] = stand; fd[1] = gDepth; fd[2] = face; fd[3] = sp; }   // (for dev/measure_dig_force.mjs)
     if (!scoop) F *= 1.3;   // shoving with the back of the bucket is harder than cutting with the teeth
     // pushed down into it: the ground has no free face ahead to break out to, so it bears (PLUNGE)
     // pushed down into it: the ground has no free face ahead to break out to, so it bears (PLUNGE). What bears is the
@@ -1178,7 +1193,9 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
     // dirt pouring into the hole over a buried bucket must not water that down)
     const pe = Math.min(1.5, bk.pen || 0);
     if (down > 0 && pe > 0) {
-      const fb = Math.min(1, bankCut / Math.max(1e-6, -vl[1] * dt) / (W * PLUNGE.face));
+      // (in a block of grains: a full face as soon as its grains break out under the bucket. Their volume comes through
+      // over 0.4 s, and a slammed boom was 0.6 m in by then)
+      const fb = (gRate > 0 || gOwn > 0) && (bk.grainIn || 0) > 0 ? 1 : Math.min(1, bankAll / Math.max(1e-6, -vl[1] * dt) / (W * PLUNGE.face));
       F = Math.max(F, W * (gB * pe * pe * 1.6 + SOIL.cohesionTill * fb * pe * PLUNGE.Nc) * down * (scoop ? 1 : 1.3));
     }
   }
@@ -1219,7 +1236,7 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
 // Its own repeatable random numbers (a hash of the step count), so the rest of the dig's random draws don't shift.
 // the bucket's dump as grains (js/graindump.js, wired in main.js): letGo(bucket) takes the whole load when the bucket
 // tips it out (true: taken; the bucket's load is then empty). Unset (no graphics chip): the load spills as clods
-export const BUCKETHOOK = { letGo: null };
+export const BUCKETHOOK = { letGo: null, cut: null };
 export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80 };
 function shed(bk, clods, B, dt) {
   const was = bk.curlWas === undefined ? bk.curl : bk.curlWas; bk.curlWas = bk.curl;
@@ -1327,7 +1344,7 @@ function intakeBudget(bk, dt) {
 // cut the bucket's shape out of one grid: what it takes goes into the bucket (scooping, if there is room) or is pushed out of
 // its way. bk holds the load; geo is the bucket as seen in this grid's frame (bk itself on the ground grid) and B its basis.
 function cutGrid(bk, geo, B, grid, vl, scoop) {
-  const res = { bankCut: 0, looseCut: 0, contact: false, buried: 0 };
+  const res = { bankCut: 0, looseCut: 0, contact: false, buried: 0, own: 0 };   // (own: firm ground of a block of grains the steel stands in, m3)
   // footprint of the cutting shape on the grid
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, minY = 1e9;
   for (const p of geo.env) for (const s of [-geo.halfSide, geo.halfSide]) {
@@ -1338,6 +1355,9 @@ function cutGrid(bk, geo, B, grid, vl, scoop) {
   const cz0 = Math.max(0, Math.floor((minZ - grid.z0) / grid.dx)), cz1 = Math.min(grid.nz - 1, Math.ceil((maxZ - grid.z0) / grid.dx));
   if (cx0 > cx1 || cz0 > cz1) return res;
   const solid = grid.solid, steelFloor = grid.rigid, hits = [], touch = [];
+  // (own: cells whose ground is a block of grains just now, js/graindig.js: the grains are cut by the steel itself, on
+  // the chip; the bucket still feels the ground there. Under the block's floor the cut goes on as ever)
+  const own = grid.own || null, ownFloor = grid.ownFloor || 0;
   // a bucket standing still where it stood the step before (teeth and pin both under STILL m/s, and its hollows from that
   // step kept: one put down somewhere new cuts its first step as ever) takes nothing new: whatever is inside it now is dirt that
   // slid in round it, and cutting that pushed it out beside the bucket, where it slid straight back in (2 Dec: a still
@@ -1367,7 +1387,10 @@ function cutGrid(bk, geo, B, grid, vl, scoop) {
     if (hLo === hLo) amt -= Math.max(0, Math.min(hi, hHi) - Math.max(lo, hLo));   // its own hollow from the step before: no dirt in it
     if (steelFloor) amt = Math.min(grid.loose[i], amt);
     if (h > col[1] + 1e-9) { const k = (cz - cz0) * now.w + cx - cx0; now.lo[k] = lo; now.hi[k] = col[1]; }   // dirt over its top: a hollow
-    if (amt > 1e-6 && !(still && was)) hits.push(i, amt);
+    if (amt > 1e-6 && !(still && was)) {
+      if (own && own[i] && col[0] > ownFloor) res.own += Math.max(0, Math.min(hi, grid.bank[i]) - lo) * grid.dx * grid.dx;   // (its grains have not moved yet: steel in standing ground)
+      else hits.push(i, amt);
+    }
   }
   if (!hits.length) return res;
   // push direction: horizontal lip motion, else straight out from the bucket
@@ -1382,12 +1405,14 @@ function cutGrid(bk, geo, B, grid, vl, scoop) {
     grid.removeTop(i, amt, _o);
     res.bankCut += _o.bank; res.looseCut += _o.loose - _o.bank * SOIL.swell;
     // in the ground the surrounding soil holds the load in, so a tilted bucket still fills its whole hollow
-    let room = Math.max(0, (scoop ? Math.max(bk.cap, bk.struck) : bk.cap) - bk.fill);
+    let room = Math.max(0, (scoop ? Math.max(bk.cap, bk.struck) : bk.cap) - bk.fill - (bk.scoopHeld || 0));   // (scoopHeld: dirt on its way in as grains, js/grainscoop.js)
     let toBucket = scoop ? Math.min(room, _o.loose, bk.intakeLeft) : 0;
     bk.intakeLeft -= toBucket;
     if (toBucket > 0) {
       const f = _o.top / _o.loose, fs = _o.sand / _o.loose;
-      bk.fill += toBucket; bk.fillTop += toBucket * f; if (fs > 0) bk.fillSand = (bk.fillSand || 0) + toBucket * fs;
+      // (the bucket's own ground: the cut becomes grains at its mouth, js/grainscoop.js; what it does not take goes in at once)
+      const tk = geo === bk && BUCKETHOOK.cut ? Math.min(toBucket, BUCKETHOOK.cut(bk, toBucket, toBucket * f, toBucket * fs) || 0) : 0, tb = toBucket - tk;
+      if (tb > 0) { bk.fill += tb; bk.fillTop += tb * f; if (fs > 0) bk.fillSand = (bk.fillSand || 0) + tb * fs; }
     }
     const rest = _o.loose - toBucket;
     if (rest > 1e-12) {

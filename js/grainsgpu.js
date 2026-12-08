@@ -9,7 +9,7 @@
 //    see the same positions, so they agree), the pushes averaged (Macklin 2014's constraint averaging) and applied;
 //  - all state in four buffers (phones allow only 8 storage buffers to a shader).
 // The core version (js/grains.js) builds the load (loadBucket) and stays the fallback; this one takes it over.
-import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=4f72149024';
+import { MOIST, TUNE, STACK_HEIGHT, PLATE_GRIP } from './grains.js?b=37dfd1f512';
 
 const WG = 64, K = 8, L = 12, NB = 16, PMAX = 12, G = 9.81;
 // The finer grains need more friction than the core version's 9 cm ones for the same heap. Round grains can't lock
@@ -49,7 +49,7 @@ struct P {
   y: vec4f,     // 1: the contacts averaged on their own (moisture's pull and the clod links apart); ground window rows (0: flat ground); its start in F; grains leaving this frame
   z: vec4f,     // the ground window: x0, z0, cell, columns (the game's ground under a truck tip, js/graintip.js)
   w: vec4f,     // the game's tip (0: off): once landed the most speed sideways and up; the most sideways in the air; share of sideways speed kept a small step on the bare ground; how much heavier a still grain counts
-  v: vec4f,     // the bucket's heading (its turn about the vertical through its pin; the game's bucket swings): now, at the step's start, -, -
+  v: vec4f,     // the bucket's heading (its turn about the vertical through its pin; the game's bucket swings): now, at the step's start; dug ground (js/soilblock.js): the share of the stretch a link across a natural clod's edge takes to crack (0: all alike), mud's creep cap (x touching; 0: none)
 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> V: array<vec4f>;        // posA | posB | prev | vel | velB | tmp
@@ -70,6 +70,18 @@ fn MAPB() -> u32 { return N() + N() * ${L}u; }    // in F
 fn OUTL() -> u32 { return MAPB() + 3u * u32(p.map.w) * u32(p.map2.x); }
 fn PANB() -> u32 { return OUTL() + 2u * u32(p.a.z); }   // plates: the frame's start pose (c u v n), its end pose, hu hv th -
 
+// dug ground's shear test (js/soilblock.js shear): after the leaving grains' list, F holds the shear limit (0: off), each
+// link slot's offset when bonded (3 a slot), each grain's turn (a quaternion w x y z) and its bond count
+fn SB() -> u32 { return u32(p.y.z) + max(1u, u32(p.z.w) * u32(p.y.y)) + N(); }
+fn RVB() -> u32 { return SB() + 4u; }
+fn QB() -> u32 { return RVB() + 3u * N() * ${L}u; }
+fn CB() -> u32 { return QB() + 4u * N(); }
+fn rotOf(g: u32) -> mat3x3f {
+  let o = QB() + 4u * g; let w = F[o]; let x = F[o + 1u]; let y = F[o + 2u]; let z = F[o + 3u];
+  return mat3x3f(vec3f(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)),
+                 vec3f(2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)),
+                 vec3f(2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)));
+}
 fn cellOf(q: vec3f) -> vec3i { return vec3i(floor(q / p.b.z)); }
 fn hashOf(c: vec3i) -> u32 {
   let h = (bitcast<u32>(c.x) * 73856093u) ^ (bitcast<u32>(c.y) * 19349663u) ^ (bitcast<u32>(c.z) * 83492791u);
@@ -80,6 +92,9 @@ fn hashOf(c: vec3i) -> u32 {
   let i = id.x; if (i >= N()) { return; }
   var q = V[i]; let o = V[PREV() + i];
   V[PREV() + i] = vec4f(q.xyz, o.w);
+  // held (16): the undug ground's rim, standing for the ground beyond (js/soilblock.js): it does not move, and counts
+  // as far heavier than any grain pushing on it
+  if ((I[i] & 16) != 0) { V[VEL() + i] = vec4f(0.0); F[i] = 1e-6; I[i] = I[i] & ~15; return; }
   var v = V[VEL() + i]; v.y -= p.b.y * p.b.x;
   q = vec4f(q.xyz + v.xyz * p.b.x, q.w);
   V[i] = q; V[VEL() + i] = v;
@@ -127,6 +142,7 @@ fn hashOf(c: vec3i) -> u32 {
 }
 @compute @workgroup_size(${WG}) fn applyUnOverlap(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
+  if ((I[i] & 16) != 0) { return; }
   var c = V[TMP() + i].xyz;
   // the game's ground window: where it has risen under a grain (dirt merged into it), lifted with the grain's last
   // place too, so it gains no speed (pushed out in the solve it was flung up off the heap at metres a second)
@@ -178,6 +194,7 @@ fn groundH(x: f32, z: f32) -> f32 {
 @compute @workgroup_size(${WG}) fn solve(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
   let IN = u32(p.a.w); let OUT = u32(p.map2.y); let last = p.map2.z > 0.5;
+  if ((I[i] & 16) != 0) { V[OUT + i] = V[IN + i]; return; }
   let pi = V[IN + i]; let oi = V[PREV() + i].xyz; let ri = pi.w; let wsi = F[i]; let wi = V[PREV() + i].w;
   let mu = p.c.x; let muK = p.c.y; let coh = p.c.z; let gap = p.c.w;
   var corr = vec3f(0.0); var cnt = 0.0; var corrB = vec3f(0.0); var cntB = 0.0; var flags = I[i];
@@ -198,11 +215,39 @@ fn groundH(x: f32, z: f32) -> f32 {
   }
   // the clod's links: hold together; crack when pulled too far or crushed; wet clay sets in its new length
   for (var k = 0u; k < ${L}u; k++) {
-    let li = LINKS() + i * ${L}u + k; let j = I[li]; if (j < 0) { continue; }
+    let li = LINKS() + i * ${L}u + k; let raw = I[li]; if (raw < 0) { continue; }
+    let j = raw & 0x3FFFFFFF;   // (bit 30: the link crosses a natural clod's edge, js/soilblock.js)
     let pj = V[IN + u32(j)]; let dv = pi.xyz - pj.xyz; let dist = max(length(dv), 1e-6); let rest = F[REST() + i * ${L}u + k];
     let strain = (dist - rest) / rest;
-    if (strain > p.d.y || strain < -p.d.w * p.d.y) { I[li] = -1; continue; }
-    if (last && p.d.z > 0.0) { F[REST() + i * ${L}u + k] = rest + (dist - rest) * p.d.z; }
+    var brk = p.d.y; if ((raw & 0x40000000) != 0 && p.v.z > 0.0) { brk = p.d.y * p.v.z; }
+    // (dug ground: the steel cuts a bond. A link whose middle is in the bucket's shell or teeth, or across a side plate,
+    // breaks: without this, a chain of linked grains under the lifted bucket stretched link by link (the averaged pulls
+    // are soft) and hung from the load in a column to the ground. In the bucket's own unswung frame: the game's bucket
+    // swings, js/graindig.js)
+    if (p.v.z > 0.0 && p.g.w > 0.5) {
+      var mid = (pi.xyz + pj.xyz) * 0.5; var zi = pi.z; var zj = pj.z;
+      if (p.v.x != 0.0) {
+        let yc = cos(p.v.x); let ys = sin(p.v.x); let rm = mid - p.bpos.xyz;
+        mid = p.bpos.xyz + vec3f(rm.x * yc - rm.z * ys, rm.y, rm.x * ys + rm.z * yc);
+        zi = p.bpos.z + (pi.x - p.bpos.x) * ys + (pi.z - p.bpos.z) * yc; zj = p.bpos.z + (pj.x - p.bpos.x) * ys + (pj.z - p.bpos.z) * yc;
+      }
+      let dz = abs(mid.z - p.bpos.z);
+      if (dz <= p.g.y + 0.03) {
+        let bc = cos(p.bpos.w); let bs = sin(p.bpos.w); let mx = mid.x - p.bpos.x; let my = mid.y - p.bpos.y;
+        let bx = mx * bc + my * bs; let by = -mx * bs + my * bc;
+        if (mapAt(bx, by).x < 0.0 || ((abs(zi - p.bpos.z) > p.g.y) != (abs(zj - p.bpos.z) > p.g.y) && inOutline(bx, by))) { I[li] = -1; continue; }
+      }
+    }
+    if (strain > brk || strain < -p.d.w * p.d.y) { I[li] = -1; continue; }
+    if (last && p.v.z > 0.0) {   // dug ground sheared out of shape (its offset fits neither end's turn): cracked
+      let shr = F[SB()];
+      if (shr > 0.0 && F[CB() + i] >= 3.0 && F[CB() + u32(j)] >= 3.0) {
+        let o = RVB() + 3u * (i * ${L}u + k); let r = vec3f(F[o], F[o + 1u], F[o + 2u]); let e = -dv;
+        let dmin = min(length(e - rotOf(i) * r), length(e - rotOf(u32(j)) * r));
+        if (dmin > shr * length(r)) { I[li] = -1; continue; }
+      }
+    }
+    if (last && p.d.z > 0.0) { var nr = rest + (dist - rest) * p.d.z; if (p.v.w > 0.0) { nr = min(nr, p.v.w * (ri + pj.w)); } F[REST() + i * ${L}u + k] = nr; }   // (dug mud creeps only so far, then tears)
     if (dist > rest) { let wj = V[PREV() + u32(j)].w; corrB -= dv / dist * (dist - rest) * p.d.x * wi / (wi + wj); cntB += 1.0; }
   }
   // (averaged together, a grain held by links and moisture's pull had its contacts' friction shared out among them
@@ -297,6 +342,7 @@ fn groundH(x: f32, z: f32) -> f32 {
 // speeds from the move; the at-rest hold (slow, resting on something, not on steel, for a while)
 @compute @workgroup_size(${WG}) fn finish(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= N()) { return; }
+  if ((I[i] & 16) != 0) { V[i] = vec4f(V[PREV() + i].xyz, V[i].w); V[VEL() + i] = vec4f(0.0); return; }   // (PREV's w is the inverse mass, not the radius)
   let q = V[i]; let o = V[PREV() + i];
   var v = (q.xyz - o.xyz) / p.b.x; let sp = length(v);
   if (sp > p.g.z) { v *= p.g.z / sp; }
@@ -321,6 +367,33 @@ fn groundH(x: f32, z: f32) -> f32 {
   I[i] = (fl & 255) | (slow << 8);
   if (f32(slow) >= p.f.y) { V[i] = vec4f(o.xyz, q.w); V[VEL() + i] = vec4f(0.0); return; }
   V[VEL() + i] = vec4f(v * 0.999, 0.0);
+}
+// each grain's turn: the best-fit rotation of its bonded neighbours' offsets now against when bonded (shape matching,
+// rotation extraction after Mueller et al. 2016, warm started), so a clod tumbling whole keeps its bonds (as grains.js fitRot)
+@compute @workgroup_size(${WG}) fn fitRot(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x; if (i >= N()) { return; }
+  let sb = SB(); if (F[sb] <= 0.0) { return; }
+  let IN = u32(p.a.w); let pi = V[IN + i].xyz;
+  var A0 = vec3f(0.0); var A1 = vec3f(0.0); var A2 = vec3f(0.0); var cnt = 0.0;
+  for (var k = 0u; k < ${L}u; k++) {
+    let raw = I[LINKS() + i * ${L}u + k]; if (raw < 0) { continue; }
+    let e = V[IN + u32(raw & 0x3FFFFFFF)].xyz - pi; let o = RVB() + 3u * (i * ${L}u + k);
+    A0 += e * F[o]; A1 += e * F[o + 1u]; A2 += e * F[o + 2u]; cnt += 1.0;
+  }
+  F[CB() + i] = cnt;
+  if (cnt < 3.0) { return; }
+  let qo = QB() + 4u * i; var q = vec4f(F[qo], F[qo + 1u], F[qo + 2u], F[qo + 3u]);
+  for (var it = 0; it < 4; it++) {
+    let w = q.x; let x = q.y; let y = q.z; let z = q.w;
+    let c0 = vec3f(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y));
+    let c1 = vec3f(2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x));
+    let c2 = vec3f(2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y));
+    let om = (cross(c0, A0) + cross(c1, A1) + cross(c2, A2)) / (abs(dot(c0, A0) + dot(c1, A1) + dot(c2, A2)) + 1e-9);
+    let an = length(om); if (an < 1e-7) { break; }
+    let h = sin(an * 0.5) / an; let tw = cos(an * 0.5); let t = om * h;
+    q = normalize(vec4f(tw * w - t.x * x - t.y * y - t.z * z, tw * x + t.x * w + t.y * z - t.z * y, tw * y - t.x * z + t.y * w + t.z * x, tw * z + t.x * y - t.y * x + t.z * w));
+  }
+  F[qo] = q.x; F[qo + 1u] = q.y; F[qo + 2u] = q.z; F[qo + 3u] = q.w;
 }
 // mud's thickness: touching grains move more alike
 @compute @workgroup_size(${WG}) fn thicken(@builtin(global_invocation_id) id: vec3u) {
@@ -350,17 +423,33 @@ export function gpuPrograms(dev) {
       ...[1, 2, 3, 4].map((b) => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } })),
     ] });
     const pl = dev.createPipelineLayout({ bindGroupLayouts: [layout] }), pipe = {};
-    for (const e of ['integrate', 'clearCells', 'bin', 'gather', 'unOverlap', 'applyUnOverlap', 'solve', 'finish', 'thicken', 'thickened', 'park'])
+    for (const e of ['integrate', 'clearCells', 'bin', 'gather', 'unOverlap', 'applyUnOverlap', 'solve', 'finish', 'thicken', 'thickened', 'park', 'fitRot'])
       pipe[e] = dev.createComputePipeline({ layout: pl, compute: { module: mod, entryPoint: e } });
     P = { layout, pipe }; PIPES.set(dev, P);
   }
   return P;
 }
+// the same, built in the background (the game calls this while it loads): made the plain way the chip put the work off
+// until the first bucket dump and the picture stood still for 0.3 to 0.6 s there, once, on a browser's first run.
+export async function gpuProgramsReady(dev) {
+  let P = PIPES.get(dev); if (P) return P;
+  if (!dev.createComputePipelineAsync) return gpuPrograms(dev);
+  const mod = dev.createShaderModule({ code: WGSL });
+  const layout = dev.createBindGroupLayout({ entries: [
+    { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+    ...[1, 2, 3, 4].map((b) => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } })),
+  ] });
+  const pl = dev.createPipelineLayout({ bindGroupLayouts: [layout] }), pipe = {}, names = ['integrate', 'clearCells', 'bin', 'gather', 'unOverlap', 'applyUnOverlap', 'solve', 'finish', 'thicken', 'thickened', 'park', 'fitRot'];
+  const made = await Promise.all(names.map((e) => dev.createComputePipelineAsync({ layout: pl, compute: { module: mod, entryPoint: e } })));
+  if (PIPES.get(dev)) return PIPES.get(dev);
+  names.forEach((e, i) => { pipe[e] = made[i]; }); P = { layout, pipe }; PIPES.set(dev, P); return P;
+}
+const CUT = new Int32Array(L).fill(-1);
 export class GpuGrains {
   // dev: a GPUDevice; cpu: a js/grains.js Grains already loaded (loadBucket) with its clods; bk: its bucket (or null)
   // win (optional): the ground as a height window { x0, z0, D, NX, NZ, h } in place of the flat ground at y 0
   constructor(dev, cpu, bk, win = null) {
-    this.dev = dev; this.n = cpu.n; this.bk = bk; this.moist = cpu.moist || 'damp';
+    this.dev = dev; this.n = cpu.n; this.bk = bk; this.moist = cpu.moist || 'damp'; this.kx = cpu.kx || null;   // (kx: the undug ground's own numbers, js/soilblock.js BANK)
     const n = this.n; let rmax = 0; for (let i = 0; i < n; i++) rmax = Math.max(rmax, cpu.r[i]);
     this.rmax = rmax;
     let hs = 1; while (hs < 2 * n) hs <<= 1; this.hs = hs;
@@ -377,18 +466,22 @@ export class GpuGrains {
       Vd.set([cpu.vx[i], cpu.vy[i], cpu.vz[i], 0], 4 * (3 * n + i));
     }
     // I: flags | links (L a grain, -1 none) | cell items
-    const Id = new Int32Array(n + n * L + hs * K + n * NB).fill(-1); for (let i = 0; i < n; i++) Id[i] = 0;
-    const Fd = new Float32Array(n + n * L + 3 * NX * NY + 2 * outline.length + 28 * PMAX + (win ? win.NX * win.NZ : 1) + n);
+    const Id = new Int32Array(n + n * L + hs * K + n * NB).fill(-1); for (let i = 0; i < n; i++) Id[i] = cpu.held && cpu.held[i] ? 16 : 0;   // (16: held, the undug ground's rim)
+    const shear = cpu.kx && cpu.kx.shear && cpu.lrx ? cpu.kx.shear : 0; this.shear = shear;   // (dug ground: bonds also break by shear)
+    const Fd = new Float32Array(n + n * L + 3 * NX * NY + 2 * outline.length + 28 * PMAX + (win ? win.NX * win.NZ : 1) + n + 4 + (shear ? 3 * n * L + 5 * n : 0));
     this.panB = n + n * L + 3 * NX * NY + 2 * outline.length; this.hB = this.panB + 28 * PMAX; this.win = win;
     this.parkB = this.hB + (win ? win.NX * win.NZ : 1); this.parkQ = []; this.parkN = 0;
+    const SB = this.parkB + n, RV = SB + 4, QB = RV + 3 * n * L; Fd[SB] = shear;   // (as SB(), RVB(), QB() in the shader)
+    if (shear) for (let i = 0; i < n; i++) Fd[QB + 4 * i] = 1;   // (no turn yet)
     if (win) Fd.set(win.h, this.hB);
     const used = new Int32Array(n);
     for (let l = 0; l < cpu.nl; l++) {
       if (!cpu.lon[l]) continue;
-      const a = cpu.la[l], b = cpu.lb[l], r = cpu.lrest[l];
+      const a = cpu.la[l], b = cpu.lb[l], r = cpu.lrest[l], wk = cpu.lweak && cpu.lweak[l] ? 0x40000000 : 0;
       if (used[a] >= L || used[b] >= L) continue;
-      Id[n + a * L + used[a]] = b; Fd[n + a * L + used[a]] = r; used[a]++;
-      Id[n + b * L + used[b]] = a; Fd[n + b * L + used[b]] = r; used[b]++;
+      if (shear) { const ra = RV + 3 * (a * L + used[a]), rb = RV + 3 * (b * L + used[b]); Fd[ra] = cpu.lrx[l]; Fd[ra + 1] = cpu.lry[l]; Fd[ra + 2] = cpu.lrz[l]; Fd[rb] = -cpu.lrx[l]; Fd[rb + 1] = -cpu.lry[l]; Fd[rb + 2] = -cpu.lrz[l]; }
+      Id[n + a * L + used[a]] = b | wk; Fd[n + a * L + used[a]] = r; used[a]++;
+      Id[n + b * L + used[b]] = a | wk; Fd[n + b * L + used[b]] = r; used[b]++;
     }
     const MB = n + n * L;
     if (map) for (let k = 0; k < NX * NY; k++) { Fd[MB + 3 * k] = map.sd[k]; Fd[MB + 3 * k + 1] = map.gx[k]; Fd[MB + 3 * k + 2] = map.gy[k]; }
@@ -417,7 +510,7 @@ export class GpuGrains {
   setMoisture(m) { this.moist = m; }
   destroy() { for (const b of [this.V, this.I, this.F, this.C, this.read, this.ubuf]) try { if (b) b.destroy(); } catch (e) { /* gone */ } }
   uniform(s, it, bpos, bprev) {
-    const k = { ...MOIST[this.moist] }, n = this.n, h = 1 / 60 / this.sub, margin = Math.max(0.1, k.cohGap);
+    const k = { ...MOIST[this.moist], ...(this.kx || {}) }, n = this.n, h = 1 / 60 / this.sub, margin = Math.max(0.1, k.cohGap);
     // the core version's numbers are per small step at 2 a frame; with more small steps the clod links, mud's
     // thickness and wet clay's setting would act more often each second, so each is eased to the same effect a second
     // (not eased, wet hung from the bucket in long ropes), and mud's grip on steel (a force: a distance that goes as the
@@ -436,7 +529,7 @@ export class GpuGrains {
       k.linkK, k.linkBreak, k.plastic, TUNE.crush,
       k.stick, k.stickGap, k.visc, adhere,
       TUNE.sleep * GPU_TUNE.sleepK * (k.rest ?? 1) * TUNE.restK / GPU_SLEEP_R0, TUNE.still, TUNE.scale, 0,
-      0.9, this.bk ? this.bk.W / 2 : 0, 12, this.bk && this.bk.map ? 1 : 0,
+      0.9, this.bk ? this.bk.W / 2 : 0, this.vmax || 12, this.bk && this.bk.map ? 1 : 0,   // (vmax: no grain faster than this, m/s; the game's dig sets its own, js/graindig.js)
       ...bpos, ...bprev,
       this.map.x0, this.map.y0, this.map.D, this.map.NX,
       this.map.NY, OUT, it === this.iters - 1 ? 1 : 0, GPU_TUNE.relax,
@@ -444,7 +537,7 @@ export class GpuGrains {
       GPU_TUNE.sep ? 1 : 0, this.win ? this.win.NZ : 0, this.hB, this.parkN,
       ...(this.win ? [this.win.x0, this.win.z0, this.win.D, this.win.NX] : [0, 0, 1, 1]),
       ...(this.land ? [this.land, this.landAir || 0, this.landKeep ?? 1, this.restHeavy || 0] : [0, 0, 1, 0]),
-      ...(this.yawS || [0, 0]), 0, 0,
+      ...(this.yawS || [0, 0]), k.weak || 0, k.creep || 0,
     ];
   }
   ensure(count) {   // uniform blocks 256 bytes apart (the alignment every device allows)
@@ -470,7 +563,7 @@ export class GpuGrains {
       const add = (e, it, count) => list.push([e, count, this.uniform(s, it, bpos, bprev)]);
       add('integrate', -1, wg); add('clearCells', -1, wc); add('bin', -1, wg); add('gather', -1, wg);
       add('unOverlap', -1, wg); add('applyUnOverlap', -1, wg);
-      for (let it = 0; it < this.iters; it++) add('solve', it, wg);   // (an even count: the result is back in posA)
+      for (let it = 0; it < this.iters; it++) { if (this.shear && it === this.iters - 1) add('fitRot', it, wg); add('solve', it, wg); }   // (dug ground: each grain's turn, before the last pass's shear test)   // (an even count: the result is back in posA)
       add('finish', -1, wg);
       if (MOIST[this.moist].visc > 0) { add('thicken', -1, wg); add('thickened', -1, wg); }
     }
@@ -501,8 +594,17 @@ export class GpuGrains {
   ground(win, j0 = 0, j1 = win.NZ - 1) { this.win = win; this.dev.queue.writeBuffer(this.F, 4 * (this.hB + j0 * win.NX), win.h, j0 * win.NX, (j1 - j0 + 1) * win.NX); }
   // grain i leaves (merged into the game's ground) at the start of the next frame: see the park pass
   park(i) { this.parkQ.push(i); }
+  // grain i's own bonds are let go (the game's dig: dirt hanging off the lifted bucket falls as loose dirt, js/graindig.js)
+  cut(i) { this.dev.queue.writeBuffer(this.I, 4 * (this.n + i * L), CUT); }
   // wait until the last positions are read back (tests)
   async settle() { await this.dev.queue.onSubmittedWorkDone(); while (this.pending) await new Promise((r) => setTimeout(r, 1)); }
+  // read the positions as they are now (tests: the running read-back is taken when the last one is done, so after many
+  // frames at once it was up to 0.25 s old, and a picture showed the load where it had been, under the lifted bucket)
+  async readNow() {
+    await this.settle();
+    const enc = this.dev.createCommandEncoder(); enc.copyBufferToBuffer(this.V, 0, this.read, 0, this.n * 16); this.dev.queue.submit([enc.finish()]);
+    this.pending = true; await this.read.mapAsync(GPUMapMode.READ); this.pos.set(new Float32Array(this.read.getMappedRange())); this.read.unmap(); this.pending = false; this.fresh = true;
+  }
   // copy the read-back positions into a js/grains.js Grains (for drawing and measuring)
   into(g) { const P = this.pos; for (let i = 0; i < this.n; i++) { g.x[i] = P[4 * i]; g.y[i] = P[4 * i + 1]; g.z[i] = P[4 * i + 2]; } this.fresh = false; }
 }

@@ -10,8 +10,8 @@
 //   - The books: total() is the loose dirt still in grains; the game's dirtBook adds total() / SOIL.swell.
 // Drawing: crumbs while moving (js/grainlook.js makeCrumbs); settled ones merge so fast the game's own pile skin takes
 // over.
-import { Grains, TRUCK, MOIST } from './grains.js?b=4f72149024';
-import { GpuGrains } from './grainsgpu.js?b=4f72149024';
+import { Grains, TRUCK, MOIST } from './grains.js?b=37dfd1f512';
+import { GpuGrains } from './grainsgpu.js?b=37dfd1f512';
 
 const D2R = Math.PI / 180;
 // the lab truck box's steel (grains.js TruckBox, in the rear frame at tip 0, relative to the hinge): its plates set
