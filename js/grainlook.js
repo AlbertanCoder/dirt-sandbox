@@ -14,7 +14,7 @@
 //   wears the second colour (setTone: the ground's untouched top, paler than the dirt under it; creases show the dirt).
 //   cracks: nc lines of 6 numbers (x1, z1, x2, z2, half width, depth, m): grooves cut into the drawn surface where the
 //   ground's bonds have opened (drawn only: heightAt() keeps the surface without them).
-import { dirtSurface } from './dirtlook.js?b=37dfd1f512';
+import { dirtSurface } from './dirtlook.js?b=afa55b05be';
 
 const CAP = 1.3, FLAT = 0.85, UNDER = -0.12;   // a grain's cap: radius x CAP, height x FLAT; empty cells sit under the ground
 const hh = (a, b) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };

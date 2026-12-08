@@ -42,6 +42,8 @@ export function dirtSurface(THREE, mat, opt = {}) {
     uDlBigH: { value: BIG_H },
     uSoilOn: { value: soil ? soil.on : 0 },
     uDlBase: { value: opt.road ? 1 : 0 },
+    uDlRough: { value: opt.rough || 1 },   // (the crumbs' bumps and shading, times this: the dig's soft clumps, js/main.js)
+    uDlFill: { value: opt.fill || 0 },   // (light the dirt round a clump throws into its creases, as a share of the dirt's own colour)
   };
   if (opt.cull) u.uDlCull = { value: opt.cull };
   const instAt = opt.inst === 'local'
@@ -66,12 +68,12 @@ export function dirtSurface(THREE, mat, opt = {}) {
     Object.assign(sh.uniforms, u);
     const defs = (soil ? '#define DL_SOIL\n' : '') + (soil && soil.lite ? '#define DL_LITE\n' : '') + (vnorm ? '#define DL_VNORM\n' : '') + (near ? '#define DL_NEAR\n' : '');
     sh.vertexShader = defs + (at === 'position' ? '' : `attribute vec3 ${at};\n`) + 'attribute vec3 aDirt;\nvarying vec3 vDlP;\nvarying vec3 vDl;\n' +
-      (vnorm ? 'varying vec3 vDlN;\n' : '') + (opt.ao ? 'attribute float aAO;\nvarying float vDlAO;\n' : '') + (opt.cull ? 'uniform float uDlCull;\n' : '') +
-      sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n  vDlP = ${at};\n  vDl = aDirt;` + (vnorm ? '\n  vDlN = normal;' : '') + (opt.ao ? '\n  vDlAO = aAO;' : '') +
+      (vnorm ? 'varying vec3 vDlN;\n' : '') + (opt.ao ? 'attribute float aAO;\nvarying float vDlAO;\n' : '') + (opt.cull ? 'uniform float uDlCull;\n' : '') + (opt.fill ? 'varying vec4 vDlSunAt;\n' : '') +
+      (opt.fill ? sh.vertexShader.replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n  vDlSunAt = directionalShadowMatrix[ 0 ] * ( worldPosition + vec4( 0.0, ' + (opt.fillUp || 0.45).toFixed(3) + ', 0.0, 0.0 ) );\n#endif') : sh.vertexShader).replace('#include <begin_vertex>', `#include <begin_vertex>\n  vDlP = ${at};\n  vDl = aDirt;` + (vnorm ? '\n  vDlN = normal;' : '') + (opt.ao ? '\n  vDlAO = aAO;' : '') +
         (opt.inst ? instAt : '') + (opt.cull ? cullAt : ''));
-    sh.fragmentShader = defs + (opt.ao ? 'varying float vDlAO;\n' : '') + DL_HEAD + sh.fragmentShader
+    sh.fragmentShader = defs + (opt.ao ? 'varying float vDlAO;\n' : '') + (opt.fill ? 'varying vec4 vDlSunAt;\n' : '') + DL_HEAD + sh.fragmentShader
       // the sky's soft light only reaches as much of each point as the dirt round it lets through (the sun has its shadows)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>' + (opt.ao ? '\n  reflectedLight.indirectDiffuse *= vDlAO;\n  reflectedLight.indirectSpecular *= vDlAO;' : ''))
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>' + (opt.ao ? '\n  reflectedLight.indirectDiffuse *= vDlAO;\n  reflectedLight.indirectSpecular *= vDlAO;' : '') + (opt.fill ? '\n  float dlSun = 1.0;\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n  dlSun = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDlSunAt );\n#endif\n  reflectedLight.indirectDiffuse += uDlFill * mix( ' + (opt.fillShade ?? 0.45).toFixed(3) + ', 1.0, dlSun ) * diffuseColor.rgb;' : ''))
       .replace('#include <map_fragment>', '#include <map_fragment>\n  float dlH = 0.0, dlNF = 1.0, dlBase = uDlBase;\n' +
         // near a dirt grid the photo soil takes the grain picture's place (divided back out; it averages about 0.9, the photos about 1)
         '#ifdef DL_NEAR\n  vec2 dlN2 = dlNear(); dlNF = dlN2.x; dlBase = dlN2.y;\n#ifdef USE_MAP\n  diffuseColor.rgb *= mix( vec3( 1.0 ), 1.0 / max( sampledDiffuseColor.rgb, vec3( 0.2 ) ), dlNF * uSoilOn );\n#endif\n#endif\n' +
@@ -79,7 +81,7 @@ export function dirtSurface(THREE, mat, opt = {}) {
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  if ( uDlOn > 0.0 ) normal = dlPerturb( - vViewPosition, normal, vec2( dFdx( dlH ), dFdy( dlH ) ), faceDirection );');
   };
   const key = mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
-  mat.customProgramCacheKey = () => (key ? key() : '') + '|dirt|' + at + (soil ? (soil.lite ? '|soil-lite' : '|soil') : '') + (near ? '|near' : '') + (opt.ao ? '|ao' : '') + (opt.inst ? '|inst-' + opt.inst : '') + (opt.cull ? '|cull' : '');
+  mat.customProgramCacheKey = () => (key ? key() : '') + '|dirt|' + at + (soil ? (soil.lite ? '|soil-lite' : '|soil') : '') + (near ? '|near' : '') + (opt.ao ? '|ao' : '') + (opt.inst ? '|inst-' + opt.inst : '') + (opt.cull ? '|cull' : '') + (opt.fill ? '|fill' : '');
   mat.needsUpdate = true;
   return u;
 }
@@ -104,7 +106,7 @@ export function loadSoils(THREE, base = 'assets/soil/', anisotropy = 8, lite = f
 }
 
 const DL_HEAD = `
-uniform float uDlOn; uniform float uDlBigH; uniform float uDlClod; uniform float uDlCrumb; uniform float uSoilOn; uniform float uDlBase;
+uniform float uDlOn; uniform float uDlBigH; uniform float uDlClod; uniform float uDlCrumb; uniform float uSoilOn; uniform float uDlBase; uniform float uDlRough; uniform float uDlFill;
 varying vec3 vDlP; varying vec3 vDl;
 #ifdef DL_NEAR
 uniform vec4 uDlNear; uniform vec4 uDlNear2; uniform vec2 uDlNearW; uniform vec2 uDlNearRoad;
@@ -222,18 +224,18 @@ vec3 dirtLook( out float h, float nearF, float base ) {
     float wTop = loose * topS + ( 1.0 - loose ) * gS * ( 1.0 - base ), wRoad = ( 1.0 - loose ) * gS * base;
     vec4 s = dlSoil( vDlP, dpx, dpy, n, vec3( wTop, max( 0.0, 1.0 - wTop - wRoad ), wRoad ) );
     tint = mix( vec3( 1.0 ), s.rgb, uSoilOn );
-    h += s.w * uSoilOn * smoothstep( 0.0007, 0.0018, px );   // no photo bumps where a photo pixel is bigger than a screen pixel (they go blocky)
+    h += s.w * uSoilOn * uDlRough * smoothstep( 0.0007, 0.0018, px );   // no photo bumps where a photo pixel is bigger than a screen pixel (they go blocky)
   }
 #endif
   // the slow patchwork: drier, paler patches and darker damper ones a few metres across, and a wider swell of it
   float pw = dlWarpN( vec3( vDlP.xz * 0.21, 1.7 ) ).x * 0.65 + dlWarpN( vec3( vDlP.xz * 0.055, 9.1 ) ).x * 0.35;
   tint *= 0.9 + 0.2 * pw;
   // crumbs everywhere (fewer where the photo soil already gives them): packed and flat on the undug ground, rough on loose dirt
-  float S = 1.0 / uDlCrumb, fade = 1.0 - smoothstep( 0.07 * S, 0.22 * S, px ), mixC = mix( 0.45, 0.85, loose ) * mix( 1.0, 0.45, soilOn );
+  float S = 1.0 / uDlCrumb, fade = 1.0 - smoothstep( 0.07 * S, 0.22 * S, px ), mixC = min( 1.0, mix( 0.45, 0.85, loose ) * mix( 1.0, 0.45, soilOn ) * uDlRough );
   float shade = mix( 1.0, 0.885, mixC );
   if ( fade > 0.0 ) {
     vec2 l = dlLayer( vDlP * uDlCrumb * vec3( 1.0, 1.2, 1.0 ), 0.75, 0.0 );
-    h += fade * l.x * mix( 0.12, 0.4, loose ) * S * mix( 1.0, 0.5 * loose, soilOn );
+    h += fade * l.x * mix( 0.12, 0.4, loose ) * S * mix( 1.0, 0.5 * loose, soilOn ) * uDlRough;
     shade = mix( shade, mix( 1.0, ( 0.78 + 0.3 * l.x ) * ( 0.9 + 0.2 * l.y ), mixC ), fade );
   }
   // and on loose clay till, clods about the size of a fist to a brick
