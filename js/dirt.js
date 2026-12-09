@@ -146,7 +146,8 @@ export class DirtGrid {
     this.tAwake = new Uint8Array(this.ntx * this.ntz); this.tHit = new Uint8Array(this.ntx * this.ntz);
     this.tKick = new Float64Array(this.ntx * this.ntz);
     this.scanned = 0; this._actOut = this.act;
-    // trench walls (see walls()): tWall[t] = 1 when tile t changed since walls() last looked; the per-cell wall arrays
+    // trench walls (see walls()): tWall[t] = 1 when tile t changed since walls() last looked, 2 when the whole pad is to
+    // be looked at again (the first call, a reset: nothing in it changed); the per-cell wall arrays
     // (cutT, crackT, crackW, crack) are made on the first walls() call, so grids with no walls never pay for them.
     // sand: optional 0/1 mask of sand cells; wetSoil: rain, seepage or a ponded toe (both default off: none in the game yet)
     this.tWall = new Uint8Array(this.ntx * this.ntz); this.cutT = null; this.crack = null;
@@ -211,7 +212,7 @@ export class DirtGrid {
       if (b > t + 1e-3) { this.sandTop[i] = t; this.sandBot[i] = b; any = true; }
     }
     if (!any) this.sandTop = this.sandBot = null; else this.sandOn = true;
-    if (this.tWall) this.tWall.fill(1);
+    for (let t = 0; t < this.tWall.length; t++) if (!this.tWall[t]) this.tWall[t] = 2;
   }
   // how much of the bank between heights lo and hi (m) at cell i is sand (m)
   sandIn(i, lo, hi) {
@@ -580,7 +581,7 @@ export class DirtGrid {
       const n = this.n;
       this.cutT = new Float32Array(n).fill(-1); this.crackT = new Float32Array(n).fill(-1);
       this.crackW = new Uint16Array(n); if (!this.crack) this.crack = new Float32Array(n);
-      this.tCrest = new Array(this.tWall.length).fill(null); this.slabs = []; this.tWall.fill(1); this.wallCalls = 0;
+      this.tCrest = new Array(this.tWall.length).fill(null); this.slabs = []; for (let t = 0; t < this.tWall.length; t++) if (!this.tWall[t]) this.tWall[t] = 2; this.wallCalls = 0;
     }
     const { hold, tWall, tCrest, nx } = this, W = DirtGrid.WALL, P = this.wetSoil ? W.wet : W.dry;
     this.wallCalls++;
@@ -592,10 +593,20 @@ export class DirtGrid {
       const s = this.slabs.shift();
       for (const i of s.cells) if (hold[i] === s.tS) hold[i] = 1e9;
     }
-    // look again at tiles that changed: at most 16 a call (round the pad in turn), so a big dig never makes one slow call
-    const T = tWall.length; let budget = 16, t = this._tw || 0;
-    for (let k = 0; k < T && budget; k++, t = t + 1 === T ? 0 : t + 1) if (tWall[t]) { tWall[t] = 0; this._crests(t, now); budget--; }
-    this._tw = t;
+    // look again at tiles that changed: at most 16 a call (round the pad in turn; 20 with the whole-pad look below), so a big dig never makes one slow call
+    // Tiles that changed come first; the whole-pad look (2) takes what is left of the 16, 4 at least. In one queue a
+    // fresh cut waited behind the whole pad: 900 tiles at 16 a call is the game's first 28 s, and the fins a bucket's
+    // side leaves along its cut (uncut cells one wide, a cut cell either side) stood all that time as saw-teeth on the
+    // first hole's rim (cold checkers 21 to 24, 9 Dec)
+    // (each queue goes round the pad by its own place: on one shared place the whole-pad look carried it past changed
+    // tiles the 16 had not reached, and with more than 16 changed at once the same 16 were served call after call)
+    const T = tWall.length; let budget = 16;
+    for (let pass = 1; pass <= 2; pass++) {
+      let t = (pass === 1 ? this._tw : this._tw2) || 0;
+      if (pass === 2) budget = Math.max(4, budget);
+      for (let k = 0; k < T && budget; k++, t = t + 1 === T ? 0 : t + 1) if (tWall[t] === pass) { tWall[t] = 0; this._crests(t, now); budget--; }
+      if (pass === 1) this._tw = t; else this._tw2 = t;
+    }
     const lb = this._lb = loads.map((L) => {   // each load's box on the ground, to skip it quickly
       const ax = Math.abs(L.ux) * L.halfLen + Math.abs(L.uz) * L.halfWid, az = Math.abs(L.uz) * L.halfLen + Math.abs(L.ux) * L.halfWid;
       return [L.x - ax, L.x + ax, L.z - az, L.z + az];
@@ -775,7 +786,7 @@ export class DirtGrid {
   forgetWalls() {   // a reset (slide() calls this when act is set from outside): every wall is fresh, no cracks
     if (!this.cutT) return;
     this.hold.fill(1e9); this.cutT.fill(-1); this.crackT.fill(-1); this.crack.fill(0);
-    this.tCrest.fill(null); this.slabs.length = 0; this.tWall.fill(1); this._sandSeen = null;
+    this.tCrest.fill(null); this.slabs.length = 0; this.tWall.fill(2); this._sandSeen = null;
     this.dirty = { x0: 0, x1: this.nx - 1, z0: 0, z1: this.nz - 1 };   // redraw: no crack line may stay drawn on fresh ground
   }
 }
