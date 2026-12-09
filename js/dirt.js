@@ -1294,7 +1294,7 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
 // the bucket's dump as grains (js/graindump.js, wired in main.js): letGo(bucket) takes the whole load when the bucket
 // tips it out (true: taken; the bucket's load is then empty). Unset (no graphics chip): the load spills as clods
 export const BUCKETHOOK = { letGo: null, cut: null };
-export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80, r0: 0.02, r1: 0.025, pw: 1, stream: 0, spots: 1 };   // (r0, r1, pw: a crumb's radius, r0 to r0 + r1 m; pw over 1: mostly small ones, a few big. stream over 0: they leave in streams this wide, as a share of the mouth's length, from `spots` places on each side, the first the busiest, each holding a third to half a second; 0: from anywhere along the flank)
+export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80, r0: 0.02, r1: 0.025, pw: 1, stream: 0, spots: 1, out0: 0.15, out1: 0.25, burst: 0, burstN: 20 };   // (r0, r1, pw: a crumb's radius, r0 to r0 + r1 m; pw over 1: mostly small ones, a few big. stream over 0: they leave in streams this wide, as a share of the mouth's length, from `spots` places on each side, the first the busiest, each holding a third to half a second; 0: from anywhere along the flank)
 function shed(bk, clods, B, dt) {
   const was = bk.curlWas === undefined ? bk.curl : bk.curlWas; bk.curlWas = bk.curl;
   // what the load feels: the pin's acceleration in the bucket's own frame. A steady swing's pull outward is steady there
@@ -1303,7 +1303,8 @@ function shed(bk, clods, B, dt) {
   const aw = bk.aLWas || aL; bk.aLWas = aL;
   // tipping toward the dump (the mouth turned away from straight up): the pour over the lip is spill()'s, not crumbs over
   // the sides (checker: 5.8 litres a dump went over the side plates as the bucket opened)
-  if (!(bk.fill > 0) || bk.edges.mouthUp < 0.4) return;
+  if (!(bk.fill > 0)) { if (SHED.burst > 0) { bk.shedCarry = 0; bk.shedOpen = false; } return; }   // (an empty bucket starts its next load with nothing saved up for a clump)
+  if (bk.edges.mouthUp < 0.4) return;
   const heap = (bk.fill - SHED.heap * bk.struck) / bk.struck;
   if (!(heap > 0)) return;
   // curling IN only (opening it is the dump); the curl can wrap a whole turn as the mouth passes straight up on a tilted
@@ -1312,6 +1313,11 @@ function shed(bk, clods, B, dt) {
   const shake = Math.min(1, Math.max(0, dc) / dt / SHED.curl + Math.hypot(aL[0] - aw[0], aL[1] - aw[1], aL[2] - aw[2]) / dt / SHED.jerk);
   if (!(shake > 0.05)) return;
   bk.shedCarry = (bk.shedCarry || 0) + SHED.rate * Math.min(1, heap / SHED.full) * shake * dt;
+  // (SHED.burst over 0, m3: the heap's flank sloughs off in clumps. What is due is saved up until there is about that
+  // much, half to one and a half times it by the clump's own number, then let go at once; and saved up again. The
+  // same litres as the steady dribble, which read as "a tap: one fixed spot pouring single file for over a second",
+  // where real damp soil "sloughs off in an uneven clump or two and stops": both cold checkers, 9 Dec)
+  if (SHED.burst > 0 && !bk.shedOpen) { if (bk.shedCarry < SHED.burst * (0.5 + (Math.imul((bk.shedN | 0) + 1, 0x9E3779B1) >>> 0) / 4294967296)) return; bk.shedOpen = true; }
   let k = 0;
   const rr = () => { let h = Math.imul(bk.cutStep ^ 0x5bd1e995, 0x27d4eb2d) + Math.imul(++k, 0x165667b1); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h ^= h >>> 12; return (h >>> 0) / 4294967296; };
   const f0 = bk.fillTop / bk.fill, f = f0 > 0 ? Math.min(1, f0) : 0;   // the topsoil share (a bad number: none, never a broken crumb)
@@ -1322,14 +1328,14 @@ function shed(bk, clods, B, dt) {
   // fall is a ragged curtain in bursts, not one string of beads)
   const spot = (sd, j) => { let g = Math.imul(Math.floor(bk.cutStep / (32 - 9 * j)) + (sd > 0 ? 7919 : 0) + 104729 * j ^ 0x3c6ef372, 0x9e3779b1); g = Math.imul(g ^ (g >>> 15), 0x85ebca6b); g ^= g >>> 13; return 0.25 + 0.6 * ((g >>> 0) / 4294967296); };
   const which = () => { if (!(SHED.spots > 1)) return 0; const w = rr(); return w < 0.55 ? 0 : w < 0.85 || SHED.spots < 3 ? 1 : 2; };
-  for (let guard = 0; guard < 20; guard++) {
+  for (let guard = 0, gN = SHED.burst > 0 ? SHED.burstN : 20; guard < gN; guard++) {   // (SHED.burstN: a clump lets go this many crumbs a step, so it is a short shower, not one knot)
     const r = SHED.r0 + SHED.r1 * Math.pow(rr(), SHED.pw);
     let v = (4 / 3) * Math.PI * r * r * r;
     if (!(v > 1e-9)) break;   // (a bad size setting: nothing, never a NaN in the load)
-    if (v > bk.shedCarry) break;   // not a whole crumb's worth yet: keep it for the next steps
+    if (v > bk.shedCarry) { if (bk.shedOpen) { bk.shedOpen = false; bk.shedN = (bk.shedN | 0) + 1; } break; }   // not a whole crumb's worth yet: keep it for the next steps (and a clump is all out)
     v = Math.min(v, bk.fill);
     // off the heap's flank (along the mouth, a little above it), just outside a side plate, nudged outward
-    const s = rr() < 0.5 ? -1 : 1, u = rr(), t = SHED.stream > 0 ? Math.min(0.9, Math.max(0.2, spot(s, which()) + (u - 0.5) * SHED.stream)) : 0.25 + 0.6 * u, h = 0.02 + 0.12 * rr(), out = 0.15 + 0.25 * rr();
+    const s = rr() < 0.5 ? -1 : 1, u = rr(), sw = Math.min(0.7, SHED.stream), t = sw > 0 ? Math.min(0.9 - sw / 2, Math.max(0.2 + sw / 2, spot(s, which()))) + (u - 0.5) * sw : 0.25 + 0.6 * u,   /* (the stream's middle is kept clear of the mouth's ends, so a wide one does not pile up at 0.2 or 0.9) */ h = 0.02 + 0.12 * rr(), out = SHED.out0 + SHED.out1 * rr();   // (out: how fast it leaves sideways, m/s; SHED.out0 to out0 + out1)
     const q = bk.toWorld(bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t + bk.nOut[0] * h, bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t + bk.nOut[1] * h, s * (bk.halfSide + r), B);
     if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * out + jit(), vp[1] + jit(), vp[2] + ez[2] * s * out + jit(), v, v * f, v * fs)) { bk.shedCarry = 0; break; }
     bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f); bk.fillSand = Math.max(0, (bk.fillSand || 0) - v * fs); bk.shedCarry -= v;

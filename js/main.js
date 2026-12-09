@@ -2,38 +2,38 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=82c1cb5f85';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=82c1cb5f85';
-import { rigFromGltf, Excavator } from './excavator.js?b=82c1cb5f85';
-import { AutoOperator } from './operator.js?b=82c1cb5f85';
-import { Controls } from './controls.js?b=82c1cb5f85';
-import { TouchUI } from './touch.js?b=82c1cb5f85';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=82c1cb5f85';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=82c1cb5f85';
-import { makeHoses } from './hoses.js?b=82c1cb5f85';
-import { makeTracks } from './tracks.js?b=82c1cb5f85';
-import { makeTyres, RIDE } from './tyres.js?b=82c1cb5f85';
-import { cakeMud } from './grime.js?b=82c1cb5f85';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=82c1cb5f85';
-import { makeRestSkin } from './grainlook.js?b=82c1cb5f85';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=82c1cb5f85';
-import { makeBite } from './bite.js?b=82c1cb5f85';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=82c1cb5f85';
-import { makeTumble } from './tumble.js?b=82c1cb5f85';
-import { makeStreaks } from './pour.js?b=82c1cb5f85';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=82c1cb5f85';
-import { makePileSkin } from './pileskin.js?b=82c1cb5f85';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=e9d0ae07a5';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=e9d0ae07a5';
+import { rigFromGltf, Excavator } from './excavator.js?b=e9d0ae07a5';
+import { AutoOperator } from './operator.js?b=e9d0ae07a5';
+import { Controls } from './controls.js?b=e9d0ae07a5';
+import { TouchUI } from './touch.js?b=e9d0ae07a5';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=e9d0ae07a5';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=e9d0ae07a5';
+import { makeHoses } from './hoses.js?b=e9d0ae07a5';
+import { makeTracks } from './tracks.js?b=e9d0ae07a5';
+import { makeTyres, RIDE } from './tyres.js?b=e9d0ae07a5';
+import { cakeMud } from './grime.js?b=e9d0ae07a5';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=e9d0ae07a5';
+import { makeRestSkin } from './grainlook.js?b=e9d0ae07a5';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=e9d0ae07a5';
+import { makeBite } from './bite.js?b=e9d0ae07a5';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=e9d0ae07a5';
+import { makeTumble } from './tumble.js?b=e9d0ae07a5';
+import { makeStreaks } from './pour.js?b=e9d0ae07a5';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=e9d0ae07a5';
+import { makePileSkin } from './pileskin.js?b=e9d0ae07a5';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=82c1cb5f85';
-import { ExEngine, TruckEngine } from './engine.js?b=82c1cb5f85';
-import { makeSmoke, makeDust } from './smoke.js?b=82c1cb5f85';
-import { JobSite } from './jobsite.js?b=82c1cb5f85';
-import { Fleet, TRIP_S } from './fleet.js?b=82c1cb5f85';
-import { Menu } from './menu.js?b=82c1cb5f85';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=82c1cb5f85';
-import { rock, unrock, clearRock } from './rock.js?b=82c1cb5f85';
-import { repaintTrackFrames } from './trackframe.js?b=82c1cb5f85';
-import { Steel } from './collide.js?b=82c1cb5f85';
+import { Sounds } from './audio.js?b=e9d0ae07a5';
+import { ExEngine, TruckEngine } from './engine.js?b=e9d0ae07a5';
+import { makeSmoke, makeDust } from './smoke.js?b=e9d0ae07a5';
+import { JobSite } from './jobsite.js?b=e9d0ae07a5';
+import { Fleet, TRIP_S } from './fleet.js?b=e9d0ae07a5';
+import { Menu } from './menu.js?b=e9d0ae07a5';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=e9d0ae07a5';
+import { rock, unrock, clearRock } from './rock.js?b=e9d0ae07a5';
+import { repaintTrackFrames } from './trackframe.js?b=e9d0ae07a5';
+import { Steel } from './collide.js?b=e9d0ae07a5';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -960,7 +960,7 @@ function digNote(msg, ms) {
 const DIG_OLD = 'The new dig cannot run in this browser, so this is the old dig. Update the phone, or open the link on the computer.';
 if (TRY_DIG && !GT_ON) digNote(DIG_OLD, 0);
 let grainTip = null, grainDump = null, grainScoop = null, grainAcc = 0, dumpAcc = 0, scoopAcc = 0;   // (the truck's tip, the bucket's dump)
-if (GT_ON) Promise.all([import('./graintip.js?b=82c1cb5f85'), import('./grainsgpu.js?b=82c1cb5f85'), import('./graindump.js?b=82c1cb5f85'), import('./grainscoop.js?b=82c1cb5f85'), import('./graindig.js?b=82c1cb5f85')]).then(async ([gt, gg, gd, gs, gdig]) => {
+if (GT_ON) Promise.all([import('./graintip.js?b=e9d0ae07a5'), import('./grainsgpu.js?b=e9d0ae07a5'), import('./graindump.js?b=e9d0ae07a5'), import('./grainscoop.js?b=e9d0ae07a5'), import('./graindig.js?b=e9d0ae07a5')]).then(async ([gt, gg, gd, gs, gdig]) => {
   const dev = await gg.gpuDevice(); if (!dev) { if (TRY_DIG) digNote(DIG_OLD, 0); return; }
   try { if (Q.get('gpwait') === '0') gg.gpuPrograms(dev); else await gg.gpuProgramsReady(dev); } catch (e) { console.warn('grains off:', e); if (TRY_DIG) digNote(DIG_OLD, 0); return; }   // (built now: the first tip or dump starts without a stall)
   if (Q.has('gtrelax')) gg.GPU_TUNE.relax = Math.min(2, Math.max(0.5, +Q.get('gtrelax') || 1.5)); if (Q.has('gtiters')) gg.GPU_TUNE.iters = Math.min(32, Math.max(2, +Q.get('gtiters') || 8)); if (Q.has('gtsub')) gg.GPU_TUNE.sub = Math.min(8, Math.max(0, Math.round(+Q.get('gtsub')) || 0));   // (tests: the chip solver's settings)
@@ -1136,7 +1136,15 @@ if (SOFT_ON) { const sd = Math.min(3, Math.max(1, +Q.get('gdsd') || (LITE || TOU
 // smaller again: the smaller of the two. Drawing only. ?gdleftsize=1&gdlefttone=1 as before.
 let LEFT_TONE = Q.has('gdlefttone') ? Math.min(1.5, Math.max(0.2, +Q.get('gdlefttone') || 1)) : 0.7, LEFT_SIZE = Q.has('gdleftsize') ? Math.min(1, Math.max(0.2, +Q.get('gdleftsize') || 1)) : 0.5;
 const LEFT_CRUMBLE = Q.has('gdcrumblet') ? Math.max(0.02, +Q.get('gdcrumblet') || 0.25) : 0.25, LEFT_REST = Q.has('gdcrumbleat') ? Math.max(0, +Q.get('gdcrumbleat') || 0) : 0.2, M3 = [0, 1, 2, 4, 5, 6, 8, 9, 10];   // (LEFT_REST: slow for this long, seconds, before it starts: at 0.05 the ground just broken ahead of the teeth could start, the code check)
-const LEFT_SUNK = Q.has('gdsunk') ? +Q.get('gdsunk') : -0.3, LEFT_DOWN = Q.has('gdleftdown') ? +Q.get('gdleftdown') : 1.2, LEFT_AIR = 0.4, LEFT_BURY = 0.06, LEFT_AO = Q.has('gdleftao') ? +Q.get('gdleftao') : 0.85, LEFT_EDGE = Q.has('gdleftedge') ? +Q.get('gdleftedge') : 0.1, LEFT_CELL = Q.has('gdleftcell') ? +Q.get('gdleftcell') : 0.1, LEFT_SD = Q.has('gdleftsd') ? +Q.get('gdleftsd') : 1, LEFT_ON = SOFT_ON && HOLE_ON && Q.get('gdleft') !== '0', LEFT_MAX = LEFT_ON ? (LITE || TOUCH ? 900 : 2400) : 0, LEFT_CRUMBS = Q.has('gdleftcrumbs') ? Math.min(SOFT_CRUMBS, Math.max(0, Math.round(+Q.get('gdleftcrumbs')))) : SOFT_CRUMBS, leftCr = new Array(SOFT_CRUMBS).fill(0);
+// FEWER LUMPS, BEDDED DEEPER: TRIED 9 Dec, LEFT OFF. One lump in every 10 cm square, a third sunk, the heap is "a
+// stack of separate same-size round stones, river cobbles" (cold checkers 113 to 118). On one frozen run half the lumps
+// bedded deeper won with both (57 and 60 against 38 and 46; a quarter "putty with potatoes on it"; mixed sizes with all
+// of them "boulders"). But on FILM it lost with both (56 v 63, 59 v 66): "the lumpy loose dirt on the floor flattens
+// into a smooth ochre skin with nothing touching it", "a bare smooth skin with pebbles sprinkled on it: two materials".
+// The pieces that leave no lump vanish as they go into the ground, and the ground between lumps is too smooth to
+// stand on its own. The lumps are not the fault to cure: the bed between them is. ?gdleftkeep=0.5&gdsunk=-0.7: the try.
+const LEFT_KEEP = Q.has('gdleftkeep') ? Math.min(1, Math.max(0.05, +Q.get('gdleftkeep') || 1)) : 1;
+let LEFT_SUNK = Q.has('gdsunk') ? +Q.get('gdsunk') : -0.3; const LEFT_DOWN = Q.has('gdleftdown') ? +Q.get('gdleftdown') : 1.2, LEFT_AIR = 0.4, LEFT_BURY = 0.06, LEFT_AO = Q.has('gdleftao') ? +Q.get('gdleftao') : 0.85, LEFT_EDGE = Q.has('gdleftedge') ? +Q.get('gdleftedge') : 0.1, LEFT_CELL = Q.has('gdleftcell') ? +Q.get('gdleftcell') : 0.1, LEFT_SD = Q.has('gdleftsd') ? +Q.get('gdleftsd') : 1, LEFT_ON = SOFT_ON && HOLE_ON && Q.get('gdleft') !== '0', LEFT_MAX = LEFT_ON ? (LITE || TOUCH ? 900 : 2400) : 0, LEFT_CRUMBS = Q.has('gdleftcrumbs') ? Math.min(SOFT_CRUMBS, Math.max(0, Math.round(+Q.get('gdleftcrumbs')))) : SOFT_CRUMBS, leftCr = new Array(SOFT_CRUMBS).fill(0);
 const left = LEFT_ON ? { hi: 0, live: 0, old: 0, scan: 0, tKeep: -9, fr: 0, ks: null, ksG: null, off: false, tv: new Float64Array(LEFT_MAX), free: [], at: new Map(), on: new Uint8Array(LEFT_MAX), x: new Float32Array(LEFT_MAX), y: new Float32Array(LEFT_MAX), z: new Float32Array(LEFT_MAX), r: new Float32Array(LEFT_MAX), h0: new Float32Array(LEFT_MAX),
   key: new Float64Array(LEFT_MAX), sh: new Float32Array(LEFT_MAX), cm: new Uint8Array(LEFT_MAX), cs: new Int32Array(LEFT_MAX), chi: [0, 0], cfree: [[], []],
   meshes: [[4, 1], [5, 1], [6, LEFT_CRUMBS]].map(([k, per]) => {   // (the grains' own two clump shapes and their crumbs)
@@ -1209,7 +1217,9 @@ function leaveLump(gt, i, x, y, z) {
   const cl = gt.cp && (LEFT_SIZE < 1 || LEFT_TONE !== 1) ? gt.cp[i] : 1, cr0 = cl * cl * (3 - 2 * cl), sz0 = Math.min(gk, 1 - (1 - LEFT_SIZE) * cr0); f *= sz0;   // (as small as it is drawn now)
   const h = grid.heightAt(x, z);
   if (!(f > 0.05) || grid.gap(x, z) > 0 || y - h > LEFT_AIR || leftEdge(x, z, h)) return;   // (off the dig's own ground: the old way. LEFT_AIR: put away in the air, as when the bucket could not take it: its dirt lands below, no lump hangs there)
-  const key = Math.floor(x / LEFT_CELL) * 65536 + Math.floor(z / LEFT_CELL), was = left.at.get(key);
+  const kx = Math.floor(x / LEFT_CELL), kz = Math.floor(z / LEFT_CELL), key = kx * 65536 + kz;
+  if (LEFT_KEEP < 1) { let hh = Math.imul(kx, 0x9E3779B1) ^ Math.imul(kz, 0x85EBCA6B); hh ^= hh >>> 15; hh = Math.imul(hh, 0x2C1B3C6D); hh ^= hh >>> 12; if ((hh >>> 0) / 4294967296 >= LEFT_KEEP) return; }   // (this square keeps none: its dirt is in the ground as loose dirt all the same)
+  const was = left.at.get(key);
   if (was !== undefined) { if (left.y[was] > y) return; leftDrop(was); }   // (the piece under it: never seen again)
   if (left.live >= LEFT_MAX) { while (!left.on[left.old]) left.old = (left.old + 1) % LEFT_MAX; leftDrop(left.old); left.old = (left.old + 1) % LEFT_MAX; }   // (all in use: an old one goes, the slots in turn)
   const j = left.free.length ? left.free.pop() : left.hi++; left.on[j] = 1; left.live++; left.key[j] = key; left.at.set(key, j);
@@ -1385,7 +1395,21 @@ const CRUMB_STAY = SHED_SOFT && Q.get('gdstay') !== '0';
 // (how light a lying crumb is drawn, times its colour in the air: small flat pieces with no shadow of their own read
 // near black on the pale ground, "pepper on a sheet, not crumbs of the same brown soil", both cold checkers. ?gdstayc=)
 let CRUMB_LIE = Q.has('gdstayc') ? Math.max(0.5, Math.min(8, +Q.get('gdstayc') || 1)) : 2.9, _plateK = 1;   // (ranked blind, 9 Dec: 1 "black specks" 44/45, 1.6 52/56, 2.3 60/68 and 50/55, 3.2 68/68 "a shade pale on the rim", 4.5 "limestone chips" 40/48)
-if (SHED_SOFT) { const a = (Q.get('gdshedr') || '0.008,0.034,3,0.1,1').split(',').map(Number); SHED.r0 = a[0] > 0.002 ? a[0] : 0.008; SHED.r1 = a[1] >= 0 ? a[1] : 0.034; SHED.pw = a[2] > 0 ? a[2] : 1; SHED.stream = a[3] > 0 ? a[3] : 0; SHED.spots = a[4] >= 1 ? Math.min(3, Math.round(a[4])) : 1; }   // (r0, r1, pw, stream, spots. ?gdshedr=0.012,0.018,1,0: the first try, all pea-size, from anywhere along the flank; 0.008,0.034,3,0.14,3: three uneven streams a side, which split its blind pair against the one stream: "pepper over the whole plate" against "a string of beads")
+if (SHED_SOFT) { const a = (Q.get('gdshedr') || '0.008,0.034,3,0.35,1').split(',').map(Number); SHED.r0 = a[0] > 0.002 ? a[0] : 0.008; SHED.r1 = a[1] >= 0 ? a[1] : 0.034; SHED.pw = a[2] > 0 ? a[2] : 1; SHED.stream = a[3] > 0 ? a[3] : 0; SHED.spots = a[4] >= 1 ? Math.min(3, Math.round(a[4])) : 1; }
+// IN CLUMPS, THROWN CLEAR OF THE PLATE (9 Dec, the first cold look at the curl from the side, checkers 121, 122: "a
+// string of round beads clinging to the vertical side plate for 1.5 seconds; no frame with that in it could be taken
+// for real"). The crumbs left at 0.15 to 0.4 m/s sideways, so they fell down the plate's face, and steadily, from one
+// spot. Now: (1) they leave at 0.5 to 1.2 m/s (SHED.out0, out1; ranked blind on film 66 and 68 against 54 and 58; three
+// streams 64, 51; none at all 60, 64: "a tap from one fixed spot for over a second"); (2) what is due is saved up and
+// let go as a clump of about 4 litres (SHED.burst; 68 and 62 against the steady pour's 56 and 50; 2 litres 60, 60:
+// "rocks dropped one at a time like a metronome"); (3) a clump leaves along a third of the mouth, not a tenth
+// (SHED.stream 0.35), all at once (55 and 66: "a clod breaking off the heap, the nearest to damp soil"; let go 5 crumbs
+// a step it was "thrown gravel, pepper on the steel", 50 and 49, and a tenth wide "a tap" again, 62 and 50). The same
+// litres leave the load. Still named: "a tight bunch of same-size sharp stones with nothing fine behind it".
+// ?gdshedr=0.008,0.034,3,0.1,1&gdshedout=0.15,0.25&gdshedburst=0: as before
+if (SHED_SOFT) { SHED.out0 = 0.5; SHED.out1 = 0.7; SHED.burst = 0.004; SHED.burstN = 20; }
+if (SHED_SOFT && Q.has('gdshedburst')) { const a = Q.get('gdshedburst').split(',').map(Number); SHED.burst = Math.max(0, Math.min(0.01, a[0] / 1000 || 0)); if (a[1] >= 1) SHED.burstN = Math.min(20, Math.round(a[1])); }   // (?gdshedburst=litres: the crumbs leave in clumps of about this much; tests)
+if (SHED_SOFT && Q.has('gdshedout')) { const a = Q.get('gdshedout').split(',').map(Number); if (a[0] >= 0 && a[0] <= 3) SHED.out0 = a[0]; if (a[1] >= 0 && a[1] <= 3) SHED.out1 = a[1]; }   // (?gdshedout=lo,span: how fast a crumb leaves the side plate sideways, m/s; tests)   // (r0, r1, pw, stream, spots. ?gdshedr=0.012,0.018,1,0: the first try, all pea-size, from anywhere along the flank; 0.008,0.034,3,0.14,3: three uneven streams a side, which split its blind pair against the one stream: "pepper over the whole plate" against "a string of beads")
 // The finest of them (under CRUMB_NS, 0.05 litres: 2.3 cm) throw no shadow: the shadow map cannot hold a 2 cm crumb, it
 // drew each as a soft dark blob bigger than the crumb on the bucket's side; they go in lists of their own that cast
 // none. The few clods among them keep theirs (with no shadow at all the fall read as "pasted on", "confetti": the
@@ -2480,12 +2504,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=82c1cb5f85`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=e9d0ae07a5`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=82c1cb5f85`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=e9d0ae07a5`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=82c1cb5f85`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=82c1cb5f85`), loadGlb(`./assets/${files.rocktruck}?b=82c1cb5f85`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=e9d0ae07a5`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=e9d0ae07a5`), loadGlb(`./assets/${files.rocktruck}?b=e9d0ae07a5`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) { if (grainScoop) grainScoop.flush(); bucket = new Bucket(bucketProfile(gameData.bucket_interior)); if (grainDump) grainDump.shell(bucket.prof); if (grainScoop) grainScoop.shell(bucket.prof); }
@@ -2953,9 +2977,9 @@ window.sim = {
   digHeave() { const t = grainScoop, D = t && t.drp; return D ? { max: D.max, hidden: D.n } : null; },   // (tests: how high the drawn ground bulges over the grid just now, m, and how many let-go grains lie under it)
   tearK(a) { if (!TEAR) return null; if (a) { for (let i = 0; i < a.length && i < 10; i++) if (Number.isFinite(a[i]) && (i > 0 || a[i] >= 0.05)) TEAR[i] = a[i]; grid.dirty = { x0: 0, x1: grid.nx - 1, z0: 0, z1: grid.nz - 1 }; updateGround(); render(); } return TEAR.slice(); },   // tests only: the slabs' numbers (TEAR), redrawn at once
   rimLoose(a) { if (a) { for (const [k, i] of [['none', 0], ['d0', 1], ['d1', 2], ['back', 3]]) if (Number.isFinite(a[i])) DirtGrid.RIM[k] = a[i]; } const n = a ? grid.rimAll() : 0; if (a) { for (let k = 0; k < 120; k++) grid.slide(3); updateGround(); render(); } return [n, DirtGrid.RIM.on, DirtGrid.RIM.none, DirtGrid.RIM.d0, DirtGrid.RIM.d1, DirtGrid.RIM.back]; },   // tests only: loosen the top of every wall there is now with these numbers; how many cells changed
-  leftLook(size, tone) {   // tests only: every kept lump at once at this size (times as it fell) and tone, seated on the ground, and a redraw
-    if (!left || !(size > 0.05) || !(tone > 0.02)) return 0; LEFT_TONE = tone; LEFT_SIZE = Math.min(1, size); let n = 0;   // (it changes the two settings for the rest of the page's life)
-    for (let j = 0; j < left.hi; j++) { if (!left.on[j]) continue; n++; const f = size / left.sz[j]; if (Math.abs(f - 1) > 1e-6) { leftScale(j, f); left.sz[j] = size; } left.cr[j] = 1; leftLift(j, grid.heightAt(left.x[j], left.z[j]) + LEFT_SUNK * left.r[j] - left.y[j]); leftShade(j, Math.max(0.02, leftSky(left.x[j], left.z[j]) * tone)); }
+  leftLook(size, tone, spread, sunk, keep) {   // tests only: every kept lump at once at this size (times as it fell) and tone, seated on the ground, and a redraw
+    if (!left || !(size > 0.05) || !(tone > 0.02)) return 0; LEFT_TONE = tone; LEFT_SIZE = Math.min(1, size); if (typeof sunk === 'number') LEFT_SUNK = sunk; let n = 0;   // (spread [lo, hi, power]: each lump's own size, times `size`; sunk: LEFT_SUNK; keep: the share of lumps left lying)   // (it changes the two settings for the rest of the page's life)
+    for (let j = 0; j < left.hi; j++) { if (!left.on[j]) continue; if (keep > 0 && keep < 1 && (Math.imul(j + 7, 0x9E3779B1) >>> 0) / 4294967296 > keep) { leftDrop(j); continue; } n++; const want = size * (spread ? spread[0] + (spread[1] - spread[0]) * Math.pow((Math.imul(j + 1, 2654435761) >>> 0) / 4294967296, spread[2] || 1) : 1), f = want / left.sz[j]; if (Math.abs(f - 1) > 1e-6) { leftScale(j, f); left.sz[j] = want; } left.cr[j] = 1; leftLift(j, grid.heightAt(left.x[j], left.z[j]) + LEFT_SUNK * left.r[j] - left.y[j]); leftShade(j, Math.max(0.02, leftSky(left.x[j], left.z[j]) * tone)); }
     leftTick(); render(); return n; },
   lockCap() { return [DirtGrid.LOCK.land, DirtGrid.LOCK.cap]; },   // tests only: the stale-lock numbers in force (tan; 0 off)
   spikes() { const g = grid, nx = g.nx, L = g.loose, B = g.bank; let n = 0, worst = 0; const tall = []; for (let z = 1; z < g.nz - 1; z++) for (let x = 1; x < nx - 1; x++) { const i = z * nx + x; if (L[i] < 0.08) continue; const h = B[i] + L[i]; let k = 0, sum = 0; for (const o of [-1, 1, -nx, nx]) { const d = h - B[i + o] - L[i + o]; sum += d; if (d >= 0.07) k++; } if (k >= 3) { n++; if (sum / 4 > worst) worst = sum / 4; if (sum / 4 > 0.12 && tall.length < 40) tall.push(i); } } return [n, Math.round(worst * 100), tall]; },   // tests only: loose dirt standing as a spike on the pad (8 cm and more of it in a cell with three or four of its neighbours 7 cm and more lower): how many, the tallest (cm above its neighbours), and the cells of those over 12 cm (a nub up to about 11 cm can stand by the rules)
@@ -3072,7 +3096,8 @@ window.sim = {
   stayC(v) { if (v !== undefined) { CRUMB_LIE = Math.max(0.5, Math.min(8, +v || 1)); render(); } return CRUMB_LIE; },   // tests only: how light the lying crumbs are drawn, redrawn at once
   restCrumbs() { let n = 0; for (let j = REST_MAX; j < REST_ALL; j++) if (rest.g[j]) n++; return n; },
   restCells() { let n = 0, sum = 0, most = 0; for (let j = REST_MAX; j < REST_ALL; j++) if (rest.g[j]) n++; const N = rest.inCell; if (N) for (let i = 0; i < N.length; i++) { sum += N[i]; if (N[i] > most) most = N[i]; } return [n, sum, most, REST_STAY]; },   // tests only: lying crumbs, their cells' counts added up, the fullest cell, the ring's size   // tests only: the bucket's crumbs lying where they landed (CRUMB_STAY)
-  leftLumps() { return left ? left.live : 0; }, leftStat() { return left ? [left.live, left.hi, left.chi[0], left.chi[1], left.at.size, left.off ? 1 : 0] : null; }, digShow(v) { DIG_HIDE = !v; render(); return DIG_HIDE; }, hideKind(name, v) { const K = { face: faceLumps.meshes, bite: bite.meshes, tumble: tumble.meshes, clods: clodMeshes, plates: plateMeshes || [], lump: [lumpMesh], ll: [llMesh] }[name]; if (!K) return null; let n = 0; for (const m of K) if (m) { n += m.count ?? 1; m.visible = !!v; } render(); return [n, K.map((m) => (m && m.visible ? 1 : 0)).join('')]; },   // tests only: one kind of drawn piece shown or not, and a redraw
+  leftLumps() { return left ? left.live : 0; }, leftStat() { return left ? [left.live, left.hi, left.chi[0], left.chi[1], left.at.size, left.off ? 1 : 0] : null; }, digShow(v) { DIG_HIDE = !v; render(); return DIG_HIDE; }, groundLook(o) { const u = padPatch.mesh.userData.dirt; if (!u) return null; for (const k in (o || {})) if (u[k]) u[k].value = o[k]; render(); return ['uDlRough', 'uDlLoose', 'uDlBigH', 'uDlCrumb', 'uDlClod'].map((k) => (u[k] ? +u[k].value.toFixed(3) : null)); },   // tests only: the pad's own surface look (js/dirtlook.js uniforms), and a redraw
+  hideKind(name, v) { const K = { face: faceLumps.meshes, bite: bite.meshes, tumble: tumble.meshes, clods: clodMeshes, plates: plateMeshes || [], lump: [lumpMesh], ll: [llMesh] }[name]; if (!K) return null; let n = 0; for (const m of K) if (m) { n += m.count ?? 1; m.visible = !!v; } render(); return [n, K.map((m) => (m && m.visible ? 1 : 0)).join('')]; },   // tests only: one kind of drawn piece shown or not, and a redraw
   groundLumpK(k) { const L = groundLumps[0]; L.setK(k); L.all(); render(); return L.count(); },   // tests only: the pad's own lumps at this size (0.06 as built), and a redraw
   digPieces() { const t = grainScoop; if (!t || !t.g) return null; const g = t.g, o = { out: 0, uncrumbled: 0, slowUnder: 0, nearBucket: 0, digging: !!t.digging, list: [] }; for (let i = 0; i < g.n; i++) { if (!t.moved[i] || t.done[i] || (t.skinned && t.skinned[i]) || (t.draped && t.draped[i])) continue; o.out++; const c = t.cp ? t.cp[i] : -1, nb = t.nearBucket(g.x[i], g.y[i], g.z[i]); if (c < 1) { o.uncrumbled++; if (t.slowT[i] <= LEFT_REST) o.slowUnder++; if (nb) o.nearBucket++; if (o.list.length < 12) o.list.push([+g.x[i].toFixed(2), +g.y[i].toFixed(2), +g.z[i].toFixed(2), +t.slowT[i].toFixed(2), +c.toFixed(2), nb ? 1 : 0, +(g.y[i] - grid.heightAt(g.x[i], g.z[i])).toFixed(2)]); } } return o; },   // tests only: the dig's pieces out now, and those not crumbled yet [x, y, z, slow s, crumbled, near the bucket, height over the ground]
   leftSizes() { if (!left) return null; let n = 0, lo = 9, hi = 0, over = 0, busy = 0; for (let j = 0; j < left.hi; j++) if (left.on[j]) { n++; const v = left.sz[j]; if (v < lo) lo = v; if (v > hi) hi = v; if (left.cr[j] < 1) busy++; else if (v > LEFT_SIZE + 0.02) over++; } return [n, lo, hi, LEFT_SIZE, LEFT_TONE, over, busy]; }, /* over: done crumbling and still bigger than LEFT_SIZE; busy: still crumbling */ leftGiveUp() { if (left) left.off = true; }, leftShow(v, crumbs = v) { if (left) { left.show = !!v; left.showCrumbs = !!crumbs; left.meshes.forEach((m, k) => { if (m) m.visible = m.count > 0 && !!(k < 2 ? v : crumbs); }); } },   // tests only: the dig's leftover pieces still drawn where they lay   // tests only: lumps lying where flying clods landed
