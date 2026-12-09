@@ -27,6 +27,8 @@
 //     pattern would slide across them as they move), offset per copy by its colour so copies don't all match.
 //   opt.cull (instanced only): a copy shrinks away once it is smaller than this share of its distance (about a pixel:
 //     0.0016), so far lumps cost nothing to colour in. Not in the shadow pass, whose camera is the sun.
+//   opt.wall: [bump, dark] for a height map's steep cut faces (a hole's wall): bumps that change with height
+//     (metres) and the darker shade of a fresh cut (0..1).
 //   opt.ao: the mesh has a float attribute aAO per point (0..1, how much sky it sees past the dirt round it), which
 //     dims the sky's soft light there.
 //   Returns the uniforms ({ uDlOn: 0..1, uSoilOn: 0..1 }) so it can be turned down or off.
@@ -46,6 +48,14 @@ export function dirtSurface(THREE, mat, opt = {}) {
     uDlFill: { value: opt.fill || 0 },   // (light the dirt round a clump throws into its creases, as a share of the dirt's own colour)
   };
   if (opt.cull) u.uDlCull = { value: opt.cull };
+  // (opt.wall, [bump, dark]: a height map's steep faces. Everything on them is drawn straight down the face, column
+  // by column: the colour, the shade, the lighting's slopes, so a cut wall read as a curtain, evenly fluted and
+  // streaked, and pale. On a steep face: bumps that change with height (bump, metres) and the damp darker shade of a
+  // fresh cut (dark, 0..1). Lighting it by its true faces was tried: the wall of a trench that runs askew to the grid
+  // is a staircase of cells, and showed as light and dark slabs. The bumps bend the point normals, which on such a
+  // wall point up, not out of it, so they light far stronger than their height: the sizes were picked by eye and by
+  // cold checkers, not by measure)
+  if (opt.wall) u.uDlWall = { value: new THREE.Vector2(...opt.wall) };
   const instAt = opt.inst === 'local'
     ? '\n#ifdef USE_INSTANCING\n  vDlP = position * vec3( length( instanceMatrix[0].xyz ), length( instanceMatrix[1].xyz ), length( instanceMatrix[2].xyz ) );' +
       '\n#ifdef USE_INSTANCING_COLOR\n  vDlP += fract( instanceColor * 37.13 ) * 4.0;\n#endif\n#endif'
@@ -66,7 +76,7 @@ export function dirtSurface(THREE, mat, opt = {}) {
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(mat, sh, r);
     Object.assign(sh.uniforms, u);
-    const defs = (soil ? '#define DL_SOIL\n' : '') + (soil && soil.lite ? '#define DL_LITE\n' : '') + (vnorm ? '#define DL_VNORM\n' : '') + (near ? '#define DL_NEAR\n' : '');
+    const defs = (soil ? '#define DL_SOIL\n' : '') + (soil && soil.lite ? '#define DL_LITE\n' : '') + (vnorm ? '#define DL_VNORM\n' : '') + (near ? '#define DL_NEAR\n' : '') + (opt.wall ? '#define DL_WALL\n' : '');
     sh.vertexShader = defs + (at === 'position' ? '' : `attribute vec3 ${at};\n`) + 'attribute vec3 aDirt;\nvarying vec3 vDlP;\nvarying vec3 vDl;\n' +
       (vnorm ? 'varying vec3 vDlN;\n' : '') + (opt.ao ? 'attribute float aAO;\nvarying float vDlAO;\n' : '') + (opt.cull ? 'uniform float uDlCull;\n' : '') + (opt.fill ? 'varying vec4 vDlSunAt;\n' : '') +
       (opt.fill ? sh.vertexShader.replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n  vDlSunAt = directionalShadowMatrix[ 0 ] * ( worldPosition + vec4( 0.0, ' + (opt.fillUp || 0.45).toFixed(3) + ', 0.0, 0.0 ) );\n#endif') : sh.vertexShader).replace('#include <begin_vertex>', `#include <begin_vertex>\n  vDlP = ${at};\n  vDl = aDirt;` + (vnorm ? '\n  vDlN = normal;' : '') + (opt.ao ? '\n  vDlAO = aAO;' : '') +
@@ -81,7 +91,7 @@ export function dirtSurface(THREE, mat, opt = {}) {
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  if ( uDlOn > 0.0 ) normal = dlPerturb( - vViewPosition, normal, vec2( dFdx( dlH ), dFdy( dlH ) ), faceDirection );');
   };
   const key = mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
-  mat.customProgramCacheKey = () => (key ? key() : '') + '|dirt|' + at + (soil ? (soil.lite ? '|soil-lite' : '|soil') : '') + (near ? '|near' : '') + (opt.ao ? '|ao' : '') + (opt.inst ? '|inst-' + opt.inst : '') + (opt.cull ? '|cull' : '') + (opt.fill ? '|fill' : '');
+  mat.customProgramCacheKey = () => (key ? key() : '') + '|dirt|' + at + (soil ? (soil.lite ? '|soil-lite' : '|soil') : '') + (near ? '|near' : '') + (opt.ao ? '|ao' : '') + (opt.inst ? '|inst-' + opt.inst : '') + (opt.cull ? '|cull' : '') + (opt.fill ? '|fill' : '') + (opt.wall ? '|wall' : '');
   mat.needsUpdate = true;
   return u;
 }
@@ -107,6 +117,11 @@ export function loadSoils(THREE, base = 'assets/soil/', anisotropy = 8, lite = f
 
 const DL_HEAD = `
 uniform float uDlOn; uniform float uDlBigH; uniform float uDlClod; uniform float uDlCrumb; uniform float uSoilOn; uniform float uDlBase; uniform float uDlRough; uniform float uDlFill;
+#ifdef DL_WALL
+uniform vec2 uDlWall;
+// how steep the face under this pixel is: 0 up to about 45 degrees, 1 from about 70 (from the face itself, not the point normals)
+float dlSteep( vec3 dpx, vec3 dpy ) { vec3 c = cross( dpx, dpy ); float l = length( c ); return l > 0.0 ? 1.0 - smoothstep( 0.35, 0.7, abs( c.y ) / l ) : 0.0; }
+#endif
 varying vec3 vDlP; varying vec3 vDl;
 #ifdef DL_NEAR
 uniform vec4 uDlNear; uniform vec4 uDlNear2; uniform vec2 uDlNearW; uniform vec2 uDlNearRoad;
@@ -248,6 +263,14 @@ vec3 dirtLook( out float h, float nearF, float base ) {
     }
     shade *= mix( 1.0, sB, wBig );
   }
+#ifdef DL_WALL
+  { float st = dlSteep( dpx, dpy );
+    if ( st > 0.0 ) {
+      vec3 wn = dlWarpN( vDlP * 13.0 + 7.7 ); float wf = 1.0 - smoothstep( 0.006, 0.02, px );   // (no bumps finer than the pixels: far away they sparkle)
+      if ( wf > 0.0 ) h += uDlWall.x * st * wf * ( 0.15 * ( dlWarpN( vDlP * 4.3 + 1.9 ).x - 0.5 ) + ( wn.x - 0.5 ) + 0.6 * ( dlWarpN( vDlP * 37.0 + 3.1 ).x - 0.5 ) );
+      tint *= 1.0 - uDlWall.y * st * ( 0.8 + 0.4 * wn.y );
+    } }
+#endif
   h *= uDlOn * nearF;
   return mix( vec3( 1.0 ), shade * tint, uDlOn * nearF );
 }
