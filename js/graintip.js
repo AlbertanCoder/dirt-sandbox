@@ -10,8 +10,8 @@
 //   - The books: total() is the loose dirt still in grains; the game's dirtBook adds total() / SOIL.swell.
 // Drawing: crumbs while moving (js/grainlook.js makeCrumbs); settled ones merge so fast the game's own pile skin takes
 // over.
-import { Grains, TRUCK, MOIST } from './grains.js?b=35719cec87';
-import { GpuGrains } from './grainsgpu.js?b=35719cec87';
+import { Grains, TRUCK, MOIST } from './grains.js?b=dab4e52c30';
+import { GpuGrains } from './grainsgpu.js?b=dab4e52c30';
 
 const D2R = Math.PI / 180;
 // the lab truck box's steel (grains.js TruckBox, in the rear frame at tip 0, relative to the hinge): its plates set
@@ -225,6 +225,7 @@ export class GrainTip {
       const edge = lone ? this.heapEdge(x, z) : null, dep = edge || at;
       this.game.land(dep[0], dep[1], this.vol[i], this.top[i], this.sand[i], lone && !edge ? GRAINTIP.spread : GRAINTIP.merge * r, lone ? 1.25 * r : 0, lone ? [x, z] : null);   // (merge: 1.5 r made a heap of little cones, "an ant hill"; 6 Dec)
       this.dirty(dep[0], dep[1], GRAINTIP.merge * r + 0.1);
+      if (ok && this.game.leave) this.game.leave(this, i, x, y, z);   // (the dig's: the piece stays drawn where it lies, js/main.js leaveLump)
       this.gone(i); merged++;
     }
     // grains the merges just buried, or touching it within half a radius (a merged grain's dirt spreads under its neighbours): they merge
