@@ -13,12 +13,12 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=c63dfc67bd';
-import { GpuGrains } from './grainsgpu.js?b=c63dfc67bd';
-import { GrainTip, GRAINTIP } from './graintip.js?b=c63dfc67bd';
-import { GrainDump } from './graindump.js?b=c63dfc67bd';
-import { groundBlock } from './soilblock.js?b=c63dfc67bd';
-import { SOIL } from './dirt.js?b=c63dfc67bd';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=583d77857e';
+import { GpuGrains } from './grainsgpu.js?b=583d77857e';
+import { GrainTip, GRAINTIP } from './graintip.js?b=583d77857e';
+import { GrainDump } from './graindump.js?b=583d77857e';
+import { groundBlock } from './soilblock.js?b=583d77857e';
+import { SOIL } from './dirt.js?b=583d77857e';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -98,6 +98,7 @@ export class GrainDig extends GrainDump {
   gAt(x, z) { return this.F && this.inPit(x, z, GRAINTIP.cell) ? this.F.y0 : this.game.groundAt(x, z); }
   // while the bucket digs, dirt at rest in the block stays grains (the bucket may come back through it)
   nearSteel(x, y, z) { return super.nearSteel(x, y, z) || (this.digging && this.inPit(x, z)); }
+  nearBucket(x, y, z) { return super.nearSteel(x, y, z); }   // (the steel itself, not the whole pit while it digs: drawing, js/main.js crumbling)
   // each frame no dig is out: the bucket coming down to the ground starts one. Any part of it: a player brings it down
   // curled as often as teeth first, and with the teeth alone watched the belly went in on the old cut, no grains at all
   // (found digging by hand, dev/try_levers.mjs, 8 Dec)
@@ -236,7 +237,7 @@ export class GrainDig extends GrainDump {
     // brought over, hardly faster than the bucket digs: they find their places on the new block's grains without a pop)
     this.calm = carry && carry.length ? 20 : 0; this.gg.vmax = this.calm ? 1.5 : 7;
     this.px = Float32Array.from(g.x.subarray(0, N)); this.py = Float32Array.from(g.y.subarray(0, N)); this.pz = Float32Array.from(g.z.subarray(0, N));
-    this.slowT = new Float32Array(N); this.popLog = null; this.pops = 0; this.popsG = 0; this.fly = new Uint8Array(N); this.wasHeld = new Uint8Array(N);
+    this.slowT = new Float32Array(N); this.cp = new Float32Array(N); this.popLog = null; /* cp: how far each piece has crumbled as it came to rest, 0 to 1: drawing, js/main.js LEFT_SIZE */ this.pops = 0; this.popsG = 0; this.fly = new Uint8Array(N); this.wasHeld = new Uint8Array(N);
     this.flyN = 0; this.flyBox = 0; this.flySteel = 0; this.flyUp = 0; this.pg = new Float32Array(N).fill(y0); this.age = 0; this.winT = 0;
     this.done = new Uint8Array(N).fill(1); this.nDone = N;   // (done: not out as a grain of its own. All of them, until they move)
     this.moved = new Uint8Array(N); this.ride = new Uint8Array(N); this.rl = new Float32Array(3 * N); this.riders = 0; this.rideVol = 0; this.rideT = 0; this.pool = 0; this.lipP = null; this.wasDown = false;
@@ -249,7 +250,7 @@ export class GrainDig extends GrainDump {
     this.steps = 0; this.readAt = 0; this.lastRead = 0; this.lastFresh = 0; this.inBox = 0; this.dz0 = this.dx0 = 1e9; this.dz1 = this.dx1 = -1;
     if (carry) for (const c of carry) {
       if (c.i < 0) { this.game.land(c.x, c.z, c.vol, c.top, c.sand, GRAINTIP.merge * c.r, 0, null); continue; }   // (no room for it: into the ground where it lies)
-      const i = c.i; this.vol[i] = c.vol; this.top[i] = c.top; this.sand[i] = c.sand; this.left += c.vol; this.moved[i] = 1; this.done[i] = 0; this.nDone--; this.out++; this.slowT[i] = c.slow; this.pg[i] = this.gAt(c.x, c.z);
+      const i = c.i; this.vol[i] = c.vol; this.top[i] = c.top; this.sand[i] = c.sand; this.left += c.vol; this.moved[i] = 1; this.done[i] = 0; this.nDone--; this.out++; this.slowT[i] = c.slow; this.cp[i] = c.cp || 0; this.pg[i] = this.gAt(c.x, c.z);
     }
     this.sc.block = N0;
     return true;
@@ -462,7 +463,7 @@ export class GrainDig extends GrainDump {
     }
     this.vol[i] = v; this.top[i] = t; this.sand[i] = s; this.left += v; this.sc.cut += v; this.sc.grains++;
     this.moved[i] = 1; this.done[i] = 0; this.nDone--; this.out++;
-    this.px[i] = g.x[i]; this.py[i] = g.y[i]; this.pz[i] = g.z[i]; this.slowT[i] = 0; this.wasHeld[i] = 0; this.pg[i] = this.gAt(g.x[i], g.z[i]);
+    this.px[i] = g.x[i]; this.py[i] = g.y[i]; this.pz[i] = g.z[i]; this.slowT[i] = 0; this.cp[i] = 0; this.wasHeld[i] = 0; this.pg[i] = this.gAt(g.x[i], g.z[i]);
   }
   gone(i) { super.gone(i); this.out--; }
   // FIRM GROUND LEFT STANDING ALONE CRUMBLES. A piece of the ground the bucket never pushed far enough stays ground,
@@ -665,7 +666,7 @@ export class GrainDig extends GrainDump {
       // dirt slid in over it and it was shoved up through that, 20 cm in a blink)
       const u = (x - L[0]) * cy - (z - L[2]) * sy, d = Math.hypot(x - L[0], z - L[2]);
       if (!(d < 1.0 || (d < 2.2 && (away ? u > -0.8 : u < 0.8)) || this.where(x, y, z).held)) continue;
-      carry.push({ x, y, z, r: g.r[i], vol: this.vol[i], top: this.top[i], sand: this.sand[i], st: this.shareTop[i], ss: this.shareSand[i], slow: this.slowT[i], i: -1 });
+      carry.push({ x, y, z, r: g.r[i], vol: this.vol[i], top: this.top[i], sand: this.sand[i], st: this.shareTop[i], ss: this.shareSand[i], slow: this.slowT[i], cp: this.cp[i], i: -1 });
       this.left -= this.vol[i]; this.done[i] = 1; this.nDone++; this.out--;
     }
     this.all = true; const m = GrainTip.prototype.look.call(this, false); this.all = false;   // (the rest: into the ground where it lies)
