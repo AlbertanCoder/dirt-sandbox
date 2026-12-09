@@ -6,9 +6,9 @@
 // when it curls back up go back into its load (wet dirt sticks: the chip's mud grip holds some in).
 // Everything about merging, popcorn and lone grains is the truck tip's (js/graintip.js); this file changes its hooks:
 // where the steel is, the ground the chip sees (a truck box's dirt counts as ground there) and where a grain merges.
-import { Grains, ShellBucket, MOIST } from './grains.js?b=18bba6a9b1';
-import { GpuGrains } from './grainsgpu.js?b=18bba6a9b1';
-import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=18bba6a9b1';
+import { Grains, ShellBucket, MOIST } from './grains.js?b=1dec8ecd60';
+import { GpuGrains } from './grainsgpu.js?b=1dec8ecd60';
+import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=1dec8ecd60';
 
 const D2R = Math.PI / 180;
 // window: the ground the chip sees, a square this many metres round the bucket; maxAge: every grain merged by then;

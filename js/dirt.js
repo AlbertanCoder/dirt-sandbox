@@ -150,7 +150,7 @@ export class DirtGrid {
     // be looked at again (the first call, a reset: nothing in it changed); the per-cell wall arrays
     // (cutT, crackT, crackW, crack) are made on the first walls() call, so grids with no walls never pay for them.
     // sand: optional 0/1 mask of sand cells; wetSoil: rain, seepage or a ponded toe (both default off: none in the game yet)
-    this.tWall = new Uint8Array(this.ntx * this.ntz); this.cutT = null; this.crack = null;
+    this.tWall = new Uint8Array(this.ntx * this.ntz); this.cutT = null; this.crack = null; this.rimD = null;
     this.sand = null; this.wetSoil = false; this.wallSeed = 7;
     // a sand pocket at depth (setSand): per cell the depth below the original ground where sand starts and ends (m;
     // null = none on this grid)
@@ -225,6 +225,7 @@ export class DirtGrid {
 
   // add loose dirt (loose m3) to one cell
   addLoose(i, vol, topVol, sandVol = 0) {
+    if (DirtGrid.LOCK.land > 0 && this.lstand[i] > DirtGrid.LOCK.land) this.lstand[i] = 0;
     this.loose[i] += vol / this.A;
     this.ltop[i] += topVol / this.A;
     if (sandVol) { this.lsand[i] += sandVol / this.A; this.sandOn = true; }
@@ -257,6 +258,7 @@ export class DirtGrid {
     }
     for (let k = 0; k < W.length; k += 2) {
       const i = W[k], f = W[k + 1] / sw;
+      if (DirtGrid.LOCK.land > 0 && this.lstand[i] > DirtGrid.LOCK.land) this.lstand[i] = 0;
       this.loose[i] += vol * f / this.A;
       this.ltop[i] += topVol * f / this.A;
       if (sandVol) this.lsand[i] += sandVol * f / this.A;
@@ -327,6 +329,7 @@ export class DirtGrid {
     const { nx, nz, bank, loose, ltop, lsand, orig, wet, dL, dB, dT, dS, nb, exL, exB, hold, solid, rigid, ntx, ntz, tAwake, tHit, tKick, lstand, lset, lrunT, lmv, dM, tRun } = this;
     const SD = this.sandOn;   // sand in this grid: keep count of the loose sand as it moves
     const RELAX = 0.45, RATE = SOIL.runShare, MINFILM = SOIL.minFilm, exB2 = this.exB2, NX = this.nbX, NZ = this.nbZ, ND = this.nbD, ID = this.nbI, dx = this.dx, IG = 1 / (8 * dx), hn = this.hn, EPS = 2e-4, sw = SOIL.swell, topD = SOIL.topsoilDepth, off = this.tiltK ? this.offX : null, SLEEP = 1e-3;
+    const CAP = DirtGrid.LOCK.cap;
     this.moved = 0; this.scanned = 0;
     if (this.act !== this._actOut) {   // act was set from outside (a reset to 'all at rest'): start again from it
       tAwake.fill(0); this.forgetWalls(); const r = this.act; this.wakeCells(r.x0, r.z0, r.x1, r.z1);
@@ -378,7 +381,8 @@ export class DirtGrid {
           }
           const tD = lrunT[i];
           // past its standing angle: what is above its stopping angle breaks loose
-          if (hasL && slope > lstand[i] + EPS / dx) {
+          // (a lock steeper than LOCK.cap holds only dirt that cannot leave: a film, or a spot with nothing lower beside it)
+          if (hasL && slope > (CAP > 0 && lstand[i] > CAP && tMax > 0 && li >= MINFILM ? CAP : lstand[i]) + EPS / dx) {
             const c = Math.min(li, (slope - lset[i]) * dx);
             if (c > lmv[i] + 1e-7) { if (!(lmv[i] > 0)) this._looseGo(i, x, z); lmv[i] = c; tHit[t] = 1; }
           }
@@ -569,6 +573,25 @@ export class DirtGrid {
     fin: { drop: 0.15, slender: 1, reach: 16 },
   };
   static OX = [1, -1, 0, 0]; static OZ = [0, 0, 1, -1];
+  // THE TOP OF A FRESH WALL CRUMBLES (RIM, off unless a game switches it on). A bucket does not leave a ruler line
+  // between untouched ground and a cut face: the ground along the top of the cut is broken, a strip about a tooth
+  // wide, some of it fallen in, some lying loose on the edge ("a ragged darker lip with crumbs on it", both cold
+  // film checkers, 9 Dec). When a cell first becomes the top of a wall, a few cm of its firm ground are loosened where
+  // it stands (none for `none` of the cells, else d0 to d1 m, mostly shallow), and of the cell behind it (`back` of
+  // them, shallower). The loose dirt on the edge cell slides into the hole by the usual rule; behind it, it lies.
+  // Dirt is kept exactly (removeTop, addLoose). Each cell once (rimD: how deep it has been loosened).
+  // A STALE LOCK. Loose dirt that stops is locked to stand at least as steep as it lies at that moment (_roll's floor),
+  // so it does not let go again at once. A spot that stopped while it lay near upright (a film on a tooth of firm
+  // ground, the foot of a face) kept that lock, 80 degrees and more, and dirt that landed on it later stood there as a
+  // column 20 cm tall in one 5 cm cell for good: "thin dark spikes like grass blades", "a shark fin" (cold checkers, 9 Dec;
+  // measured: lstand 7.03 under 22 cm of loose dirt, neighbours 27 cm lower). cap (tan): a lock steeper than this holds
+  // only dirt that cannot leave (a film thinner than minFilm, or a spot with nothing lower beside it); with more than a
+  // film on it and somewhere lower to go, the spot lets go as if locked at cap. (Capping the lock itself in _roll cured
+  // the spikes too, but a film on any crest then let go and stopped again every pass for good: its tile never slept;
+  // the code check, 9 Dec.) land (tan, a try, off): dirt arriving on a spot locked steeper than this draws its angles
+  // afresh: cured them too, but a tipped heap oozed a litre in its second second (dev/test_slides line 2). 0: off.
+  static LOCK = { land: 0, cap: Math.tan(60 * Math.PI / 180) };   // (cap at 60 degrees: 12 spikes up to 24 cm tall after the first bite, then none; at 70 two came back; 9 Dec. ?gdlock=0,0 as before)
+  static RIM = { on: false, none: 0.3, d0: 0.012, d1: 0.045, back: 0.6 };
   static h3(a, b, c) {   // repeatable 0-1 hash of three integers
     let t = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c + 1, 2246822519);
     t = Math.imul(t ^ (t >>> 13), 1274126177); t ^= t >>> 16;
@@ -646,10 +669,33 @@ export class DirtGrid {
       }
       const xb = x - OX[dir], zb = z - OZ[dir];
       if (xb >= 0 && zb >= 0 && xb < nx && zb < nz) { const jb = zb * nx + xb; if (hold[jb] > 1e8 && bank[jb] - b - loose[i] > lim) continue; }
-      if (cutT[i] < 0) { const jf = i + OX[dir] + OZ[dir] * nx; cutT[i] = cutT[jf] >= 0 ? cutT[jf] : now; }
+      if (cutT[i] < 0) { const jf = i + OX[dir] + OZ[dir] * nx; cutT[i] = cutT[jf] >= 0 ? cutT[jf] : now; if (DirtGrid.RIM.on) this._rimLoose(i, x, z, dir); }
       (list || (list = [])).push(i * 4 + dir);
     }
     this.tCrest[t] = list;
+  }
+
+  // (RIM above) the top cell of a fresh wall, and the one behind it, lose a little firm ground to loose dirt in place
+  _rimLoose(i, x, z, dir) {
+    const K = DirtGrid.RIM, H = DirtGrid.h3, sd = this.wallSeed, h = H(i, 0x51ed, sd + 9);
+    if (h >= K.none) { const u = (h - K.none) / (1 - K.none); this._rimTake(i, K.d0 + (K.d1 - K.d0) * u * u); }
+    const xb = x - DirtGrid.OX[dir], zb = z - DirtGrid.OZ[dir];
+    if (xb >= 0 && zb >= 0 && xb < this.nx && zb < this.nz) { const jb = zb * this.nx + xb, hb = H(jb, 0x2f3b, sd + 9); if (hb < K.back) this._rimTake(jb, 0.7 * (K.d0 + (K.d1 - K.d0) * (hb / K.back) ** 2)); }
+  }
+  _rimTake(i, D) {
+    if (!this.rimD) this.rimD = new Float32Array(this.n);
+    const more = D - this.rimD[i];
+    if (!(more > 0.002) || this.loose[i] > 0.02 || !(this.hold[i] > 1e8) || (this.solid && this.solid[i])) return;
+    const out = this._ro || (this._ro = {});
+    this.removeTop(i, more, out); this.addLoose(i, out.loose, out.top, out.sand); this.rimD[i] = D;
+  }
+  // tests only: the same for every wall top there is now (stronger numbers later add only the difference)
+  rimAll() {
+    if (!this.cutT) return 0;
+    let n = 0; const was = this.rimD ? this.rimD.slice() : null;
+    for (let t = 0; t < this.tCrest.length; t++) { const L = this.tCrest[t]; if (L) for (const c of L) { const i = c >> 2; this._rimLoose(i, i % this.nx, (i / this.nx) | 0, c & 3); } }
+    if (this.rimD) for (let i = 0; i < this.n; i++) if (this.rimD[i] > (was ? was[i] : 0)) n++;
+    return n;
   }
 
   // is cell i (standing till) part of a fin or spire: along x or z through it
@@ -783,7 +829,7 @@ export class DirtGrid {
     this.wakeCells(Math.min(xa, xc) - 1, Math.min(za, zc) - 1, Math.max(xa, xc) + 1, Math.max(za, zc) + 1);
   }
 
-  forgetWalls() {   // a reset (slide() calls this when act is set from outside): every wall is fresh, no cracks
+  forgetWalls() { this.rimD = null;   // a reset (slide() calls this when act is set from outside): every wall is fresh, no cracks
     if (!this.cutT) return;
     this.hold.fill(1e9); this.cutT.fill(-1); this.crackT.fill(-1); this.crack.fill(0);
     this.tCrest.fill(null); this.slabs.length = 0; this.tWall.fill(2); this._sandSeen = null;
