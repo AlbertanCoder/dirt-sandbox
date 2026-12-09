@@ -2,38 +2,38 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=ab7e8ec574';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=ab7e8ec574';
-import { rigFromGltf, Excavator } from './excavator.js?b=ab7e8ec574';
-import { AutoOperator } from './operator.js?b=ab7e8ec574';
-import { Controls } from './controls.js?b=ab7e8ec574';
-import { TouchUI } from './touch.js?b=ab7e8ec574';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=ab7e8ec574';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=ab7e8ec574';
-import { makeHoses } from './hoses.js?b=ab7e8ec574';
-import { makeTracks } from './tracks.js?b=ab7e8ec574';
-import { makeTyres, RIDE } from './tyres.js?b=ab7e8ec574';
-import { cakeMud } from './grime.js?b=ab7e8ec574';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=ab7e8ec574';
-import { makeRestSkin } from './grainlook.js?b=ab7e8ec574';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=ab7e8ec574';
-import { makeBite } from './bite.js?b=ab7e8ec574';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=ab7e8ec574';
-import { makeTumble } from './tumble.js?b=ab7e8ec574';
-import { makeStreaks } from './pour.js?b=ab7e8ec574';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=ab7e8ec574';
-import { makePileSkin } from './pileskin.js?b=ab7e8ec574';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=66cdbb6039';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=66cdbb6039';
+import { rigFromGltf, Excavator } from './excavator.js?b=66cdbb6039';
+import { AutoOperator } from './operator.js?b=66cdbb6039';
+import { Controls } from './controls.js?b=66cdbb6039';
+import { TouchUI } from './touch.js?b=66cdbb6039';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=66cdbb6039';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=66cdbb6039';
+import { makeHoses } from './hoses.js?b=66cdbb6039';
+import { makeTracks } from './tracks.js?b=66cdbb6039';
+import { makeTyres, RIDE } from './tyres.js?b=66cdbb6039';
+import { cakeMud } from './grime.js?b=66cdbb6039';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=66cdbb6039';
+import { makeRestSkin } from './grainlook.js?b=66cdbb6039';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=66cdbb6039';
+import { makeBite } from './bite.js?b=66cdbb6039';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=66cdbb6039';
+import { makeTumble } from './tumble.js?b=66cdbb6039';
+import { makeStreaks } from './pour.js?b=66cdbb6039';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=66cdbb6039';
+import { makePileSkin } from './pileskin.js?b=66cdbb6039';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=ab7e8ec574';
-import { ExEngine, TruckEngine } from './engine.js?b=ab7e8ec574';
-import { makeSmoke, makeDust } from './smoke.js?b=ab7e8ec574';
-import { JobSite } from './jobsite.js?b=ab7e8ec574';
-import { Fleet, TRIP_S } from './fleet.js?b=ab7e8ec574';
-import { Menu } from './menu.js?b=ab7e8ec574';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=ab7e8ec574';
-import { rock, unrock, clearRock } from './rock.js?b=ab7e8ec574';
-import { repaintTrackFrames } from './trackframe.js?b=ab7e8ec574';
-import { Steel } from './collide.js?b=ab7e8ec574';
+import { Sounds } from './audio.js?b=66cdbb6039';
+import { ExEngine, TruckEngine } from './engine.js?b=66cdbb6039';
+import { makeSmoke, makeDust } from './smoke.js?b=66cdbb6039';
+import { JobSite } from './jobsite.js?b=66cdbb6039';
+import { Fleet, TRIP_S } from './fleet.js?b=66cdbb6039';
+import { Menu } from './menu.js?b=66cdbb6039';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=66cdbb6039';
+import { rock, unrock, clearRock } from './rock.js?b=66cdbb6039';
+import { repaintTrackFrames } from './trackframe.js?b=66cdbb6039';
+import { Steel } from './collide.js?b=66cdbb6039';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -332,7 +332,25 @@ const TEAR = HOLE_ON && Q.get('gdtear') !== '0' ? (() => {
   for (let i = 0; i < u.length && i < 12; i++) { const v = u[i].trim() === '' ? NaN : Number(u[i]); if (Number.isFinite(v) && (i > 0 || v >= 0.05)) a[i] = v; }
   return a;
 })() : null;
+// The hole's rim breaks too (the eleventh change of 4b item 2; cold checkers 59, 60: "a neat box cut into a perfectly
+// flat floor, the rim a ruled line; the real rim is ragged"). Standing ground within a few cells of a drop is in
+// small pieces, and some of them have sunk toward the hole, the more the nearer the edge: bites out of the rim.
+// (A first try lifted and tilted the rim's ground as the slabs round the teeth are: first of four blind with both
+// checkers, but "a crater, ridges fanning out; the real rim stays straight, the ground beside it flat, the breakage
+// small and falling inward".) Drawing only. OFF unless ?gdrimt=1: over three blind rounds no setting beat the plain rim with both checkers at once (62 v 50 and 54 v 57 the last; "what is missing is the dark fresh soil under the edge", which is the dug dirt's colour). ?gdrimk=reach in cells, the gaps between pieces (share of
+// the slabs' gap depth), sink at the edge m, the drop that counts as an edge m, piece size m, how much of the slabs'
+// lift and tilt the rim takes (0: none), how many cells further the bigger bites reach (0: all bites alike; else
+// stretches of rim with bigger bites, stretches with hardly any), how far in from a piece's edge its bite is full
+// depth (0: square steps), how much of the drop beside it a bigger bite sinks at the very edge (0: no more than
+// the small ones' 1.6 times), how far ground that has sunk 5 cm goes to the dug dirt's colour, and no other ground
+// does (0: coloured by nearness to the edge instead)
+const TRIM = TEAR && Q.get('gdrimt') === '1' ? (() => {
+  const a = [2, 0.6, 0.08, 0.12, 0.1, 0, 3, 0, 0.4, 1], u = (Q.get('gdrimk') || '').split(',');
+  for (let i = 0; i < u.length && i < 10; i++) { const v = u[i].trim() === '' ? NaN : Number(u[i]); if (Number.isFinite(v) && v >= 0 && (i > 0 || (v >= 1 && v <= 8)) && (i !== 4 || v >= 0.05) && (i !== 6 || v <= 6)) a[i] = i && i !== 6 ? v : Math.round(v); }
+  return a;
+})() : null;
 const _tp = [0, 0, 0];
+let _rbig = false, _rd = 0;   // (the rim rule's last answer: a stretch of bigger bites; the drop beside the cell, m)
 // the slab at a point (metres): _tp[0] 0 on a gap rising to about 1 at a slab's middle, _tp[1] the slab's own number 0..1,
 // _tp[2] how far the point is along the slab's own tilt, metres (its own hash: no rand())
 function tearPlate(px, pz, S) {
@@ -348,7 +366,35 @@ function tearPlate(px, pz, S) {
 // the slab at a ground point: wavy edges, and (TEAR[8] over 0) patches of big slabs and of small ones
 function tearAt(X, Z) { tearPlate(X + 0.07 * vnoise3(X / 0.23, 0.3, Z / 0.23, 0x51f1), Z + 0.07 * vnoise3(X / 0.23, 0.7, Z / 0.23, 0x2b97), TEAR[8] > 0 && vnoise3(X / 0.45, 0.11, Z / 0.45, 0x7a3d) < 0 ? TEAR[0] * TEAR[8] : TEAR[0]); }
 let FACE = +(Q.get('face') ?? 1); const FR = 2;
+// (the cut faces' roughness, the lip's crumbling and the wall's bumps are noise on a square lattice, and the dig's
+// hole stands square on the ground's grid: along a wall the bumps came a lattice step apart, "evenly spaced upright
+// grooves", "flutes", "scallops like teeth", nearly every cold checker, 9 Dec. With the hole's look the noise is read
+// at points turned 31 degrees and bent by a wide slow noise, so no wall runs along the lattice. OFF unless ?gdfw=1:
+// blind, old against new at one frozen frame, the pair split (58 v 52 and 50 v 55) and both checkers found the
+// grooves "in the same places" in both: the grooves are not this noise. They are the wall's own line in the dig's
+// ground, which steps in and out 3 to 5 cm about every 0.3 m along the trench (measured with sim.groundAt))
+// (a trench that runs a few degrees off the ground grid has a staircase for a wall: a 5 cm step every 0.3 m or so,
+// and each step is drawn as an upright rib from lip to floor: "evenly spaced upright grooves, a curtain", nearly
+// every cold checker, 9 Dec; measured, the first bite's trench is 11 degrees off. And the dig takes the ground a grain
+// at a time, which leaves teeth in the wall's top 14 cm: two to four cells of uncut ground standing one cell into
+// the hole, each a crease from the rim down. STAIR: at a wall the drawn height is the MIDDLE one of the 2 STAIR + 1
+// points along the wall, so a tooth or a notch up to STAIR cells wide goes and a real step stays sharp; SNAP below
+// then straightens the steps. Along the wall only. Drawing only. ?gdstair=0 off, ?gdstair=cells)
+let STAIR = HOLE_ON ? (Q.has('gdstair') ? Math.max(0, Math.min(7, Math.round(+Q.get('gdstair')) || 0)) : 4) : 0;
+// (SNAP: the cure for the staircase itself. A wall's points slide sideways, up to 0.9 of a cell, onto the wall's
+// own line smoothed over SNAP cells each way along it, so a wall at an angle to the grid is drawn as one face and
+// its steps cast no upright shadow stripes. Top and foot of a wall slide together. Drawing only: heights, colours
+// and what lies on the ground are untouched. ?gdsnap=0 off, ?gdsnap=cells)
+let SNAP = HOLE_ON ? (Q.has('gdsnap') ? Math.max(0, Math.min(12, Math.round(+Q.get('gdsnap')) || 0)) : 8) : 0;
+const STAIR_STAT = [0, 0];   // (tests: wall points drawn off their own cell's height, the furthest m, at the last redraw)
+const SNAP_STAT = [0, 0, 0];   // (tests: wall points seen, slid, the largest slide m, at the last redraw)
+let FACE_WARP = HOLE_ON && Q.get('gdfw') === '1' ? 1 : 0; const _fw = [0, 0];
+function warpXZ(x, z) {
+  if (!FACE_WARP) { _fw[0] = x; _fw[1] = z; return; }
+  _fw[0] = 0.857 * x + 0.515 * z + 0.09 * vnoise3(x / 0.43, 0.21, z / 0.43, 0x5d21); _fw[1] = -0.515 * x + 0.857 * z + 0.09 * vnoise3(x / 0.43, 0.63, z / 0.43, 0x2f87);
+}
 function faceAt(x, z, s, up, dn, sl) {
+  if (FACE_WARP) { warpXZ(x, z); x = _fw[0]; z = _fw[1]; }
   let h = sl > 0.5 ? 0.06 * smooth(0.5, 1.2, sl) * (Math.abs(vnoise3(x / 0.13, s / 0.11, z / 0.13, 0x19a3)) * 1.6 - 0.5) : 0;   // a steep slope: lumpy
   if (dn > 0) h -= Math.min(dn, 0.4) * 0.7 * smooth(-0.15, 0.45, vnoise3(x / 0.16, s / 0.22, z / 0.16, 0x7c15));
   if (up > 0) h += Math.min(up, 0.3) * 0.35 * Math.abs(vnoise3(x / 0.09, s / 0.12, z / 0.09, 0x3e61));
@@ -360,6 +406,8 @@ function faceAt(x, z, s, up, dn, sl) {
 function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   // base: the undug surface colour
   const nx = g.nx, nz = g.nz, n = g.n, dx = g.dx;
   const vHash = new Float32Array(n), vStone = new Uint8Array(n);
+  const shX = HOLE_ON && g === grid ? new Float32Array(n) : null, shZ = shX ? new Float32Array(n) : null, HX = shX ? new Float32Array(nx) : null, HZ = shX ? new Float32Array(nz) : null, _snL = new Float32Array(16), _snR = new Float32Array(16), _md = new Float32Array(16); let snapUsed = false, stairUsed = false, flipUsed = false;   // (SNAP: how far a wall point is slid sideways, m; its home place)
+  const stOff = shX ? new Float32Array(n) : null;   // (STAIR: how far a wall point is drawn off its own cell's ground, m)
   for (let i = 0; i < n; i++) { vHash[i] = hash(i * 3 + 7 + seed); vStone[i] = hash(i * 5 + 11 + seed) > 0.985 ? 1 : 0; }
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), cols = new Float32Array(n * 3), uv = new Float32Array(n * 2), dl = new Float32Array(n * 3);
@@ -367,6 +415,7 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
     const i = cz * nx + cx;
     const x = cx === 0 ? X0 : cx === nx - 1 ? X1 : g.wx(cx), z = cz === 0 ? Z0 : cz === nz - 1 ? Z1 : g.wz(cz);
     pos[3 * i] = x; pos[3 * i + 2] = z; uv[2 * i] = x / 1.9; uv[2 * i + 1] = z / 1.9;
+    if (HX) { HX[cx] = x; HZ[cz] = z; }
   }
   const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
   for (let cz = 0, k = 0; cz < nz - 1; cz++) for (let cx = 0; cx < nx - 1; cx++) {
@@ -396,7 +445,18 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
     const tx = Math.max(0, Math.min(1, fx - ix)), tz = Math.max(0, Math.min(1, fz - iz)), i = iz * nx + ix;
     return (hd[i] * (1 - tx) + hd[i + 1] * tx) * (1 - tz) + (hd[i + nx] * (1 - tx) + hd[i + nx + 1] * tx) * tz;
   }
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const idxA = new THREE.BufferAttribute(idx, 1); if (shX) idxA.setUsage(THREE.DynamicDrawUsage);
+  geo.setIndex(idxA);
+  // (SNAP: a quad is cut b to c. Where a slid wall steps against that cut the step's rib would stay; such a quad is
+  // cut a to d instead: flip, one byte a quad; fq0, fq1: the quads of each row whose cut changed, till the upload)
+  const NQ = nx - 1, flip = shX ? new Uint8Array(NQ * (nz - 1)) : null, fq0 = shX ? new Int32Array(nz - 1).fill(1e9) : null, fq1 = shX ? new Int32Array(nz - 1).fill(-1) : null; let fz0 = 1e9, fz1 = -1;
+  if (shX) idxA.onUpload(() => { for (let z = Math.max(0, fz0); z <= fz1; z++) { fq0[z] = 1e9; fq1[z] = -1; } fz0 = 1e9; fz1 = -1; });
+  const cutQuad = (x, z, w) => {
+    const q = z * NQ + x; if (flip[q] === w) return;
+    const a = z * nx + x, b = a + 1, c = a + nx, d = c + 1, k = 6 * q; flip[q] = w;
+    if (w) { idx[k] = a; idx[k + 1] = c; idx[k + 2] = d; idx[k + 3] = a; idx[k + 4] = d; idx[k + 5] = b; } else { idx[k] = a; idx[k + 1] = c; idx[k + 2] = b; idx[k + 3] = b; idx[k + 4] = c; idx[k + 5] = d; }
+    if (x < fq0[z]) fq0[z] = x; if (x > fq1[z]) fq1[z] = x; if (z < fz0) fz0 = z; if (z > fz1) fz1 = z;
+  };
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3((X0 + X1) / 2, 0, (Z0 + Z1) / 2), Math.hypot(X1 - X0, Z1 - Z0) * 0.75);
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 }));
   mesh.userData.dirt = dirtSurface(THREE, mesh.material, { soil: SOILS, road: base === ROAD, ao: true, wall: WALL_LOOK, wallColor: WALL_LOOK && WALL_LOOK[2] > 0 && base === TOP ? (WALL_LOOK[3] > 0 ? TOP.clone().multiplyScalar(WALL_LOOK[3]) : TOP_LOOSE.clone()) : null, wallColorDeep: TILL.clone().multiplyScalar(1 - CUT_DARK) });   // the yard's undug ground is packed road
@@ -436,16 +496,113 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
     // a point's broken-face shape (faceAt) depends on the bank FR cells round it: redraw that much further out
     if (FACE > 0) r = { x0: Math.max(0, r.x0 - FR), x1: Math.min(nx - 1, r.x1 + FR), z0: Math.max(0, r.z0 - FR), z1: Math.min(nz - 1, r.z1 + FR) };
     const rx = FACE > 0 || !(LIP > 0 || WALL_ROUGH > 0) ? 1 : 2;   // (the lip lowers a point by its neighbours, and its neighbours' normals follow it: one more ring when nothing else widened the redraw)
-    const x0 = Math.max(0, r.x0 - rx), x1 = Math.min(nx - 1, r.x1 + rx), z0 = Math.max(0, r.z0 - rx), z1 = Math.min(nz - 1, r.z1 + rx);
+    const rxr = TRIM && g === grid ? Math.max(rx, TRIM[0] + TRIM[6] + 1) : rx;   // (the rim's slabs look TRIM[0] cells out for a drop, and their neighbours' normals follow them)
+    let x0 = Math.max(0, r.x0 - rxr), x1 = Math.min(nx - 1, r.x1 + rxr), z0 = Math.max(0, r.z0 - rxr), z1 = Math.min(nz - 1, r.z1 + rxr);
     const { bank, loose, ltop, orig, wet } = g, pr = pressed(g), gc = g.crack, lf = g.heave || null, tr = TEAR && g === grid ? g.tear || null : null, fr = FACE_LIVE && g === grid && g.fresh ? g.fresh : null;   // (no fresh field: no grain dig running, the old dig's faces are broken everywhere)   // (lf: the ground bulging over the dig's grains before it breaks, drawn only: js/graindig.js drape)   // pr: footing's pressed-ground record (track ruts)
     const ST = g.sandTop, SB = g.sandBot, LS = g.lsand;   // a sand pocket (only the pad has one)
     // (how much a cell's ground is slabs: firm ground the dig has pushed out of place and that is still at the surface,
     // bulged or not. Not the dug-out floor, not under loose dirt, not where the tracks have pressed it since)
     const tearK = tr ? (i, x, z) => { const t = tr[i]; if (!(t > 0)) return 0; const up = lf ? lf[i] : 0, L = loose[i]; if (pr && pr[i] - bank[i] - L > 0.002) return 0; const dc = up > 0.004 ? orig[i] - bank[i] - L - up : orig[i] - bank[i], e = Math.min(x, z, nx - 1 - x, nz - 1 - z); return t * (up > 0.002 ? 1 : 1 - smooth(0.004, 0.015, L)) * (1 - smooth(0.02, 0.05, dc)) * (e < 3 ? e / 3 : 1); } : null;   // (faded out over the pad's last three cells, as the relief is: the frame round the pad shares its edge points)
+    // (how near a cell of standing ground is to a drop, 1 beside it to 0 past TRIM[0] cells: along the four grid
+    // directions, the drop measured to what is drawn there, as the edge rules below do)
+    const rimK = TRIM && g === grid ? (i, x, z) => {
+      const L = loose[i]; if (L > 0.015 || (lf && lf[i] > 0.002)) return 0;
+      const b0 = bank[i], dc = orig[i] - b0; if (dc > 0.05 || (pr && pr[i] - b0 - L > 0.002)) return 0;
+      const R2 = TRIM[0] + TRIM[6], D = TRIM[3]; let n = 0;
+      for (let a = 1; a <= R2 && !n; a++) {
+        const d = Math.max(x - a >= 0 ? b0 - bkh(i - a) - loose[i - a] : 0, x + a < nx ? b0 - bkh(i + a) - loose[i + a] : 0, z - a >= 0 ? b0 - bkh(i - a * nx) - loose[i - a * nx] : 0, z + a < nz ? b0 - bkh(i + a * nx) - loose[i + a * nx] : 0);
+        if (d > D) { n = a; _rd = d; }
+      }
+      if (!n) return 0;
+      const zn = TRIM[6] > 0 ? vnoise3(pos[3 * i] / 0.5, 0.37, pos[3 * i + 2] / 0.5, 0x3c6f) : 0, R = (_rbig = TRIM[6] > 0 && zn > 0.2) ? R2 : TRIM[0];   // (stretches of rim half a metre or so long)
+      if (n > R) return 0;
+      const e = Math.min(x, z, nx - 1 - x, nz - 1 - z);
+      return (1 - (n - 1) / R) * (TRIM[6] > 0 && !_rbig ? 0.3 + 0.7 * smooth(-0.5, -0.1, zn) : 1) * (1 - smooth(0.004, 0.015, L)) * (1 - smooth(0.02, 0.05, dc)) * (e < 3 ? e / 3 : 1);
+    } : null;
+    // (how far a rim cell has sunk, m: its piece's gap and bite. Call after rimK and tearPlate at the rim's piece size)
+    const rimSink = (rk) => rk * (TRIM[1] * TEAR[3] * (1 - smooth(0, 0.3, _tp[0])) + (_rbig ? Math.max(1.6 * TRIM[2], TRIM[8] * _rd) : TRIM[2]) * rk * smooth(0.3, 0.8, (_tp[1] * 3.71) % 1) * (TRIM[7] > 0 ? smooth(0, TRIM[7], _tp[0]) : 1));
     // (the firm ground beside a point, for the three edge rules below: where the grain dig holds the drawn ground up over ground it has taken out (lf), the ground is as high as it is drawn. Read off the grid alone, the emptied block under the still-drawn ground was a cliff nobody sees: the flat ground beside it was dented as a broken edge, a row of black slots behind a curb all through the bite, 9 Dec)
-    const bkh = lf ? (j) => bank[j] + lf[j] : (j) => bank[j], bkl = lf ? (j) => (lf[j] > 0 ? bank[j] + loose[j] + lf[j] : bank[j]) : (j) => bank[j];   // (bkl: for the face and the wall's roughness, which read firm ground alone: under held-up ground the loose dirt counts too, it is drawn as ground. The code checker, 9 Dec)
+    const sf = lf ? (j) => bank[j] + loose[j] + lf[j] : (j) => bank[j] + loose[j];   // (the surface as it is drawn before any roughness)
+    const bkh = stOff ? (lf ? (j) => bank[j] + lf[j] + stOff[j] : (j) => bank[j] + stOff[j]) : lf ? (j) => bank[j] + lf[j] : (j) => bank[j], bkl = stOff ? (lf ? (j) => (lf[j] > 0 ? bank[j] + loose[j] + lf[j] : bank[j]) + stOff[j] : (j) => bank[j] + stOff[j]) : lf ? (j) => (lf[j] > 0 ? bank[j] + loose[j] + lf[j] : bank[j]) : (j) => bank[j];   // (stOff: a wall point STAIR moved counts at the height it is drawn, or a tooth taken out would still be crumbled as an edge and become a pit. The code checker, 9 Dec)   // (bkl: for the face and the wall's roughness, which read firm ground alone: under held-up ground the loose dirt counts too, it is drawn as ground. The code checker, 9 Dec)
+    if (stOff && (STAIR > 0 || stairUsed)) {   // STAIR: the wall's narrow teeth out of the drawn ground, a little further out than the redraw
+      const T = STAIR, e = T + 4, m = T + 3, ax0 = Math.max(e, x0 - m), ax1 = Math.min(nx - 1 - e, x1 + m), az0 = Math.max(e, z0 - m), az1 = Math.min(nz - 1 - e, z1 + m);
+      let any = false, bx0 = 1e9, bx1 = -1, bz0 = 1e9, bz1 = -1; STAIR_STAT[0] = STAIR_STAT[1] = 0;
+      for (let z = az0; z <= az1; z++) for (let x = ax0; x <= ax1; x++) {
+        const i = z * nx + x; let off = 0;
+        if (T > 0) {
+          const mz = Math.abs(sf(i + 3 * nx) - sf(i - 3 * nx)), mx = Math.abs(sf(i + 3) - sf(i - 3));
+          if (mz > 0.15 || mx > 0.15) {
+            const ac = mz >= mx ? nx : 1, al = mz >= mx ? 1 : nx; let steep = 0, pv = sf(i - 3 * ac);
+            for (let r = -2; r <= 3; r++) { const h = sf(i + r * ac); if (Math.abs(h - pv) > steep) steep = Math.abs(h - pv); pv = h; }
+            if (steep >= 0.1) {   // a wall runs by: the middle height of the 2T + 1 points along it
+              let c = 0;
+              for (let k = -T; k <= T; k++) { const h = sf(i + k * al); let q = c++; while (q > 0 && _md[q - 1] > h) { _md[q] = _md[q - 1]; q--; } _md[q] = h; }
+              off = _md[T] - sf(i);
+            }
+          }
+        }
+        if (off !== 0) { any = true; STAIR_STAT[0]++; if (Math.abs(off) > STAIR_STAT[1]) STAIR_STAT[1] = Math.abs(off); }
+        if (off !== stOff[i]) { stOff[i] = off; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (z < bz0) bz0 = z; if (z > bz1) bz1 = z; }
+      }
+      if (bx0 <= bx1) { x0 = Math.min(x0, bx0 - 1); x1 = Math.max(x1, bx1 + 1); z0 = Math.min(z0, bz0 - 1); z1 = Math.max(z1, bz1 + 1); r = { x0: Math.min(r.x0, bx0), x1: Math.max(r.x1, bx1), z0: Math.min(r.z0, bz0), z1: Math.max(r.z1, bz1) }; }   // (their neighbours' normals follow them; the sky's shade and what lies on the ground follow r)
+      if (any) stairUsed = true; else if (az0 <= e && ax0 <= e && az1 >= nz - 1 - e && ax1 >= nx - 1 - e) stairUsed = false;
+    }
+    const sfs = stOff ? (j) => sf(j) + stOff[j] : sf;   // (the surface with the wall's teeth out: what SNAP straightens)
+    let sx0 = 1e9, sx1 = -1, sz0 = 1e9, sz1 = -1;   // (the points whose slide changed this redraw)
+    if (shX && (SNAP > 0 || snapUsed)) {   // SNAP: where each wall point is drawn, a little further out than the redraw (a wall's line is read SNAP cells along it)
+      const S = SNAP, e = Math.ceil(1.5 * S) + 6, ax0 = Math.max(e, x0 - S - 1), ax1 = Math.min(nx - 1 - e, x1 + S + 1), az0 = Math.max(e, z0 - S - 1), az1 = Math.min(nz - 1 - e, z1 + S + 1);
+      // (a wall's line: where the ground crosses the level halfway between the wall's top and foot, read column by
+      // column along the wall. cross(): that crossing in the column through j nearest p cells from j, into _snC)
+      let _snC = 0;
+      const cross = (j, ac, L, inc, p) => {
+        const r0 = Math.floor(p); let best = 9;
+        for (let r = r0 - 3; r <= r0 + 2; r++) {
+          const ha = sfs(j + r * ac), hb = sfs(j + (r + 1) * ac);
+          if (ha === hb || (hb > ha) !== inc || (ha - L) * (hb - L) > 0) continue;
+          const q = r + (L - ha) / (hb - ha), d = Math.abs(q - p); if (d < best) { best = d; _snC = q; }
+        }
+        return best;
+      };
+      // (how far point i slides across the wall, m. ac: the grid step across the wall, al: along it. Every point of a
+      // column within 1.5 cells of the wall's line slides alike, fading out over the next two; the line is smoothed
+      // over the same number of columns each way, so a straight wall at any angle is left alone at its ends)
+      const slide = (i, ac, al) => {
+        let hi = -1e9, lo = 1e9, ih = 0, il = 0, steep = 0, pv = 0;
+        for (let r = -3; r <= 3; r++) { const h = sfs(i + r * ac); if (h > hi) { hi = h; ih = r; } if (h < lo) { lo = h; il = r; } if (r > -3 && Math.abs(h - pv) > steep) steep = Math.abs(h - pv); pv = h; }
+        if (hi - lo < 0.15 || steep < 0.1) return 0;
+        const L = 0.5 * (hi + lo), inc = ih > il;
+        if (cross(i, ac, L, inc, 0) > 3.5) return 0;
+        const c0 = _snC, w0 = Math.min(1, (3.5 - Math.abs(c0)) / 2); if (!(w0 > 0)) return 0;
+        let kl = 0, kr = 0;
+        for (let side = 0; side < 2; side++) {
+          const st = side ? al : -al, out = side ? _snR : _snL; let prev = c0, k = 1;
+          for (; k <= S; k++) { if (cross(i + k * st, ac, L, inc, prev) > 1.5) break; out[k] = _snC; prev = _snC; }
+          if (side) kr = k - 1; else kl = k - 1;
+        }
+        const K = Math.min(kl, kr); if (K < 1) return 0;
+        let sum = (K + 1) * c0, w = K + 1;
+        for (let k = 1; k <= K; k++) { const wk = K + 1 - k; sum += wk * (_snL[k] + _snR[k]); w += 2 * wk; }
+        return Math.max(-0.9, Math.min(0.9, sum / w - c0)) * w0 * dx;
+      };
+      let any = false; SNAP_STAT[0] = SNAP_STAT[1] = SNAP_STAT[2] = 0; sx0 = 1e9; sx1 = -1; sz0 = 1e9; sz1 = -1;
+      for (let z = az0; z <= az1; z++) for (let x = ax0; x <= ax1; x++) {
+        const i = z * nx + x; let mx2 = 0, mz2 = 0;
+        if (S > 0) {
+          const mz = Math.abs(sfs(i + 3 * nx) - sfs(i - 3 * nx)), mx = Math.abs(sfs(i + 3) - sfs(i - 3));   // (which way the wall runs: by the ground three cells each side)
+          if (mz > 0.15 || mx > 0.15) { SNAP_STAT[0]++; if (mz >= mx) mz2 = slide(i, nx, 1); else mx2 = slide(i, 1, nx); }
+        }
+        if (mx2 !== 0 || mz2 !== 0) { any = true; SNAP_STAT[1]++; SNAP_STAT[2] = Math.max(SNAP_STAT[2], Math.abs(mx2), Math.abs(mz2)); }
+        if (mx2 !== shX[i] || mz2 !== shZ[i]) {
+          shX[i] = mx2; shZ[i] = mz2; pos[3 * i] = HX[x] + mx2; pos[3 * i + 2] = HZ[z] + mz2; chg[z * NCH + (x >> 4)] = 1; if (z < pz0) pz0 = z; if (z > pz1) pz1 = z;
+          if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (z < sz0) sz0 = z; if (z > sz1) sz1 = z;
+        }
+      }
+      if (any) snapUsed = true; else if (az0 <= e && ax0 <= e && az1 >= nz - 1 - e && ax1 >= nx - 1 - e) snapUsed = false;
+    }
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {   // drawn heights first: the normals below need the neighbours'
-      const i = z * nx + x, s = bank[i] + loose[i], L = loose[i];
+      const i = z * nx + x, L = loose[i]; let s = bank[i] + L;
+      if (shX) { pos[3 * i] = HX[x]; pos[3 * i + 2] = HZ[z]; }   // (the noise below reads a point's home place)
+      if (stOff) s += stOff[i];
       const up = lf ? lf[i] : 0;
       let a = L > 0.015 && RELIEF > 0 && !(up > 0.002) ? RELIEF * smooth(0.015, 0.12, L) : 0;
       if (a > 0) {
@@ -457,7 +614,7 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
       // not where the tracks pressed it, faded at the grid's edge
       const fm = FACE > 0 && !(up > 0.002) ? (1 - smooth(0.015, 0.12, L)) * (fr ? fr[i] : 1) : 0;   // (fr: only where the dig is breaking the ground, FACE_LIVE)
       if (fm > 0) {
-        const b0 = bank[i]; let up = 0, dn = 0, sl = 0;   // the face's rise and drop beside it (the outer ring counts half: the edge crumbles most)
+        const b0 = stOff ? bank[i] + stOff[i] : bank[i]; let up = 0, dn = 0, sl = 0;   // the face's rise and drop beside it (the outer ring counts half: the edge crumbles most)
         for (let dz = -FR; dz <= FR; dz++) {
           const zz = z + dz; if (zz < 0 || zz >= nz) continue;
           for (let dx2 = -FR; dx2 <= FR; dx2++) {
@@ -475,21 +632,36 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
         }
       }
       if (LIP > 0 && L < 0.015 && !(up > 0.002) && x > 0 && z > 0 && x < nx - 1 && z < nz - 1) {   // firm ground over a drop: crumbled, unevenly, fading out as loose dirt or the bulge covers it (no jump)
-        const b0 = bank[i], dr = Math.max(b0 - bkh(i - 1) - loose[i - 1], b0 - bkh(i + 1) - loose[i + 1], b0 - bkh(i - nx) - loose[i - nx], b0 - bkh(i + nx) - loose[i + nx]);
-        if (dr > 0.06) { const lw = Math.max(0.11, 2.2 * dx); hd[i] -= LIP * 0.045 * smooth(0.06, 0.2, dr) * (1 - smooth(0.004, 0.015, L)) * (1 - smooth(0.0005, 0.002, up)) * Math.max(0, vnoise3(pos[3 * i] / lw, b0 / 0.2, pos[3 * i + 2] / lw, 0x6d2f) + 0.35 * (vHash[i] - 0.5) + 0.25); }
+        const b0 = stOff ? bank[i] + stOff[i] : bank[i], dr = Math.max(b0 - bkh(i - 1) - loose[i - 1], b0 - bkh(i + 1) - loose[i + 1], b0 - bkh(i - nx) - loose[i - nx], b0 - bkh(i + nx) - loose[i + nx]);
+        if (dr > 0.06) { const lw = Math.max(0.11, 2.2 * dx); hd[i] -= LIP * 0.045 * smooth(0.06, 0.2, dr) * (1 - smooth(0.004, 0.015, L)) * (1 - smooth(0.0005, 0.002, up)) * Math.max(0, (warpXZ(pos[3 * i], pos[3 * i + 2]), vnoise3(_fw[0] / lw, b0 / 0.2, _fw[1] / lw, 0x6d2f)) + 0.35 * (vHash[i] - 0.5) + 0.25); }
       }
       if (WALL_ROUGH > 0 && L < 0.015 && !(up > 0.002) && x > 2 && z > 2 && x < nx - 3 && z < nz - 3) {
-        const b0 = bank[i], g1 = Math.max(Math.abs(bkl(i - 1) - b0), Math.abs(bkl(i + 1) - b0), Math.abs(bkl(i - nx) - b0), Math.abs(bkl(i + nx) - b0)) / dx;
-        if (g1 > 0.35) hd[i] += WALL_ROUGH * smooth(0.35, 1.0, g1) * (0.6 * vnoise3(pos[3 * i] / 0.08, b0 / 0.07, pos[3 * i + 2] / 0.08, 0x4d2f) + 0.4 * vnoise3(pos[3 * i] / 0.19, b0 / 0.21, pos[3 * i + 2] / 0.19, 0x61b7));
+        const b0 = stOff ? bank[i] + stOff[i] : bank[i], g1 = Math.max(Math.abs(bkl(i - 1) - b0), Math.abs(bkl(i + 1) - b0), Math.abs(bkl(i - nx) - b0), Math.abs(bkl(i + nx) - b0)) / dx;
+        if (g1 > 0.35) hd[i] += WALL_ROUGH * smooth(0.35, 1.0, g1) * (warpXZ(pos[3 * i], pos[3 * i + 2]), 0.6 * vnoise3(_fw[0] / 0.08, b0 / 0.07, _fw[1] / 0.08, 0x4d2f) + 0.4 * vnoise3(_fw[0] / 0.19, b0 / 0.21, _fw[1] / 0.19, 0x61b7));
       }
-      if (tearK) {   // slabs: lifted, tilted, a gap between them
-        const k = tearK(i, x, z);
+      if (tearK || rimK) {   // slabs: lifted, tilted, a gap between them; at the hole's rim sinking toward it
+        const rk = rimK ? rimK(i, x, z) : 0, k = Math.max(tearK ? tearK(i, x, z) : 0, rk * (TRIM ? TRIM[5] : 0));
+        if (rk > 0) {   // the rim's own small pieces: gaps, and a bite where a piece has sunk
+          tearPlate(pos[3 * i], pos[3 * i + 2], _rbig ? 3 * TRIM[4] : TRIM[4]);
+          hd[i] -= rimSink(rk);
+        }
         if (k > 0) {
           tearAt(pos[3 * i], pos[3 * i + 2]);
           const gp = 1 - smooth(0, TEAR[4], _tp[0]);
           hd[i] += k * ((TEAR[1] * (0.2 + 0.8 * _tp[1]) + TEAR[2] * _tp[2]) * (1 - gp) - TEAR[3] * gp);
         }
       }
+    }
+    if (flip && (snapUsed || flipUsed)) {   // SNAP: which way each quad round a slid point is cut: the cut joins the two corners nearer in height, so it runs along the wall
+      const qx0 = Math.max(0, Math.min(x0, sx0) - 1), qx1 = Math.min(NQ - 1, Math.max(x1, sx1)), qz0 = Math.max(0, Math.min(z0, sz0) - 1), qz1 = Math.min(nz - 2, Math.max(z1, sz1)); let any = false;
+      for (let z = qz0; z <= qz1; z++) for (let x = qx0; x <= qx1; x++) {
+        const a = z * nx + x, b = a + 1, c = a + nx, d = c + 1; let w = 0;
+        if (shX[a] !== 0 || shZ[a] !== 0 || shX[b] !== 0 || shZ[b] !== 0 || shX[c] !== 0 || shZ[c] !== 0 || shX[d] !== 0 || shZ[d] !== 0) w = Math.abs(hd[a] - hd[d]) + 0.02 < Math.abs(hd[b] - hd[c]) ? 1 : 0;
+        if (w) any = true;
+        cutQuad(x, z, w);
+      }
+      if (any) flipUsed = true; else if (qx0 === 0 && qz0 === 0 && qx1 === NQ - 1 && qz1 === nz - 2) flipUsed = false;
+      if (fz0 <= fz1) { idxA.clearUpdateRanges(); for (let z = fz0; z <= fz1; z++) if (fq0[z] <= fq1[z]) idxA.addUpdateRange(6 * (z * NQ + fq0[z]), 6 * (fq1[z] - fq0[z] + 1)); idxA.needsUpdate = true; }
     }
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
       const i = z * nx + x, s = hd[i];
@@ -505,7 +677,7 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
       const l = Math.hypot(gx, 1, gz);
       nor[3 * i] = gx / l; nor[3 * i + 1] = 1 / l; nor[3 * i + 2] = gz / l;
       // colour: black topsoil over brown clay till, stones in the till, fresh cuts damp, loose dirt by what it came from
-      const d = lf && lf[i] > 0.004 ? orig[i] - bank[i] - loose[i] - lf[i] : orig[i] - bank[i], t = smooth(0.25, 0.37, d);   // (bulged ground: as deep as it is drawn, not as deep as the grid under it has been emptied)
+      const d = (lf && lf[i] > 0.004 ? orig[i] - bank[i] - loose[i] - lf[i] : orig[i] - bank[i]) - (stOff ? stOff[i] : 0), t = smooth(0.25, 0.37, d);   // (bulged ground: as deep as it is drawn, not as deep as the grid under it has been emptied)
       let cr = base.r + (TILL.r - base.r) * t, cg = base.g + (TILL.g - base.g) * t, cb = base.b + (TILL.b - base.b) * t;
       const sb = ST && ST[i] < 1e8 ? smooth(ST[i] - 0.03, ST[i] + 0.03, d) * (1 - smooth(SB[i] - 0.03, SB[i] + 0.03, d)) : 0;   // cut into the sand pocket
       if (sb > 0) { cr += (SAND.r - cr) * sb; cg += (SAND.g - cg) * sb; cb += (SAND.b - cb) * sb; }
@@ -532,8 +704,13 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
         if (!(cv > 0)) { cv = Math.max(x > 0 ? gc[i - 1] : 0, x < nx - 1 ? gc[i + 1] : 0, z > 0 ? gc[i - nx] : 0, z < nz - 1 ? gc[i + nx] : 0); cf = 0.6; }
         if (cv > 0) { const k = 1 - cf * (0.55 + 0.3 * cv); cr *= k; cg *= k; cb *= k; }
       }
-      if (tearK) {   // slabs: the gaps show the dirt under the top, each slab a touch lighter or darker
-        const k = tearK(i, x, z);
+      if (tearK || rimK) {   // slabs: the gaps show the dirt under the top, each slab a touch lighter or darker
+        const rk = rimK ? rimK(i, x, z) : 0, k = Math.max(tearK ? tearK(i, x, z) : 0, rk * (TRIM ? TRIM[5] : 0));
+        if (rk > 0) {   // a sunk piece of the rim and the gaps show the dug dirt
+          tearPlate(pos[3 * i], pos[3 * i + 2], _rbig ? 3 * TRIM[4] : TRIM[4]);
+          const f = TRIM[9] > 0 ? Math.min(1, TRIM[9] * smooth(0.015, 0.05, rimSink(rk))) : Math.min(1, rk * (0.8 * TRIM[1] * (1 - smooth(0, 0.3, _tp[0])) + 0.8 * rk * smooth(0.3, 0.8, (_tp[1] * 3.71) % 1) * (TRIM[7] > 0 ? smooth(0, TRIM[7], _tp[0]) : 1)));   // (TRIM[9]: dark only where the ground has really dropped. By nearness it was "stains spreading onto the flat ground with no drop under them, airbrushed", cold checkers 69, 70)
+          cr += (TOP_LOOSE.r - cr) * f; cg += (TOP_LOOSE.g - cg) * f; cb += (TOP_LOOSE.b - cb) * f;
+        }
         if (k > 0) {
           tearAt(pos[3 * i], pos[3 * i + 2]);
           const gp = 1 - smooth(0, TEAR[4], _tp[0]), gc2 = 1 - smooth(0, TEAR[4] * (TEAR[9] || 1), _tp[0]), k2 = Math.min(1, 1.5 * k), f = Math.min(1, k2 * gc2 * TEAR[5] + TEAR[6] * smooth(0.3, 1, k) * (1 - gc2)), sh = (1 + 0.2 * k * (((_tp[1] * 5.37) % 1) - 0.5)) * (1 - TEAR[7] * k2 * gp);
@@ -545,6 +722,7 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
       const v = (0.9 - 0.12 * lc + (0.2 + 0.2 * lc) * vHash[i]) * (pr ? pressShade(pr[i] - bank[i] - loose[i]) : 1);
       cols[3 * i] = cr * v; cols[3 * i + 1] = cg * v; cols[3 * i + 2] = cb * v;
       dl[o] = S > 0 && L > 0 ? lc * (1 - 0.8 * Math.min(1, S / L)) : lc; dl[o + 1] = L > 0 ? Math.min(1, T / L) : 0; dl[o + 2] = 1 - t;   // the undug ground: its own surface layer, or cut into the till
+      if (shX) { pos[o] = HX[x] + shX[i]; pos[o + 2] = HZ[z] + shZ[i]; }
       if (pos[o + 1] !== p1 || nor[o] !== n0 || nor[o + 1] !== n1 || nor[o + 2] !== n2 || cols[o] !== c0 || cols[o + 1] !== c1 || cols[o + 2] !== c2 || dl[o] !== d0 || dl[o + 1] !== d1 || dl[o + 2] !== d2) {
         chg[z * NCH + (x >> 4)] = 1; if (z < pz0) pz0 = z; if (z > pz1) pz1 = z;
       }
@@ -586,7 +764,34 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
     g.dirty = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
   }
   const onDirty = [];   // more drawing to redo where the dirt changed: f(dirty rectangle in cells)
-  return { g, pos, mesh, skirt, update, vHash, onEdge, onDirty, base, drawnAt, hd, cols, dl, ao };
+  // (tests only. wallReset: every wall rule's field cleared and every point home, before a setting is changed by hand.
+  // wallStats: what the wall rules hold now, with no redraw, and what is DRAWN: the area of the pad's steep triangles
+  // (over 60 degrees), and of those among them that face ALONG the wall they stand in, the sides of teeth and steps)
+  const wallReset = () => {
+    if (!shX) return;
+    stOff.fill(0); shX.fill(0); shZ.fill(0); snapUsed = stairUsed = flipUsed = false;
+    for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { const i = z * nx + x; pos[3 * i] = HX[x]; pos[3 * i + 2] = HZ[z]; }
+    for (let z = 0; z < nz - 1; z++) for (let x = 0; x < NQ; x++) cutQuad(x, z, 0);
+    idxA.clearUpdateRanges(); idxA.needsUpdate = true; chg.fill(1); pz0 = 0; pz1 = nz - 1;
+  };
+  const wallStats = () => {
+    const o = { off: 0, slid: 0, cut: 0, steep: 0, along: 0 }; if (!shX) return o;
+    const { bank, loose } = g, lf = g.heave || null, h = (j) => bank[j] + loose[j] + (lf ? lf[j] : 0) + stOff[j];
+    for (let i = 0; i < n; i++) { if (stOff[i] !== 0) o.off++; if (shX[i] !== 0 || shZ[i] !== 0) o.slid++; }
+    for (let q = 0; q < flip.length; q++) if (flip[q]) o.cut++;
+    for (let z = 4; z < nz - 5; z++) for (let x = 4; x < nx - 5; x++) {
+      const q = z * NQ + x, i = z * nx + x; if (Math.abs(hd[i] - hd[i + nx + 1]) < 0.05 && Math.abs(hd[i + 1] - hd[i + nx]) < 0.05) continue;
+      const alongX = Math.abs(h(i + 3 * nx) - h(i - 3 * nx)) >= Math.abs(h(i + 3) - h(i - 3));
+      for (let t = 0; t < 2; t++) {
+        const A = 3 * idx[6 * q + 3 * t], B = 3 * idx[6 * q + 3 * t + 1], C = 3 * idx[6 * q + 3 * t + 2];
+        const ux = pos[B] - pos[A], uy = pos[B + 1] - pos[A + 1], uz = pos[B + 2] - pos[A + 2], vx = pos[C] - pos[A], vy = pos[C + 1] - pos[A + 1], vz = pos[C + 2] - pos[A + 2];
+        const nX = uy * vz - uz * vy, nY = uz * vx - ux * vz, nZ = ux * vy - uy * vx, l = Math.hypot(nX, nY, nZ); if (!(l > 0) || Math.abs(nY) / l > 0.5) continue;
+        o.steep += l / 2; if (alongX ? Math.abs(nX) > Math.abs(nZ) : Math.abs(nZ) > Math.abs(nX)) o.along += l / 2;
+      }
+    }
+    return o;
+  };
+  return { g, pos, mesh, skirt, update, vHash, onEdge, onDirty, base, drawnAt, hd, cols, dl, ao, stOff, wallReset, wallStats };
 }
 const padPatch = groundPatch(grid, -HALF, HALF, -HALF, HALF);
 const yardPatch = groundPatch(yard, YARD.x0, YARD.x1, YARD.z0, YARD.z1, 1e6, true, ROAD);   // the yard: stripped ground packed by the trucks, like the roads into it
@@ -732,7 +937,7 @@ const grounds = [grid, yard, piles];   // falling dirt lands on whichever of the
 // (WebGPU), or once the chip is lost (a phone putting the page to sleep), the old tip carries on by itself
 const GT_ON = Q.get('grains') !== '0' && !!navigator.gpu;
 let grainTip = null, grainDump = null, grainScoop = null, grainAcc = 0, dumpAcc = 0, scoopAcc = 0;   // (the truck's tip, the bucket's dump)
-if (GT_ON) Promise.all([import('./graintip.js?b=ab7e8ec574'), import('./grainsgpu.js?b=ab7e8ec574'), import('./graindump.js?b=ab7e8ec574'), import('./grainscoop.js?b=ab7e8ec574'), import('./graindig.js?b=ab7e8ec574')]).then(async ([gt, gg, gd, gs, gdig]) => {
+if (GT_ON) Promise.all([import('./graintip.js?b=66cdbb6039'), import('./grainsgpu.js?b=66cdbb6039'), import('./graindump.js?b=66cdbb6039'), import('./grainscoop.js?b=66cdbb6039'), import('./graindig.js?b=66cdbb6039')]).then(async ([gt, gg, gd, gs, gdig]) => {
   const dev = await gg.gpuDevice(); if (!dev) return;
   try { if (Q.get('gpwait') === '0') gg.gpuPrograms(dev); else await gg.gpuProgramsReady(dev); } catch (e) { console.warn('grains off:', e); return; }   // (built now: the first tip or dump starts without a stall)
   if (Q.has('gtrelax')) gg.GPU_TUNE.relax = Math.min(2, Math.max(0.5, +Q.get('gtrelax') || 1.5)); if (Q.has('gtiters')) gg.GPU_TUNE.iters = Math.min(32, Math.max(2, +Q.get('gtiters') || 8)); if (Q.has('gtsub')) gg.GPU_TUNE.sub = Math.min(8, Math.max(0, Math.round(+Q.get('gtsub')) || 0));   // (tests: the chip solver's settings)
@@ -2180,12 +2385,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=ab7e8ec574`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=66cdbb6039`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=ab7e8ec574`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=66cdbb6039`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=ab7e8ec574`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=ab7e8ec574`), loadGlb(`./assets/${files.rocktruck}?b=ab7e8ec574`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=66cdbb6039`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=66cdbb6039`), loadGlb(`./assets/${files.rocktruck}?b=66cdbb6039`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) { if (grainScoop) grainScoop.flush(); bucket = new Bucket(bucketProfile(gameData.bucket_interior)); if (grainDump) grainDump.shell(bucket.prof); if (grainScoop) grainScoop.shell(bucket.prof); }
@@ -2652,7 +2857,13 @@ window.sim = {
   },
   digHeave() { const t = grainScoop, D = t && t.drp; return D ? { max: D.max, hidden: D.n } : null; },   // (tests: how high the drawn ground bulges over the grid just now, m, and how many let-go grains lie under it)
   tearK(a) { if (!TEAR) return null; if (a) { for (let i = 0; i < a.length && i < 10; i++) if (Number.isFinite(a[i]) && (i > 0 || a[i] >= 0.05)) TEAR[i] = a[i]; grid.dirty = { x0: 0, x1: grid.nx - 1, z0: 0, z1: grid.nz - 1 }; updateGround(); render(); } return TEAR.slice(); },   // tests only: the slabs' numbers (TEAR), redrawn at once
-  digTear() { const T = grid.tear; if (!T) return null; const H = grid.heave, hd = padPatch.hd; let mx = 0, n = 0, sh = 0, dr = 0; for (let i = 0; i < T.length; i++) { const v = T[i]; if (v > mx) mx = v; if (v > 0.2) { n++; const up = H ? H[i] : 0; if (grid.loose[i] < 0.004 || up > 0.004) { if ((up > 0.004 ? grid.orig[i] - grid.bank[i] - grid.loose[i] - up : grid.orig[i] - grid.bank[i]) < 0.03) sh++; } if (up > 0.004 && Math.abs(hd[i] - (grid.bank[i] + grid.loose[i] + up)) > 0.01) dr++; } } return { max: mx, cells: n, shown: sh, drawn: dr }; },   // (tests: the broken ground, js/graindig.js grid.tear: its strongest cell, how many cells are over 0.2, how many of those are still ground at the surface, where the slabs are drawn, and how many are DRAWN a centimetre or more off the bulged ground they stand on: nothing else moves a bulged cell, so that is the slabs themselves)
+  rimK(a) { if (!TRIM) return null; if (a) { for (let i = 0; i < a.length && i < 10; i++) if (Number.isFinite(a[i]) && a[i] >= 0 && (i > 0 || (a[i] >= 1 && a[i] <= 8)) && (i !== 4 || a[i] >= 0.05) && (i !== 6 || a[i] <= 6)) TRIM[i] = i && i !== 6 ? a[i] : Math.round(a[i]); grid.dirty = { x0: 0, x1: grid.nx - 1, z0: 0, z1: grid.nz - 1 }; updateGround(); render(); } return TRIM.slice(); },   // tests only: the rim slabs' numbers (TRIM), redrawn at once
+  faceWarp(v) { if (v !== undefined) { FACE_WARP = v ? 1 : 0; for (const p of [padPatch, yardPatch]) p.g.dirty = { x0: 0, x1: p.g.nx - 1, z0: 0, z1: p.g.nz - 1 }; updateGround(); render(); } return FACE_WARP; },   // tests only: the faces' noise turned off the lattice or not, redrawn at once
+  wallStats() { return padPatch.wallStats(); },   // tests only: what the wall rules hold and what is drawn (groundPatch wallStats), no redraw
+  snap(v) { if (v !== undefined) { SNAP = Math.max(0, Math.min(12, Math.round(+v) || 0)); padPatch.wallReset(); grid.dirty = { x0: 0, x1: grid.nx - 1, z0: 0, z1: grid.nz - 1 }; updateGround(); render(); } return [SNAP, ...SNAP_STAT]; },   // tests only: how far along a wall its line is smoothed for the sideways slide, cells (0 off), redrawn at once
+  drawnCells(xa, za, xb, zb) { const g = grid, o = { x0: g.cellX(xa), z0: Math.round((za - g.z0) / g.dx), rows: [] }; const x1 = g.cellX(xb), z1 = Math.round((zb - g.z0) / g.dx); for (let z = o.z0; z <= z1; z++) { const r = []; for (let x = o.x0; x <= x1; x++) { const i = z * g.nx + x; r.push([Math.round(padPatch.hd[i] * 100), Math.round(g.bank[i] * 100), Math.round(g.loose[i] * 100), Math.round((g.heave ? g.heave[i] : 0) * 100), Math.round((padPatch.pos[3 * i] - g.wx(x)) * 1000), Math.round((padPatch.pos[3 * i + 2] - g.wz(z)) * 1000)]); } o.rows.push(r); } return o; },   // tests only: a block of the pad's cells as drawn: height, firm ground, loose, bulge (cm), sideways slide x and z (mm)
+  stair(v) { if (v !== undefined) { STAIR = Math.max(0, Math.min(7, Math.round(+v) || 0)); padPatch.wallReset(); grid.dirty = { x0: 0, x1: grid.nx - 1, z0: 0, z1: grid.nz - 1 }; updateGround(); render(); } return [STAIR, ...STAIR_STAT]; },   // tests only: how wide a tooth STAIR takes out of the drawn wall, cells (0 off), redrawn at once
+  digTear() { const T = grid.tear; if (!T) return null; const H = grid.heave, hd = padPatch.hd; let mx = 0, n = 0, sh = 0, dr = 0; for (let i = 0; i < T.length; i++) { const v = T[i]; if (v > mx) mx = v; if (v > 0.2) { n++; const up = H ? H[i] : 0; if (grid.loose[i] < 0.004 || up > 0.004) { if ((up > 0.004 ? grid.orig[i] - grid.bank[i] - grid.loose[i] - up : grid.orig[i] - grid.bank[i]) < 0.03) sh++; } if (up > 0.004 && Math.abs(hd[i] - (grid.bank[i] + grid.loose[i] + up + (padPatch.stOff ? padPatch.stOff[i] : 0))) > 0.01) dr++; } } return { max: mx, cells: n, shown: sh, drawn: dr }; },   // (tests: the broken ground, js/graindig.js grid.tear: its strongest cell, how many cells are over 0.2, how many of those are still ground at the surface, where the slabs are drawn, and how many are DRAWN a centimetre or more off the bulged ground they stand on: nothing else moves a bulged cell, so that is the slabs themselves)
   digReach() { const t = grainScoop; if (!t || !t.watch || !t.busy || !t.F) return null; const L = bucket.lipWorld(bucket.basis()), lu = t.toB(L[0], L[2])[0]; let far = 0, n = 0; for (let i = 0; i < t.g.n; i++) if (t.moved[i] && !t.done[i]) { n++; far = Math.max(far, lu - t.toB(t.g.x[i], t.g.z[i])[0]); } return n ? far : 0; },   // tests only: how far ahead of the teeth (toward the machine), m, the dig's broken dirt reaches
   digPlates() { return grainScoop && grainScoop.plateStats ? grainScoop.plateStats() : null; },
   grainScoop() { const t = grainScoop; return t ? { busy: t.busy, dig: !!t.watch, n: t.g ? t.g.n - (t.nDone || 0) : 0, left: t.total(), held: bucket.scoopHeld || 0, F: t.F ? { x: t.F.x, z: t.F.z, c: t.F.c, s: t.F.s, u0: t.F.u0, u1: t.F.u1, hw: t.F.hw, G0: t.F.G0 } : null, inflight: t.gg ? t.gg.inflight || 0 : 0, pops: t.pops || 0, sc: { ...t.sc }, size: 2 * (t.F ? t.F.R : 0), guard: digG.step, perf: (() => { const p = { ...digPerf }; digPerf.step = digPerf.skin = digPerf.draw = digPerf.ground = digPerf.frames = 0; return p; })() } : null; },

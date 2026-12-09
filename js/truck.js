@@ -6,7 +6,7 @@
 // With a dump yard (yardMode, demo): loading --honk--> drives to the yard, backs up to the next free spot in a row of
 // end-dumps, tips (pulling ahead while it pours), lowers, loops back round to its waiting spot. No free spot = yard full.
 // The box carries its own little dirt grid, so loads heap at the resting angle and spill over the rim.
-import { DirtGrid, SOIL } from './dirt.js?b=ab7e8ec574';
+import { DirtGrid, SOIL } from './dirt.js?b=66cdbb6039';
 
 const D2R = Math.PI / 180;
 const fwd = (h) => [Math.cos(h), -Math.sin(h)];        // heading (rad, +left about +Y) -> forward (x, z)
