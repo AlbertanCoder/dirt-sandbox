@@ -22,7 +22,7 @@ export function makeTumble(THREE, opt) {
   const C = new THREE.Color(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), A = new THREE.Vector3();
   // the way down at a point: the drawn surface's slope (5 cm either side), as [gx, gz] (rise per metre)
   function grad(h, x, z) { const e = 0.05; return [(h(x + e, z) - h(x - e, z)) / (2 * e), (h(x, z + e) - h(x, z - e)) / (2 * e)]; }
-  function take(grid, h, colour) {
+  function take(grid, h, colour, clods = true) {   // (clods false: this grid's slides lift their dust but throw no clods: the grain dig's own ground, js/main.js)
     const s = grid.slides;
     if (!s || !s.length) return;
     for (let k = 0; k + 2 < s.length; k += 3) {
@@ -31,7 +31,7 @@ export function makeTumble(THREE, opt) {
       const g = grad(h, x, z), sl = Math.hypot(g[0], g[1]);
       if (!(sl > 0.3) || !Number.isFinite(h(x, z))) continue;   // hardly a slope (or no surface): nothing to roll down
       if (vol > 0.002 && pbudget >= 1 && opt.puff) { pbudget -= 1; opt.puff([x, h(x, z) + 0.15, z], vol); }
-      const n = Math.min(3, 1 + Math.floor(vol / 0.0015));
+      const n = clods ? Math.min(3, 1 + Math.floor(vol / 0.0015)) : 0;
       for (let j = 0; j < n && budget >= 1; j++) {
         budget -= 1;
         if (live.length >= MAX) live.shift();   // the oldest goes first: never more than MAX
@@ -78,5 +78,5 @@ export function makeTumble(THREE, opt) {
     }
     meshes.forEach((m, k) => { if (m.count || n[k]) { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } });
   }
-  return { meshes, take, step, draw, count: () => live.length, clear() { live.length = 0; } };
+  return { meshes, take, step, draw, count: (h) => (h ? live.reduce((a, c) => a + (c.h === h ? 1 : 0), 0) : live.length), clear() { live.length = 0; } };   // (count(h): those on the ground whose height function is h)
 }

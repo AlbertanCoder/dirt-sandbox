@@ -23,6 +23,7 @@
 export function makeLumps(THREE, g, opt) {
   const { nx, nz, dx } = g, B = Math.max(1, Math.round(0.1 / dx)), nbx = Math.ceil(nx / B), nbz = Math.ceil(nz / B), nb = nbx * nbz;
   const MAX = opt.max || 3000, seed = (opt.seed || 0) >>> 0, DENS = opt.density ?? 0.55, MIN_R = opt.minR || 0;
+  let SIZE_K = opt.sizeK ?? 0.06;   // (the biggest lump's radius is 0.012 m + this: a football at 0.06. opt.sizeK, setK: the dig's own ground, js/main.js)
   const slotOf = new Int32Array(nb).fill(-1), shapeOf = new Int8Array(nb).fill(-1);
   const NS = opt.geos.length, SMALL_R = opt.smallR ?? 0.03, MID_R = opt.small && opt.midR > SMALL_R ? opt.midR : 0;
   const geos = opt.small ? opt.geos.concat(opt.small, MID_R ? opt.small : []) : opt.geos;   // full (shadow), plain (none), plain (shadow)
@@ -61,7 +62,7 @@ export function makeLumps(THREE, g, opt) {
     const was = pend[b]; pend[b] = 0;   // looked at again now: a stale entry in a wait list is passed over
     if (h(b, 0) >= DENS) return remove(b);
     const cx = Math.min(nx - 1, bx * B + Math.floor(h(b, 1) * B)), cz = Math.min(nz - 1, bz * B + Math.floor(h(b, 2) * B)), i = cz * nx + cx;
-    const L = g.loose[i], r = 0.012 + 0.06 * Math.pow(h(b, 3), 2.6);
+    const L = g.loose[i], r = 0.012 + SIZE_K * Math.pow(h(b, 3), 2.6);
     if (r < MIN_R || !(L >= 0.02 && L >= 0.45 * r) || (g.sandOn && g.lsand[i] > 0.5 * L)) return remove(b);   // sand: no clods
     const top = L > 0 ? Math.min(1, g.ltop[i] / L) : 0, shape = (top > 0.5 ? 2 : (h(b, 4) < 0.5 ? 0 : 1)) + (opt.small && r < SMALL_R ? NS : r < MID_R ? 2 * NS : 0);
     if (shapeOf[b] !== shape) remove(b);
@@ -108,7 +109,7 @@ export function makeLumps(THREE, g, opt) {
       p.lo = p.cap; p.hi = -1; p.dirty = false;
     }
   }
-  return { meshes: pools.map((p) => p.m), update, count: () => pools.reduce((a, p) => a + p.n, 0), waiting: () => pools.reduce((a, p, k) => a + p.wait.filter((b) => pend[b] === k + 1).length, 0) };
+  return { meshes: pools.map((p) => p.m), update, setK: (v) => { SIZE_K = v; }, count: () => pools.reduce((a, p) => a + p.n, 0), waiting: () => pools.reduce((a, p, k) => a + p.wait.filter((b) => pend[b] === k + 1).length, 0) };
 }
 
 // Chunks in a cut face (drawing only, like the lumps above). The grid draws a wall cut in firm ground as one smooth strip

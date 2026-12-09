@@ -13,12 +13,12 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=583d77857e';
-import { GpuGrains } from './grainsgpu.js?b=583d77857e';
-import { GrainTip, GRAINTIP } from './graintip.js?b=583d77857e';
-import { GrainDump } from './graindump.js?b=583d77857e';
-import { groundBlock } from './soilblock.js?b=583d77857e';
-import { SOIL } from './dirt.js?b=583d77857e';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=82c1cb5f85';
+import { GpuGrains } from './grainsgpu.js?b=82c1cb5f85';
+import { GrainTip, GRAINTIP } from './graintip.js?b=82c1cb5f85';
+import { GrainDump } from './graindump.js?b=82c1cb5f85';
+import { groundBlock } from './soilblock.js?b=82c1cb5f85';
+import { SOIL } from './dirt.js?b=82c1cb5f85';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
