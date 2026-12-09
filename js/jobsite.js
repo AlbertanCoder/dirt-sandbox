@@ -1,7 +1,7 @@
 // A job on the ground: the surveyor's marks (lath at the house corners with the cut written on, paint along the dig
 // line), the cab's GPS grade screen, and the running job (time, fuel, the floor measured against grade). The rules and
 // the money are in js/job.js; main.js calls start / stop / tick / draw, menu.js shows the job statement.
-import { jobById, layout, layoutLines, lineNear, LineWatch, measureFloor, JobRun, statement, starsFor, Company, pileSpots, pileCheck } from './job.js?b=61d4bc8bc4';
+import { jobById, layout, layoutLines, lineNear, LineWatch, measureFloor, JobRun, statement, starsFor, Company, pileSpots, pileCheck } from './job.js?b=60a123dccb';
 
 const SAVE_KEY = 'dirtsandbox.v1';   // the same save as the settings (js/menu.js): the company sits beside them
 export const localStore = {

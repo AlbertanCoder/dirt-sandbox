@@ -27,8 +27,8 @@
 //     pattern would slide across them as they move), offset per copy by its colour so copies don't all match.
 //   opt.cull (instanced only): a copy shrinks away once it is smaller than this share of its distance (about a pixel:
 //     0.0016), so far lumps cost nothing to colour in. Not in the shadow pass, whose camera is the sun.
-//   opt.wall: [bump, dark] for a height map's steep cut faces (a hole's wall): bumps that change with height
-//     (metres) and the darker shade of a fresh cut (0..1).
+//   opt.wall: [bump, dark, own] for a height map's steep cut faces (a hole's wall): bumps that change with height
+//     (metres), the darker shade of a fresh cut (0..1), and how far its colour goes to opt.wallColor (0..1).
 //   opt.ao: the mesh has a float attribute aAO per point (0..1, how much sky it sees past the dirt round it), which
 //     dims the sky's soft light there.
 //   Returns the uniforms ({ uDlOn: 0..1, uSoilOn: 0..1 }) so it can be turned down or off.
@@ -48,14 +48,16 @@ export function dirtSurface(THREE, mat, opt = {}) {
     uDlFill: { value: opt.fill || 0 },   // (light the dirt round a clump throws into its creases, as a share of the dirt's own colour)
   };
   if (opt.cull) u.uDlCull = { value: opt.cull };
-  // (opt.wall, [bump, dark]: a height map's steep faces. Everything on them is drawn straight down the face, column
+  // (opt.wall, [bump, dark, own] and opt.wallColor: a height map's steep faces. Everything on them is drawn straight down the face, column
   // by column: the colour, the shade, the lighting's slopes, so a cut wall read as a curtain, evenly fluted and
   // streaked, and pale. On a steep face: bumps that change with height (bump, metres) and the damp darker shade of a
   // fresh cut (dark, 0..1). Lighting it by its true faces was tried: the wall of a trench that runs askew to the grid
   // is a staircase of cells, and showed as light and dark slabs. The bumps bend the point normals, which on such a
   // wall point up, not out of it, so they light far stronger than their height: the sizes were picked by eye and by
   // cold checkers, not by measure)
-  if (opt.wall) u.uDlWall = { value: new THREE.Vector2(...opt.wall) };
+  // (and its own colour, opt.wall[2] of the way to opt.wallColor: the points' colours run down the face in columns,
+  // the surface's at the top into the subsoil's at the foot, both paler than dug dirt)
+  if (opt.wall) { u.uDlWall = { value: new THREE.Vector3(opt.wall[0], opt.wall[1], opt.wallColor ? opt.wall[2] || 0 : 0) }; u.uDlWallC = { value: opt.wallColor || new THREE.Color(1, 1, 1) }; u.uDlWallT = { value: opt.wallColorDeep || opt.wallColor || new THREE.Color(1, 1, 1) }; }   // (wallColor: the surface layer's wall, wallColorDeep: the layer's under it; mixed by the point's layer share)
   const instAt = opt.inst === 'local'
     ? '\n#ifdef USE_INSTANCING\n  vDlP = position * vec3( length( instanceMatrix[0].xyz ), length( instanceMatrix[1].xyz ), length( instanceMatrix[2].xyz ) );' +
       '\n#ifdef USE_INSTANCING_COLOR\n  vDlP += fract( instanceColor * 37.13 ) * 4.0;\n#endif\n#endif'
@@ -88,6 +90,7 @@ export function dirtSurface(THREE, mat, opt = {}) {
         // near a dirt grid the photo soil takes the grain picture's place (divided back out; it averages about 0.9, the photos about 1)
         '#ifdef DL_NEAR\n  vec2 dlN2 = dlNear(); dlNF = dlN2.x; dlBase = dlN2.y;\n#ifdef USE_MAP\n  diffuseColor.rgb *= mix( vec3( 1.0 ), 1.0 / max( sampledDiffuseColor.rgb, vec3( 0.2 ) ), dlNF * uSoilOn );\n#endif\n#endif\n' +
         '  diffuseColor.rgb *= dirtLook( dlH, dlNF, dlBase );')
+      .replace('#include <color_fragment>', '#include <color_fragment>' + (opt.wall ? '\n#if defined( DL_WALL ) && defined( USE_COLOR )\n  { float dlSt = dlSteep( dFdx( vDlP ), dFdy( vDlP ) ) * uDlWall.z * uDlOn * dlNF * ( 1.0 - smoothstep( 0.8, 1.0, vDl.x ) );   // (firm ground only: a loose heap of topsoil or clay keeps its own colour, loose dirt at a wall foot or crumbs on it do not count. The layer under the topsoil only from half way down a face that reaches it: the layer share runs evenly from a face top to its foot, the real layer does not)\n    if ( dlSt > 0.0 ) diffuseColor.rgb *= mix( vec3( 1.0 ), mix( uDlWallC, uDlWallT, smoothstep( 0.5, 1.0, 1.0 - clamp( vDl.z, 0.0, 1.0 ) ) ) / max( vColor.rgb, vec3( 0.02 ) ), dlSt ); }\n#endif' : ''))
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  if ( uDlOn > 0.0 ) normal = dlPerturb( - vViewPosition, normal, vec2( dFdx( dlH ), dFdy( dlH ) ), faceDirection );');
   };
   const key = mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
@@ -118,7 +121,7 @@ export function loadSoils(THREE, base = 'assets/soil/', anisotropy = 8, lite = f
 const DL_HEAD = `
 uniform float uDlOn; uniform float uDlBigH; uniform float uDlClod; uniform float uDlCrumb; uniform float uSoilOn; uniform float uDlBase; uniform float uDlRough; uniform float uDlFill;
 #ifdef DL_WALL
-uniform vec2 uDlWall;
+uniform vec3 uDlWall; uniform vec3 uDlWallC; uniform vec3 uDlWallT;
 // how steep the face under this pixel is: 0 up to about 45 degrees, 1 from about 70 (from the face itself, not the point normals)
 float dlSteep( vec3 dpx, vec3 dpy ) { vec3 c = cross( dpx, dpy ); float l = length( c ); return l > 0.0 ? 1.0 - smoothstep( 0.35, 0.7, abs( c.y ) / l ) : 0.0; }
 #endif
@@ -232,6 +235,11 @@ vec3 dirtLook( out float h, float nearF, float base ) {
   if ( uSoilOn > 0.0 ) {
 #ifdef DL_VNORM
     vec3 n = normalize( vDlN );
+#ifdef DL_WALL
+    // (a height map's wall: its point normals point up, so the photo was laid on it from above and ran down the face
+    // in stretched streaks, "like a stretched picture". The face itself says which side to lay it from)
+    { vec3 fc = cross( dpx, dpy ); float fl = length( fc ), fs = dlSteep( dpx, dpy ); if ( fl > 0.0 && fs > 0.0 ) n = normalize( mix( abs( n ), abs( fc ) / fl, fs ) ); }
+#endif
 #else
     vec3 n = normalize( cross( dpx, dpy ) );
 #endif

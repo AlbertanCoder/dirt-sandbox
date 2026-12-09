@@ -2,38 +2,38 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=61d4bc8bc4';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=61d4bc8bc4';
-import { rigFromGltf, Excavator } from './excavator.js?b=61d4bc8bc4';
-import { AutoOperator } from './operator.js?b=61d4bc8bc4';
-import { Controls } from './controls.js?b=61d4bc8bc4';
-import { TouchUI } from './touch.js?b=61d4bc8bc4';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=61d4bc8bc4';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=61d4bc8bc4';
-import { makeHoses } from './hoses.js?b=61d4bc8bc4';
-import { makeTracks } from './tracks.js?b=61d4bc8bc4';
-import { makeTyres, RIDE } from './tyres.js?b=61d4bc8bc4';
-import { cakeMud } from './grime.js?b=61d4bc8bc4';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=61d4bc8bc4';
-import { makeRestSkin } from './grainlook.js?b=61d4bc8bc4';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=61d4bc8bc4';
-import { makeBite } from './bite.js?b=61d4bc8bc4';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=61d4bc8bc4';
-import { makeTumble } from './tumble.js?b=61d4bc8bc4';
-import { makeStreaks } from './pour.js?b=61d4bc8bc4';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=61d4bc8bc4';
-import { makePileSkin } from './pileskin.js?b=61d4bc8bc4';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=60a123dccb';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=60a123dccb';
+import { rigFromGltf, Excavator } from './excavator.js?b=60a123dccb';
+import { AutoOperator } from './operator.js?b=60a123dccb';
+import { Controls } from './controls.js?b=60a123dccb';
+import { TouchUI } from './touch.js?b=60a123dccb';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=60a123dccb';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=60a123dccb';
+import { makeHoses } from './hoses.js?b=60a123dccb';
+import { makeTracks } from './tracks.js?b=60a123dccb';
+import { makeTyres, RIDE } from './tyres.js?b=60a123dccb';
+import { cakeMud } from './grime.js?b=60a123dccb';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=60a123dccb';
+import { makeRestSkin } from './grainlook.js?b=60a123dccb';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=60a123dccb';
+import { makeBite } from './bite.js?b=60a123dccb';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=60a123dccb';
+import { makeTumble } from './tumble.js?b=60a123dccb';
+import { makeStreaks } from './pour.js?b=60a123dccb';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=60a123dccb';
+import { makePileSkin } from './pileskin.js?b=60a123dccb';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=61d4bc8bc4';
-import { ExEngine, TruckEngine } from './engine.js?b=61d4bc8bc4';
-import { makeSmoke, makeDust } from './smoke.js?b=61d4bc8bc4';
-import { JobSite } from './jobsite.js?b=61d4bc8bc4';
-import { Fleet, TRIP_S } from './fleet.js?b=61d4bc8bc4';
-import { Menu } from './menu.js?b=61d4bc8bc4';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=61d4bc8bc4';
-import { rock, unrock, clearRock } from './rock.js?b=61d4bc8bc4';
-import { repaintTrackFrames } from './trackframe.js?b=61d4bc8bc4';
-import { Steel } from './collide.js?b=61d4bc8bc4';
+import { Sounds } from './audio.js?b=60a123dccb';
+import { ExEngine, TruckEngine } from './engine.js?b=60a123dccb';
+import { makeSmoke, makeDust } from './smoke.js?b=60a123dccb';
+import { JobSite } from './jobsite.js?b=60a123dccb';
+import { Fleet, TRIP_S } from './fleet.js?b=60a123dccb';
+import { Menu } from './menu.js?b=60a123dccb';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=60a123dccb';
+import { rock, unrock, clearRock } from './rock.js?b=60a123dccb';
+import { repaintTrackFrames } from './trackframe.js?b=60a123dccb';
+import { Steel } from './collide.js?b=60a123dccb';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -255,17 +255,23 @@ const AO_K = Q.has('gdao') ? +Q.get('gdao') : HOLE_ON ? 0.55 : 1;
 const CUT_DARK = Q.has('gdcut') ? +Q.get('gdcut') : HOLE_ON ? 0.28 : 0;
 // (a cut wall's own look, js/dirtlook.js opt.wall: bumps that change with height, fine and 1.5 cm deep (3 cm with wide ones in it read as blobs plastered on, the hole's shape vague: cold checkers 21, 22), and the damp dark of a fresh
 // cut (on top of CUT_DARK, which only reaches the points below the surface: the wall's top edge has none): the wall stood pale tan and evenly fluted like a curtain beside a dark brown
-// heap, every cold checker's first or second fault, 9 Dec. ?gdwall=bump,dark for tests, ?gdwall=0: off)
+// heap, every cold checker's first or second fault, 9 Dec. ?gdwall=bump,dark or bump,dark,own,k for tests (own: how far a wall of firm topsoil takes its own colour, the dug topsoil's, or the topsoil's times k; only on topsoil ground, the pad; a face that reaches below the topsoil is the cut clay's colour on its lower half, and loose heaps of topsoil or clay keep theirs (a steep face of loose SAND does not: its cover number is scaled down for the clods; known). A wall through the sand pocket is drawn as clay: known, not yet done), ?gdwall=0: off)
 const WALL_LOOK = (() => {
   const q = Q.get('gdwall'), v = q ? q.split(',').map(Number) : [];
   if (q === '0') return null;
-  if (v.length === 2 && v.every(Number.isFinite)) return [Math.max(0, Math.min(0.1, v[0])), Math.max(0, Math.min(0.8, v[1]))];
-  return HOLE_ON ? [0.015, 0.35] : null;
+  const c = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  if ((v.length === 2 || v.length === 4) && v.every(Number.isFinite)) return [c(v[0], 0, 0.1), c(v[1], 0, 0.8), c(v[2] ?? 0, 0, 1), v[3] > 0 ? c(v[3], 0.1, 1.5) : 0];
+  return HOLE_ON ? [0.015, 0.35, 1, 0] : null;   // (its own colour, the dug dirt's: with the points' colours it was still "a straight, yellow-tan sheet with regular up-and-down streaks" in the sun, cold checkers 25, 26)
 })();
 // (the cut's edges and faces, cold checker 8: "a pale rounded lip, like moulded sand", "a smooth, evenly lit ramp". RIM:
 // at a firm cut's edge a point's shading takes the slope of its flatter side, so the ground stays the ground right up to
 // the edge and the face starts there, a crease, not a bead rounded over two cells; ?gdrim=0 off. WALL_ROUGH: a firm slope
 // steeper than about 20 degrees is crumb-rough, bumps of up to 3 cm a hand apart; ?gdrough2=0 off)
+// (LIP: firm ground standing over a drop (a cut's top edge, a step in it) is crumbled: its points sit a few cm low (up to
+// about 10 at the default), unevenly, and some wear the dug dirt's colour,
+// so the lip is not a ruler line between pale ground and dark wall: "a flat slab with a ruler-straight lip", "a box
+// cut", four cold checkers, 9 Dec, once the wall was dark enough to show it. Drawing only. ?gdlip=0 off, ?gdlip= scales)
+const LIP = Q.has('gdlip') ? Math.max(0, Math.min(2, +Q.get('gdlip') || 0)) : HOLE_ON ? 1.5 : 0;
 const RIM_ON = HOLE_ON && Q.get('gdrim') !== '0', WALL_ROUGH = Q.has('gdrough2') ? +Q.get('gdrough2') : HOLE_ON ? 0.03 : 0;
 const TOP = col('#' + (Q.get('topc') || '544c44')), TOP_LOOSE = !Q.get('tlc') && GDLOOK ? TOP.clone().multiplyScalar(+Q.get('gdtop') || 0.62) : col('#' + (Q.get('tlc') || (DAMP ? '3a2e23' : '4b3c2e'))), TILL = col('#' + (Q.get('tc') || (GDLOOK && DAMP ? '6b5c46' : '96805f'))), TILL_LOOSE = col('#' + (Q.get('lc') || (DAMP ? (GDLOOK ? '574a3b' : '6a5440') : '866c4e'))), STONE = col('#8a8478');
 const SAND = col('#' + (Q.get('sandc') || 'd0b98a')), SAND_LOOSE = col('#' + (Q.get('sandlc') || (DAMP ? '8e7a5c' : 'c2aa7f')));   // the sand pocket: pale yellow-grey, a little darker loose (js/dirt.js setSand)
@@ -360,7 +366,7 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3((X0 + X1) / 2, 0, (Z0 + Z1) / 2), Math.hypot(X1 - X0, Z1 - Z0) * 0.75);
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 }));
-  mesh.userData.dirt = dirtSurface(THREE, mesh.material, { soil: SOILS, road: base === ROAD, ao: true, wall: WALL_LOOK });   // the yard's undug ground is packed road
+  mesh.userData.dirt = dirtSurface(THREE, mesh.material, { soil: SOILS, road: base === ROAD, ao: true, wall: WALL_LOOK, wallColor: WALL_LOOK && WALL_LOOK[2] > 0 && base === TOP ? (WALL_LOOK[3] > 0 ? TOP.clone().multiplyScalar(WALL_LOOK[3]) : TOP_LOOSE.clone()) : null, wallColorDeep: TILL.clone().multiplyScalar(1 - CUT_DARK) });   // the yard's undug ground is packed road
   mesh.receiveShadow = true; mesh.castShadow = true;
   scene.add(mesh);
 
@@ -396,7 +402,8 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
     if (r.x0 > r.x1) return;
     // a point's broken-face shape (faceAt) depends on the bank FR cells round it: redraw that much further out
     if (FACE > 0) r = { x0: Math.max(0, r.x0 - FR), x1: Math.min(nx - 1, r.x1 + FR), z0: Math.max(0, r.z0 - FR), z1: Math.min(nz - 1, r.z1 + FR) };
-    const x0 = Math.max(0, r.x0 - 1), x1 = Math.min(nx - 1, r.x1 + 1), z0 = Math.max(0, r.z0 - 1), z1 = Math.min(nz - 1, r.z1 + 1);
+    const rx = FACE > 0 || !(LIP > 0 || WALL_ROUGH > 0) ? 1 : 2;   // (the lip lowers a point by its neighbours, and its neighbours' normals follow it: one more ring when nothing else widened the redraw)
+    const x0 = Math.max(0, r.x0 - rx), x1 = Math.min(nx - 1, r.x1 + rx), z0 = Math.max(0, r.z0 - rx), z1 = Math.min(nz - 1, r.z1 + rx);
     const { bank, loose, ltop, orig, wet } = g, pr = pressed(g), gc = g.crack, lf = g.heave || null, fr = FACE_LIVE && g === grid && g.fresh ? g.fresh : null;   // (no fresh field: no grain dig running, the old dig's faces are broken everywhere)   // (lf: the ground bulging over the dig's grains before it breaks, drawn only: js/graindig.js drape)   // pr: footing's pressed-ground record (track ruts)
     const ST = g.sandTop, SB = g.sandBot, LS = g.lsand;   // a sand pocket (only the pad has one)
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {   // drawn heights first: the normals below need the neighbours'
@@ -429,6 +436,10 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
           if (w > 0) hd[i] += w * faceAt(pos[3 * i], pos[3 * i + 2], b0, up, dn, sl);
         }
       }
+      if (LIP > 0 && L < 0.015 && !(up > 0.002) && x > 0 && z > 0 && x < nx - 1 && z < nz - 1) {   // firm ground over a drop: crumbled, unevenly, fading out as loose dirt or the bulge covers it (no jump)
+        const b0 = bank[i], dr = Math.max(b0 - bank[i - 1] - loose[i - 1], b0 - bank[i + 1] - loose[i + 1], b0 - bank[i - nx] - loose[i - nx], b0 - bank[i + nx] - loose[i + nx]);
+        if (dr > 0.06) { const lw = Math.max(0.11, 2.2 * dx); hd[i] -= LIP * 0.045 * smooth(0.06, 0.2, dr) * (1 - smooth(0.004, 0.015, L)) * (1 - smooth(0.0005, 0.002, up)) * Math.max(0, vnoise3(pos[3 * i] / lw, b0 / 0.2, pos[3 * i + 2] / lw, 0x6d2f) + 0.35 * (vHash[i] - 0.5) + 0.25); }
+      }
       if (WALL_ROUGH > 0 && L < 0.015 && !(up > 0.002) && x > 2 && z > 2 && x < nx - 3 && z < nz - 3) {
         const b0 = bank[i], g1 = Math.max(Math.abs(bank[i - 1] - b0), Math.abs(bank[i + 1] - b0), Math.abs(bank[i - nx] - b0), Math.abs(bank[i + nx] - b0)) / dx;
         if (g1 > 0.35) hd[i] += WALL_ROUGH * smooth(0.35, 1.0, g1) * (0.6 * vnoise3(pos[3 * i] / 0.08, b0 / 0.07, pos[3 * i + 2] / 0.08, 0x4d2f) + 0.4 * vnoise3(pos[3 * i] / 0.19, b0 / 0.21, pos[3 * i + 2] / 0.19, 0x61b7));
@@ -455,6 +466,10 @@ function groundPatch(g, X0, X1, Z0, Z1, seed = 0, soft = false, base = TOP) {   
       if (vStone[i] && d > 0.42 && sb < 0.5) { cr = (cr + STONE.r) / 2; cg = (cg + STONE.g) / 2; cb = (cb + STONE.b) / 2; }
       const wk = (1 - 0.38 * wet[i] * t) * (CUT_DARK > 0 ? 1 - CUT_DARK * smooth(0.01, 0.06, d) : 1);
       cr *= wk; cg *= wk; cb *= wk;
+      if (LIP > 0 && loose[i] < 0.015 && !(lf && lf[i] > 0.002)) {   // the crumbled lip: some of its points in the dug dirt's colour
+        const dr = s - Math.min(sl, sr, sd, su);
+        if (dr > 0.06) { const f = Math.min(1, LIP) * 0.8 * smooth(0.3, 0.7, hash(i * 7 + 3 + seed)) * smooth(0.06, 0.15, dr) * (1 - smooth(0.004, 0.015, loose[i])) * (1 - smooth(0.0005, 0.002, lf ? lf[i] : 0)); cr += (TOP_LOOSE.r - cr) * f; cg += (TOP_LOOSE.g - cg) * f; cb += (TOP_LOOSE.b - cb) * f; }
+      }
       let L = lf && lf[i] > 0.004 ? 0 : loose[i], T = ltop[i], S = LS[i], lc = 0;   // (bulged ground wears its own top, not the loose dirt under it)
       if (soft) {   // coarse cells: let a pile's colour reach half a cell past its foot, so the edge isn't a row of saw teeth
         const nL = (x > 0 ? loose[i - 1] : 0) + (x < nx - 1 ? loose[i + 1] : 0) + (z > 0 ? loose[i - nx] : 0) + (z < nz - 1 ? loose[i + nx] : 0);
@@ -663,7 +678,7 @@ const grounds = [grid, yard, piles];   // falling dirt lands on whichever of the
 // (WebGPU), or once the chip is lost (a phone putting the page to sleep), the old tip carries on by itself
 const GT_ON = Q.get('grains') !== '0' && !!navigator.gpu;
 let grainTip = null, grainDump = null, grainScoop = null, grainAcc = 0, dumpAcc = 0, scoopAcc = 0;   // (the truck's tip, the bucket's dump)
-if (GT_ON) Promise.all([import('./graintip.js?b=61d4bc8bc4'), import('./grainsgpu.js?b=61d4bc8bc4'), import('./graindump.js?b=61d4bc8bc4'), import('./grainscoop.js?b=61d4bc8bc4'), import('./graindig.js?b=61d4bc8bc4')]).then(async ([gt, gg, gd, gs, gdig]) => {
+if (GT_ON) Promise.all([import('./graintip.js?b=60a123dccb'), import('./grainsgpu.js?b=60a123dccb'), import('./graindump.js?b=60a123dccb'), import('./grainscoop.js?b=60a123dccb'), import('./graindig.js?b=60a123dccb')]).then(async ([gt, gg, gd, gs, gdig]) => {
   const dev = await gg.gpuDevice(); if (!dev) return;
   try { if (Q.get('gpwait') === '0') gg.gpuPrograms(dev); else await gg.gpuProgramsReady(dev); } catch (e) { console.warn('grains off:', e); return; }   // (built now: the first tip or dump starts without a stall)
   if (Q.has('gtrelax')) gg.GPU_TUNE.relax = Math.min(2, Math.max(0.5, +Q.get('gtrelax') || 1.5)); if (Q.has('gtiters')) gg.GPU_TUNE.iters = Math.min(32, Math.max(2, +Q.get('gtiters') || 8)); if (Q.has('gtsub')) gg.GPU_TUNE.sub = Math.min(8, Math.max(0, Math.round(+Q.get('gtsub')) || 0));   // (tests: the chip solver's settings)
@@ -2091,12 +2106,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=61d4bc8bc4`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=60a123dccb`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=61d4bc8bc4`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=60a123dccb`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=61d4bc8bc4`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=61d4bc8bc4`), loadGlb(`./assets/${files.rocktruck}?b=61d4bc8bc4`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=60a123dccb`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=60a123dccb`), loadGlb(`./assets/${files.rocktruck}?b=60a123dccb`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) { if (grainScoop) grainScoop.flush(); bucket = new Bucket(bucketProfile(gameData.bucket_interior)); if (grainDump) grainDump.shell(bucket.prof); if (grainScoop) grainScoop.shell(bucket.prof); }
