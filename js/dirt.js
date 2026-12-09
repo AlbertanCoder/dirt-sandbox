@@ -1248,7 +1248,7 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
 // the bucket's dump as grains (js/graindump.js, wired in main.js): letGo(bucket) takes the whole load when the bucket
 // tips it out (true: taken; the bucket's load is then empty). Unset (no graphics chip): the load spills as clods
 export const BUCKETHOOK = { letGo: null, cut: null };
-export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80 };
+export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80, r0: 0.02, r1: 0.025, pw: 1, stream: 0, spots: 1 };   // (r0, r1, pw: a crumb's radius, r0 to r0 + r1 m; pw over 1: mostly small ones, a few big. stream over 0: they leave in streams this wide, as a share of the mouth's length, from `spots` places on each side, the first the busiest, each holding a third to half a second; 0: from anywhere along the flank)
 function shed(bk, clods, B, dt) {
   const was = bk.curlWas === undefined ? bk.curl : bk.curlWas; bk.curlWas = bk.curl;
   // what the load feels: the pin's acceleration in the bucket's own frame. A steady swing's pull outward is steady there
@@ -1271,13 +1271,19 @@ function shed(bk, clods, B, dt) {
   const f0 = bk.fillTop / bk.fill, f = f0 > 0 ? Math.min(1, f0) : 0;   // the topsoil share (a bad number: none, never a broken crumb)
   const fs0 = (bk.fillSand || 0) / bk.fill, fs = fs0 > 0 ? Math.min(1, fs0) : 0;   // and the sand share
   const vp = bk.vPrev || [0, 0, 0], ez = B.ez, jit = () => (rr() - 0.5) * 0.2;
+  // (a stream's place along the mouth: the heap's rim has low places and dirt runs off there. Each side has its own,
+  // SHED.spots of them: the first takes over half the crumbs and holds 32 steps, the next ones fewer and shorter, so the
+  // fall is a ragged curtain in bursts, not one string of beads)
+  const spot = (sd, j) => { let g = Math.imul(Math.floor(bk.cutStep / (32 - 9 * j)) + (sd > 0 ? 7919 : 0) + 104729 * j ^ 0x3c6ef372, 0x9e3779b1); g = Math.imul(g ^ (g >>> 15), 0x85ebca6b); g ^= g >>> 13; return 0.25 + 0.6 * ((g >>> 0) / 4294967296); };
+  const which = () => { if (!(SHED.spots > 1)) return 0; const w = rr(); return w < 0.55 ? 0 : w < 0.85 || SHED.spots < 3 ? 1 : 2; };
   for (let guard = 0; guard < 20; guard++) {
-    const r = 0.02 + 0.025 * rr();
+    const r = SHED.r0 + SHED.r1 * Math.pow(rr(), SHED.pw);
     let v = (4 / 3) * Math.PI * r * r * r;
+    if (!(v > 1e-9)) break;   // (a bad size setting: nothing, never a NaN in the load)
     if (v > bk.shedCarry) break;   // not a whole crumb's worth yet: keep it for the next steps
     v = Math.min(v, bk.fill);
     // off the heap's flank (along the mouth, a little above it), just outside a side plate, nudged outward
-    const s = rr() < 0.5 ? -1 : 1, t = 0.25 + 0.6 * rr(), h = 0.02 + 0.12 * rr(), out = 0.15 + 0.25 * rr();
+    const s = rr() < 0.5 ? -1 : 1, u = rr(), t = SHED.stream > 0 ? Math.min(0.9, Math.max(0.2, spot(s, which()) + (u - 0.5) * SHED.stream)) : 0.25 + 0.6 * u, h = 0.02 + 0.12 * rr(), out = 0.15 + 0.25 * rr();
     const q = bk.toWorld(bk.E1[0] + (bk.E2[0] - bk.E1[0]) * t + bk.nOut[0] * h, bk.E1[1] + (bk.E2[1] - bk.E1[1]) * t + bk.nOut[1] * h, s * (bk.halfSide + r), B);
     if (!clods.spawn(q[0], q[1], q[2], vp[0] + ez[0] * s * out + jit(), vp[1] + jit(), vp[2] + ez[2] * s * out + jit(), v, v * f, v * fs)) { bk.shedCarry = 0; break; }
     bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f); bk.fillSand = Math.max(0, (bk.fillSand || 0) - v * fs); bk.shedCarry -= v;

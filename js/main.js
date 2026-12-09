@@ -2,38 +2,38 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=8f8b302f14';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=8f8b302f14';
-import { rigFromGltf, Excavator } from './excavator.js?b=8f8b302f14';
-import { AutoOperator } from './operator.js?b=8f8b302f14';
-import { Controls } from './controls.js?b=8f8b302f14';
-import { TouchUI } from './touch.js?b=8f8b302f14';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=8f8b302f14';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=8f8b302f14';
-import { makeHoses } from './hoses.js?b=8f8b302f14';
-import { makeTracks } from './tracks.js?b=8f8b302f14';
-import { makeTyres, RIDE } from './tyres.js?b=8f8b302f14';
-import { cakeMud } from './grime.js?b=8f8b302f14';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=8f8b302f14';
-import { makeRestSkin } from './grainlook.js?b=8f8b302f14';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=8f8b302f14';
-import { makeBite } from './bite.js?b=8f8b302f14';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=8f8b302f14';
-import { makeTumble } from './tumble.js?b=8f8b302f14';
-import { makeStreaks } from './pour.js?b=8f8b302f14';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=8f8b302f14';
-import { makePileSkin } from './pileskin.js?b=8f8b302f14';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=db7d19f0d3';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=db7d19f0d3';
+import { rigFromGltf, Excavator } from './excavator.js?b=db7d19f0d3';
+import { AutoOperator } from './operator.js?b=db7d19f0d3';
+import { Controls } from './controls.js?b=db7d19f0d3';
+import { TouchUI } from './touch.js?b=db7d19f0d3';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=db7d19f0d3';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=db7d19f0d3';
+import { makeHoses } from './hoses.js?b=db7d19f0d3';
+import { makeTracks } from './tracks.js?b=db7d19f0d3';
+import { makeTyres, RIDE } from './tyres.js?b=db7d19f0d3';
+import { cakeMud } from './grime.js?b=db7d19f0d3';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=db7d19f0d3';
+import { makeRestSkin } from './grainlook.js?b=db7d19f0d3';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=db7d19f0d3';
+import { makeBite } from './bite.js?b=db7d19f0d3';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=db7d19f0d3';
+import { makeTumble } from './tumble.js?b=db7d19f0d3';
+import { makeStreaks } from './pour.js?b=db7d19f0d3';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=db7d19f0d3';
+import { makePileSkin } from './pileskin.js?b=db7d19f0d3';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=8f8b302f14';
-import { ExEngine, TruckEngine } from './engine.js?b=8f8b302f14';
-import { makeSmoke, makeDust } from './smoke.js?b=8f8b302f14';
-import { JobSite } from './jobsite.js?b=8f8b302f14';
-import { Fleet, TRIP_S } from './fleet.js?b=8f8b302f14';
-import { Menu } from './menu.js?b=8f8b302f14';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=8f8b302f14';
-import { rock, unrock, clearRock } from './rock.js?b=8f8b302f14';
-import { repaintTrackFrames } from './trackframe.js?b=8f8b302f14';
-import { Steel } from './collide.js?b=8f8b302f14';
+import { Sounds } from './audio.js?b=db7d19f0d3';
+import { ExEngine, TruckEngine } from './engine.js?b=db7d19f0d3';
+import { makeSmoke, makeDust } from './smoke.js?b=db7d19f0d3';
+import { JobSite } from './jobsite.js?b=db7d19f0d3';
+import { Fleet, TRIP_S } from './fleet.js?b=db7d19f0d3';
+import { Menu } from './menu.js?b=db7d19f0d3';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=db7d19f0d3';
+import { rock, unrock, clearRock } from './rock.js?b=db7d19f0d3';
+import { repaintTrackFrames } from './trackframe.js?b=db7d19f0d3';
+import { Steel } from './collide.js?b=db7d19f0d3';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -680,7 +680,7 @@ const grounds = [grid, yard, piles];   // falling dirt lands on whichever of the
 // (WebGPU), or once the chip is lost (a phone putting the page to sleep), the old tip carries on by itself
 const GT_ON = Q.get('grains') !== '0' && !!navigator.gpu;
 let grainTip = null, grainDump = null, grainScoop = null, grainAcc = 0, dumpAcc = 0, scoopAcc = 0;   // (the truck's tip, the bucket's dump)
-if (GT_ON) Promise.all([import('./graintip.js?b=8f8b302f14'), import('./grainsgpu.js?b=8f8b302f14'), import('./graindump.js?b=8f8b302f14'), import('./grainscoop.js?b=8f8b302f14'), import('./graindig.js?b=8f8b302f14')]).then(async ([gt, gg, gd, gs, gdig]) => {
+if (GT_ON) Promise.all([import('./graintip.js?b=db7d19f0d3'), import('./grainsgpu.js?b=db7d19f0d3'), import('./graindump.js?b=db7d19f0d3'), import('./grainscoop.js?b=db7d19f0d3'), import('./graindig.js?b=db7d19f0d3')]).then(async ([gt, gg, gd, gs, gdig]) => {
   const dev = await gg.gpuDevice(); if (!dev) return;
   try { if (Q.get('gpwait') === '0') gg.gpuPrograms(dev); else await gg.gpuProgramsReady(dev); } catch (e) { console.warn('grains off:', e); return; }   // (built now: the first tip or dump starts without a stall)
   if (Q.has('gtrelax')) gg.GPU_TUNE.relax = Math.min(2, Math.max(0.5, +Q.get('gtrelax') || 1.5)); if (Q.has('gtiters')) gg.GPU_TUNE.iters = Math.min(32, Math.max(2, +Q.get('gtiters') || 8)); if (Q.has('gtsub')) gg.GPU_TUNE.sub = Math.min(8, Math.max(0, Math.round(+Q.get('gtsub')) || 0));   // (tests: the chip solver's settings)
@@ -1053,6 +1053,20 @@ function drawGrainTip() {
 const BITE_ON = Q.get('bite') !== '0';
 if (Q.get('intake') != null) INTAKE.k = +Q.get('intake');   // ?intake=0: the bucket takes all it cuts (before Run 3); ?intake=k sets how soon it slows
 if (Q.get('shed') === '0') SHED.rate = 0;   // ?shed=0: no crumbs off the side plates (dirt.js shed), for comparing
+// CRUMBS OFF THE LIFTING BUCKET, with the grain dig (its soft look). The same litres leave the heap (dirt.js shed), as
+// more and smaller crumbs of mixed sizes (mostly 1 cm fines, a few clods up to 4 cm; not all 2 to 4.5), leaving in
+// streams (SHED.stream), most of them drawn broken in three, in the brown of the load
+// they fall from: as single pale plates the size of a fist they were "a handful of hard chips" against "a curtain of
+// crumbs for many frames" in the real video (the cold checkers, 9 Dec). ?gdshed=0: as before
+const SHED_SOFT = SOFT_ON && Q.get('gdshed') !== '0';
+if (SHED_SOFT) { const a = (Q.get('gdshedr') || '0.008,0.034,3,0.1,1').split(',').map(Number); SHED.r0 = a[0] > 0.002 ? a[0] : 0.008; SHED.r1 = a[1] >= 0 ? a[1] : 0.034; SHED.pw = a[2] > 0 ? a[2] : 1; SHED.stream = a[3] > 0 ? a[3] : 0; SHED.spots = a[4] >= 1 ? Math.min(3, Math.round(a[4])) : 1; }   // (r0, r1, pw, stream, spots. ?gdshedr=0.012,0.018,1,0: the first try, all pea-size, from anywhere along the flank; 0.008,0.034,3,0.14,3: three uneven streams a side, which split its blind pair against the one stream: "pepper over the whole plate" against "a string of beads")
+// The finest of them (under CRUMB_NS, 0.05 litres: 2.3 cm) throw no shadow: the shadow map cannot hold a 2 cm crumb, it
+// drew each as a soft dark blob bigger than the crumb on the bucket's side; they go in lists of their own that cast
+// none. The few clods among them keep theirs (with no shadow at all the fall read as "pasted on", "confetti": the
+// cold checkers). This look only for a piece under CRUMB_V (0.4 litres): a bigger falling piece (a spill over the
+// lip, a truck's, a slide's) is drawn as before. ?gdshedsh=1: the fines cast shadows too; ?gdshedc=lo,span: the shade
+// (0.8,0.3, a shade lighter, read as "tan, lighter than the load they came from")
+const CRUMB_V = SHED_SOFT ? 0.0004 : 0, CRUMB_NS = SHED_SOFT ? +(Q.get('gdshedns') ?? 0.00005) : 0, CRUMB_SH = Q.get('gdshedsh') === '1', CRUMB_C = (Q.get('gdshedc') || '0.66,0.2').split(',').map(Number), CRUMB_MAX = LITE ? 2500 : 4000;   // (code check: up to about 1100 fine pieces in one list at once, falling and settling)
 // broken slabs, their own three shapes (the load's lumps change their soil marks with the load), once marked as till and
 // once as topsoil; coloured as the loose dirt of the load they join (its topsoil and sand shares), so they match it
 const BITE_GEOS = [21, 22, 23].map((sd) => brokenClodGeometry(THREE, ConvexGeometry, sd)), BITE_GEOS_TOP = BITE_GEOS.map((geo) => geo.clone());
@@ -1075,24 +1089,25 @@ const notPlate = (k) => !asPlate(k);
 // the fines between the pieces: about one plate clod in ten (not the big chunks) also carries its grainy streak, a
 // little grain between the pieces (round 3 had one in three: a brown haze by the truck, the "dust" the owner first
 // disliked; real clay drops no dust)
-const FINES = +(Q.get('fines') ?? 0.1);
-const streakKeep = (k) => !asPlate(k) || (clods.vol[k] < BIG_V && ((clods.seed[k] >>> 4) & 1023) / 1023 < FINES);
+const FINES = +(Q.get('fines') ?? 0.1), FINES_C = Q.has('fines') ? FINES : 0.3;   // (FINES_C: the grain dig's crumbs, pieces under CRUMB_V: three in ten, the fall's blurred streaks)
+const streakKeep = (k) => !asPlate(k) || (clods.vol[k] < BIG_V && ((clods.seed[k] >>> 4) & 1023) / 1023 < (clods.vol[k] < CRUMB_V ? FINES_C : FINES));
 const PLATES = Q.get('plates') !== '0', FALL_GEOS = [BITE_GEOS[0], BITE_GEOS[1], BITE_GEOS_TOP[2]];
-const fall = makeFall(THREE, { vols: FALL_GEOS.map(hullVolume) }), plateCnt = [0, 0, 0], PLATE_MAX = LITE ? 3000 : 8000;
+const fall = makeFall(THREE, { vols: FALL_GEOS.map(hullVolume), small: SHED_SOFT ? { v: CRUMB_V, share: [0.15, 0.15] } : null }), plateCnt = [0, 0, 0, 0, 0, 0], PLATE_MAX = LITE ? 3000 : 8000;
 const fallM = Array.from({ length: FALL_MAX }, () => new THREE.Matrix4()), fallS = new Int8Array(FALL_MAX);
 // a clod's plates into the lists, coloured as the bite's slabs (the old crumbs started darker)
 // each piece its own shade (the real dump's pieces run from pale dry faces to dark damp breaks, not one brown): 0.72 to
 // 1.18 of the dirt's colour, and about one in four a dry face, a fifth of the way to pale clay
 const PALE = new THREE.Color().setStyle('#a89a84'), _c0 = new THREE.Color();
-function putPlates(sd, x, y, z, vol, f, s, spin) {
-  const np = fall.put(sd, x, y, z, vol, f, s, spin, fallM, fallS);
+function putPlates(sd, x, y, z, vol, f, s, spin, key = vol) {   // (key: the clod's whole volume, which picks its look; vol may be shrinking as it settles in)
+  const np = fall.put(sd, x, y, z, vol, f, s, spin, fallM, fallS, key);
   looseMix(_c0, f, s);
   for (let i = 0; i < np; i++) {
-    const m = plateMeshes[fallS[i]], j = plateCnt[fallS[i]];
-    if (j >= PLATE_MAX) continue;   // (a bigger dump than any yet: the rest go undrawn this frame)
+    const li = fallS[i] + (CRUMB_NS > 0 && key < CRUMB_NS ? 3 : 0), m = plateMeshes[li], j = plateCnt[li];
+    if (j >= (li < 3 ? PLATE_MAX : CRUMB_MAX)) continue;   // (a bigger dump than any yet: the rest go undrawn this frame)
     const g = Math.imul((sd + 977 * i) | 0, 2654435761) >>> 0, a = ((g >>> 8) & 1023) / 1023, b = ((g >>> 18) & 1023) / 1023;
-    _c.copy(_c0).lerp(PALE, b < 0.25 ? 0.2 : 0).multiplyScalar(0.72 + 0.46 * a);
-    plateCnt[fallS[i]]++; m.setMatrixAt(j, fallM[i]); m.setColorAt(j, _c);
+    if (key < CRUMB_V) _c.copy(_c0).multiplyScalar(((grainScoop && grainScoop.dark) || 0.6) * (CRUMB_C[0] + CRUMB_C[1] * a));   // (the dig's lumps' own brown: grainTipCache's dark and shade)
+    else _c.copy(_c0).lerp(PALE, b < 0.25 ? 0.2 : 0).multiplyScalar(0.72 + 0.46 * a);
+    plateCnt[li]++; m.setMatrixAt(j, fallM[i]); m.setColorAt(j, _c);
   }
 }
 // the plates settling into the dirt where they landed (the ones that melt in): a ring, the oldest (all but gone) first out
@@ -1103,10 +1118,10 @@ const settleS = { next: 0, x: new Float32Array(SETTLE_MAX), y: new Float32Array(
 // turning little, not slabs flipping every frame (the owner, 5 Dec: "forced and glitchy"); a piece keeps its angle as it lands
 const ROLL_OUT = Q.get('rollout') !== '0';   // ?rollout=0: the yard's loose clods stop on the pile's face as before
 const spinOf = (k) => (clods.tag[k] >= 2 ? 0.3 : 1) * simTime;   // (3: the bucket's dump, the same)
-const plateMeshes = PLATES ? FALL_GEOS.map((geo) => {
-  const m = new THREE.InstancedMesh(geo, clodMat, PLATE_MAX);
+const plateMeshes = PLATES ? (CRUMB_V > 0 ? [0, 1, 2, 0, 1, 2] : [0, 1, 2]).map((gi, li) => {   // (3 to 5: the small crumbs' own lists, no shadow)
+  const geo = FALL_GEOS[gi], m = new THREE.InstancedMesh(geo, clodMat, li < 3 ? PLATE_MAX : CRUMB_MAX);
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
+  m.castShadow = li < 3 || CRUMB_SH; m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
   m.setColorAt(0, new THREE.Color(1, 1, 1)); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
   scene.add(m); return m;
 }) : [];
@@ -1124,6 +1139,11 @@ const looseColour = (g) => (x, z, out) => { const cx = Math.max(0, Math.min(g.nx
 // ?streak=0: off; ?streakw= width, ?streakb= seconds of blur (tests)
 const CHUNKS = +(Q.get('chunks') ?? 0.15), STREAK_ON = Q.get('streak') !== '0', streaks = makeStreaks(THREE, clods.max, { width: +(Q.get('streakw') || 5), blur: +(Q.get('streakb') || 0.05), grain: +(Q.get('grain') || 0.45), selfShade: Q.get('streakrs') === '1', blend: Q.get('streakbl') !== '0', opacity: +(Q.get('streako') || 0.9), shadeFloor: +(Q.get('streaksf') || 0.65) });
 streaks.mesh.visible = STREAK_ON; scene.add(streaks.mesh);
+// with the grain dig's crumbs (SHED_SOFT above) NO grain card casts a shadow (the sand's and the trucks' pours too: one
+// list holds them all): three crumbs in ten also have a card (FINES_C),
+// see-through grains strung along its fall, and its shadow is the whole card: a soft black square on the bucket's side
+// plate ("fuzzy black squares", "soot stains": every cold checker, 9 Dec; found with sim.castOf). ?gdstreaksh=1: they cast
+if (SHED_SOFT && Q.get('gdstreaksh') !== '1') streaks.mesh.castShadow = false;
 const STREAK_L = +(Q.get('streakl') || 0.65);   // the grains' brightness: the grain picture is light, the real stream warm brown
 const streakColour = (k, out) => { const v = clods.vol[k], f = v > 0 ? clods.top[k] / v : 0, h = (clods.seed[k] >>> 20 & 1023) / 1023; return looseMix(out, f, v > 0 ? clods.sand[k] / v : 0).multiplyScalar(STREAK_L * (0.75 + 0.5 * h)); };
 // lumps lying in the loose dirt on the pad and in the yard (js/lumps.js): real 3D lumps with real shadows, the deep gaps
@@ -1396,7 +1416,7 @@ function reliefLift(x, y, z) {
   return 0;
 }
 function drawClods() {
-  cnt[0] = cnt[1] = cnt[2] = 0; plateCnt[0] = plateCnt[1] = plateCnt[2] = 0;
+  cnt[0] = cnt[1] = cnt[2] = 0; plateCnt.fill(0);
   const n = clods.n;
   for (let k = 0; k < n; k++) {
     if (PLATES && asPlate(k)) {   // broken plates holding its own dirt (sand and the trucks' pour: the old way, below)
@@ -1414,7 +1434,7 @@ function drawClods() {
   if (PLATES) for (let j = 0; j < SETTLE_MAX; j++) {
     const k = (simTime - settleS.t0[j]) / SETTLE; if (!(k >= 0 && k < 1)) continue;
     fall.settle(k, _st);
-    putPlates(settleS.seed[j], settleS.x[j], settleS.y[j] - _st[0] * fall.size(settleS.v[j]), settleS.z[j], settleS.v[j] * _st[1] ** 3, settleS.f[j], settleS.s[j], settleS.sp[j]);
+    putPlates(settleS.seed[j], settleS.x[j], settleS.y[j] - _st[0] * fall.size(settleS.v[j]), settleS.z[j], settleS.v[j] * _st[1] ** 3, settleS.f[j], settleS.s[j], settleS.sp[j], settleS.v[j]);
   }
   // the ones lying where they stopped: gone once the dirt under them is dug, slides away or covers them
   const boxes = bedsDrawn();
@@ -1433,7 +1453,7 @@ function drawClods() {
       putPlates(rest.seed[j], _w.x, _w.y, _w.z, rest.v[j], rest.f[j], rest.s[j], rest.sp[j]);
     } else putClod(rest.seed[j], _w.x, _w.y, _w.z, r, rest.f[j], 0, rest.s[j]);
   }
-  for (let s = 0; s < 6; s++) {
+  for (let s = 0; s < 3 + plateMeshes.length; s++) {
     const m = s < 3 ? clodMeshes[s] : plateMeshes[s - 3], c = s < 3 ? cnt[s] : plateCnt[s - 3];
     if (!m) continue;
     if (c === 0 && m.count === 0) continue;
@@ -2108,12 +2128,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=8f8b302f14`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=db7d19f0d3`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=8f8b302f14`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=db7d19f0d3`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=8f8b302f14`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=8f8b302f14`), loadGlb(`./assets/${files.rocktruck}?b=8f8b302f14`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=db7d19f0d3`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=db7d19f0d3`), loadGlb(`./assets/${files.rocktruck}?b=db7d19f0d3`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) { if (grainScoop) grainScoop.flush(); bucket = new Bucket(bucketProfile(gameData.bucket_interior)); if (grainDump) grainDump.shell(bucket.prof); if (grainScoop) grainScoop.shell(bucket.prof); }
@@ -2689,6 +2709,8 @@ window.sim = {
   place(x, z, heading) { ex.pos[0] = x; ex.pos[2] = z; ex.heading = heading; ex.trackV = [0, 0]; ex.foot = null; settle(ex, groundAt, DT, 0, grid); render(); return this.debug(); },   // tests only: the machine stood here
   piles() { return piles; }, pileTally(x0, z0, x1, z1) { return pileTally(piles, x0, z0, x1, z1); }, padGrid() { return grid; },   // tests only: the dig pad's DirtGrid
   cam() { const o = camera.position.clone().sub(controls.target); return { view: camViewNow(), dist: o.length(), yaw: Math.atan2(o.x, o.z), elev: Math.asin(o.y / o.length()), fov: camera.fov, cabYaw, cabPitch, look: { ...LOOK } }; },   // tests only: the free look (check_camera)
+  // (test hook: a kind of dirt's shadows on or off, to find what throws a shadow: 'crumbs' (the small falling pieces), 'plates', 'clods', 'grains', 'load', 'lumps', 'bite', 'tumble', 'cards' (the grain cards along a fall); 'sun': all shadows; 'list': every list that casts, numbered; 'from:a-b': those numbers; gives how many lists)
+  castOf(what, on) { if (what === 'sun') { sun.castShadow = on !== false; render(); return 1; } if (what === 'list' || /^(from|only):/.test(what)) { const all = []; scene.traverse((m) => { if ((m.isMesh || m.isPoints || m.isLine || m.isSprite) && (m.castShadow || m.userData.castWas)) all.push(m); }); if (what === 'list') return all.map((m, i) => i + ' ' + (m.name || m.type) + ' ' + (m.isInstancedMesh ? m.count + ' of ' + m.instanceMatrix.count + (m.count ? ' at ' + [12, 13, 14].map((k) => m.instanceMatrix.array[k].toFixed(2)).join(',') : '') : '') + ' ' + ((m.parent && m.parent.name) || '') + (m.visible ? '' : ' hidden')); const [lo, hi] = what.slice(5).split('-').map(Number); for (let i = 0; i < all.length; i++) { all[i].userData.castWas = true; all[i].castShadow = (i >= lo && i <= (hi ?? lo)) ? on !== false : all[i].castShadow; } render(); return all.length; } const L = ({ crumbs: plateMeshes.slice(3), plates: plateMeshes.slice(0, 3), clods: clodMeshes, grains: gtMeshes, load: [loadMesh], lumps: [lumpMesh], bite: bite.meshes, tumble: tumble.meshes, cards: [streaks.mesh] })[what] || []; for (const m of L) if (m) m.castShadow = on !== false; render(); return L.length; },
   face(v) { FACE = +v; for (const m of faceLumps.meshes) m.visible = FACE_LUMPS_ON && FACE > 0; for (const p of [padPatch, yardPatch]) p.g.dirty = { x0: 0, x1: p.g.nx - 1, z0: 0, z1: p.g.nz - 1 }; updateGround(); render(); return [FACE, faceLumps.count()]; },   // tests only: the broken cut faces' strength (0 off)
   lumps(on) { for (const L of groundLumps) { for (const m of L.meshes) m.visible = on !== false; if (on !== false && !L.live) { L.live = true; L.patch.onDirty.push(L.update); L.all(); } } render(); return groundLumps.reduce((a, L) => a + L.count(), 0); },   // tests only: the lumps in the loose dirt shown or not; how many there are
   soilLook(on) { for (const u of SOILS.users) u.uSoilOn.value = on ? SOILS.on : 0; render(); return SOILS.on; },   // tests only: the photo soils on or off (dev/probe_dirtcost.mjs)

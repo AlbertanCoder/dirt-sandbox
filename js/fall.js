@@ -13,7 +13,8 @@
 // (checker, round 1). A piece does not vanish where it lands (it popped, 7 cm up): the clods that melt in settle into
 // the dirt over SETTLE s, sinking and shrinking away; the ones that stay lying out move the last few cm to where they
 // lie as the same pieces (js/main.js).
-// makeFall(THREE, { vols }): vols, the three plate shapes' volumes at scale 1 (two till shapes, one topsoil)
+// makeFall(THREE, { vols, share, small }): vols, the three plate shapes' volumes at scale 1 (two till shapes, one topsoil);
+//   share [one plate, two] of the clods under BIG_V (the rest a clump); small { v, share }: its own shares for a clod under v m3
 //   .plate(seed, s): is a clod with sand share s drawn as plates (else the old way, grain and a crumb)
 //   .put(seed, x, y, z, vol, f, s, spin, Ms, shapes): sets Ms[i] and shapes[i] (0, 1 till, 2 topsoil) for each of the
 //   clod's pieces and gives how many (FALL_MAX at most). vol its dirt (m3), f its topsoil share, s its sand share, spin
@@ -35,11 +36,12 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 const PLANS = [[1], [0.62, 0.38], [0.38, 0.22, 0.16, 0.11, 0.07, 0.04, 0.02], [0.45, 0.3, 0.25]];
 export const FALL_MAX = 7, SETTLE = 0.3, BIG_V = 0.008;
 export function makeFall(THREE, opt) {
-  const vols = opt.vols, share = opt.share ?? [0.45, 0.2];
+  const vols = opt.vols, shareAll = opt.share ?? [0.45, 0.2], small = opt.small || null;
   const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _o = new THREE.Vector3();
-  const put = (sd, x, y, z, vol, f, s, spin, Ms, shapes) => {
+  const put = (sd, x, y, z, vol, f, s, spin, Ms, shapes, key = vol) => {   // (key: its whole volume, where vol is a piece shrinking away as it settles in)
     // a big chunk (8 litres or more: 25 cm and up) holds together as it falls: one block, now and then split in two
     // (a clod under 1.2 litres splits three ways, not seven: its smallest piece would be a 3 cm crumb)
+    const share = small && key < small.v ? small.share : shareAll;
     const h = mix(sd), u = (h & 1023) / 1023, plan = PLANS[vol >= BIG_V ? (u < 0.75 ? 0 : 1) : u < share[0] ? 0 : u < share[0] + share[1] ? 1 : vol < 0.0012 ? 3 : 2];
     const h1 = (sd & 1023) / 1023, h2 = ((sd >>> 10) & 1023) / 1023, h3 = ((sd >>> 20) & 1023) / 1023, top = f > 0.5;
     const whole = Math.cbrt(Math.max(0, vol) / vols[0]);   // the one plate's size: the clump keeps to about its room
