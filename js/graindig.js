@@ -13,12 +13,12 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=60a123dccb';
-import { GpuGrains } from './grainsgpu.js?b=60a123dccb';
-import { GrainTip, GRAINTIP } from './graintip.js?b=60a123dccb';
-import { GrainDump } from './graindump.js?b=60a123dccb';
-import { groundBlock } from './soilblock.js?b=60a123dccb';
-import { SOIL } from './dirt.js?b=60a123dccb';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=8f8b302f14';
+import { GpuGrains } from './grainsgpu.js?b=8f8b302f14';
+import { GrainTip, GRAINTIP } from './graintip.js?b=8f8b302f14';
+import { GrainDump } from './graindump.js?b=8f8b302f14';
+import { groundBlock } from './soilblock.js?b=8f8b302f14';
+import { SOIL } from './dirt.js?b=8f8b302f14';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -32,7 +32,7 @@ import { SOIL } from './dirt.js?b=60a123dccb';
 // (js/graintip.js look). crumble: a piece of firm ground the dig has left with at most so many neighbours in its layer
 // lets go (crumble()). freshR: how far round the teeth the ground counts as being broken (drape(), grid.fresh), m.
 export const GRAINDIG = { R: 0.045, RLite: 0.06, max: 5600, maxLite: 3600, ahead: 0.45, back: 2.45, side: 0.3, deep: 0.65, near: 0.35, moved: 0.35, settle: 20, up: 0.55, clear: 0.9, endS: 6, rideS: 45, window: 24, mass: 2.4, tintK: 0, dark: 0.6, heapK: 1, crumble: 2, freshR: 0.8, wall: 2, reach: [0.3, 1.2, 0.8],
-  heave: [1, 1, 2.4, 0.5, 0.5, 2, 1, 0.7] };   // (heave, drape(): a top grain carries the drawn ground while it is within 1 radius of where it lay, sideways and up (at 2.5 and 3 the bulge hid the heap at the bucket's mouth: "gravel sprinkled on flat ground", cold checker 3, scored under green-109); each spreads over 2.4 radii, so one grain gone leaves no hole; a cell needs half a grain's weight; a let-go grain is hidden while half its radius is under the drawn ground)   // (wall: ground steeper than this, 2 up in 1 along, is a wall to the chip; ?gdwall=0 off)
+  heave: [1, 1, 2.4, 0.5, 0.5, 2, 1, 0.7] };   // (heave, drape(): [K[8] and K[9], not in the list: 0.5 and 1, a loosened top grain lying still lets go of the drawn ground after K[8] to K[8] + K[9] s] a top grain carries the drawn ground while it is within 1 radius of where it lay, sideways and up (at 2.5 and 3 the bulge hid the heap at the bucket's mouth: "gravel sprinkled on flat ground", cold checker 3, scored under green-109); each spreads over 2.4 radii, so one grain gone leaves no hole; a cell needs half a grain's weight; a let-go grain is hidden while half its radius is under the drawn ground)   // (wall: ground steeper than this, 2 up in 1 along, is a wall to the chip; ?gdwall=0 off)
 const TINT = { r: 0.30, g: 0.20, b: 0.12, isColor: true };
 const _o = { loose: 0, top: 0, sand: 0, bank: 0 };
 const inPoly = (P, x, y) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > y) !== (P[b][1] > y) && x < (P[b][0] - P[a][0]) * (y - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; return c; };
@@ -319,7 +319,8 @@ export class GrainDig extends GrainDump {
     // (the bucket up and gone: the ground bulges no more. What it left lying about where it lay, a crust over the dug-out
     // trench, was still drawn as ground: a flat sheet at the old ground's height with hard-edged dark gaps, "camouflage",
     // the cold checkers, 8 Dec. From then it is what it is, loose pieces, until they lie still and go into the ground.
-    // ?gdlid=1: as before)
+    // ?gdlid=1: as before. Soil is still drawn under a piece lying about where it lay, the rule below: ?gdfloorover=0
+    // switches that off once the bucket is up, as it was until 9 Dec)
     const over = this.digging === false && this.game.digLid === false;
     for (const i of D.list) {
       if (over) { if (this.moved[i]) this.crumb[i] = 1; else continue; }   // (ground that never moved is not marked: the bucket back in this block, it bulges again. The code checker, 8 Dec)
@@ -327,6 +328,11 @@ export class GrainDig extends GrainDump {
       let x = H.x[i], z = H.z[i], dy = 0;
       if (this.moved[i]) {
         if (this.done[i]) { this.crumb[i] = 1; continue; }   // (in the bucket, or lying still and back in the grid: the grid draws it)
+        // (a piece the teeth have loosened and left lying still lets go of the drawn ground in its own time, K[8] to
+        // K[8] + K[9] seconds of lying still, each piece its own: the band of ground the bite has nudged a centimetre
+        // crumbles behind the teeth. Held as flat ground until the bucket was up, all of it let go in one frame: "the
+        // near end changes from flat ground to a rubble slope between two tiles", the cold checkers, 9 Dec. K[8] < 0: off)
+        if ((K[8] ?? 0.5) >= 0 && this.slowT[i] > (K[8] ?? 0.5) + (K[9] ?? 1) * (((i * 2654435761) >>> 0) / 4294967296)) { this.crumb[i] = 1; continue; }
         const ex = g.x[i] - x, ez = g.z[i] - z; dy = g.y[i] - H.y[i];
         if (ex * ex + ez * ez > s2 || dy > K[1] * R || dy < -K[0] * R) { this.crumb[i] = 1; continue; }
         x = g.x[i]; z = g.z[i];
@@ -339,7 +345,7 @@ export class GrainDig extends GrainDump {
     // or down) has its dirt out of the grid, so the grid under it is a shaft as deep as the block; the drawn ground
     // there comes up to K[7] of its radius under its middle: the crumbs lie in soil, not over a void. K[5] 0: off.
     const N = H.x.length, f2 = (K[5] * R) ** 2, fr = 1.2 * R, fn = Math.ceil(fr / dx); fl.fill(-1e9);
-    if (K[5] > 0 && !over) for (let i = 0; i < N; i++) {
+    if (K[5] > 0 && (!over || this.game.digFloorOver !== false)) for (let i = 0; i < N; i++) {
       if (this.done[i] || this.looseHome[i]) continue;
       const ex = g.x[i] - H.x[i], ez = g.z[i] - H.z[i], ey = g.y[i] - H.y[i]; if (ex * ex + ez * ez > f2 || Math.abs(ey) > K[6] * R) continue;
       const fx = (g.x[i] - grid.x0) / dx - cx0, fz = (g.z[i] - grid.z0) / dx - cz0, t = g.y[i] - K[7] * g.r[i];

@@ -7,7 +7,7 @@
 // deep the loose dirt is and its earth share (sand stays smooth: the look by material). Drawing only: the books, the
 // physics and what clods land on are untouched. Colours, the clod shading (aDirt) and the sky shade (aAO) are the
 // yard's own, read off the same points, with the creases darker. ?skin=0 turns it off.
-import { plates } from './loadlook.js?b=60a123dccb';
+import { plates } from './loadlook.js?b=8f8b302f14';
 
 // rounded clods in 3D (cellular): the nearest and second-nearest of a jittered lattice of points in (x, y, z); a point
 // deep inside its cell sits on a clod's dome, where two cells meet is a crack. 3D so a clod on a 40 deg face is a lump,

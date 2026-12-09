@@ -191,7 +191,7 @@ export function makeFaceLumps(THREE, g, opt) {
       const i = cz * nx + cx; if (loose[i] > 0.02) continue;
       for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const xx = cx + ox, zz = cz + oz; if (xx < 2 || zz < 2 || xx >= nx - 2 || zz >= nz - 2) continue;
-        const j = zz * nx + xx, d = bank[i] - bank[j];
+        const j = zz * nx + xx, d = bank[i] - bank[j] - (g.heave ? g.heave[j] : 0);   // (g.heave: ground the grain dig still draws up over what it has taken, as high as it is drawn: js/main.js groundPatch bkh. The code checker, 9 Dec)
         if (d > D) { D = d; hi = i; lo = j; }
       }
     }
@@ -202,14 +202,14 @@ export function makeFaceLumps(THREE, g, opt) {
     if (!n) { for (let k = 0; k < K; k++) remove(b * K + k); return; }
     const xh = g.wx(hi % nx), zh = g.wz((hi / nx) | 0), xl = g.wx(lo % nx), zl = g.wz((lo / nx) | 0);
     const ux = (xh - xl) / dx, uz = (zh - zl) / dx;   // into the face, level
-    const yl = bank[lo] + loose[lo], top = opt.height(xh, zh);
+    const hv = g.heave ? g.heave[lo] : 0, yl = bank[lo] + loose[lo] + hv, top = opt.height(xh, zh);
     for (let k = 0; k < K; k++) {
       const v = b * K + k;
       if (k < PER && k >= n) { remove(v); continue; }
       if (h(v, 0) < 0.12) { remove(v); continue; }   // not every spot: gaps between the chunks
       const along = (h(v, 1) - 0.5) * B * dx, sh = h(v, 4) < 0.5 ? 0 : Math.min(NS - 1, 1), plain = (r) => sh + (r < MID_R ? NS : 0);
       if (k < PER) {   // stuck in the face: at its share of the height, its middle a little into the face
-        const t = (k + 0.15 + 0.7 * h(v, 2)) / n, y = bank[lo] + t * D, r = (0.035 + 0.085 * Math.pow(h(v, 3), 1.5)) * RK;
+        const t = (k + 0.15 + 0.7 * h(v, 2)) / n, y = bank[lo] + hv + t * D, r = (0.035 + 0.085 * Math.pow(h(v, 3), 1.5)) * RK;
         if (y > top - 0.4 * r) { remove(v); continue; }   // the face's top edge broke away here
         const into = t * dx + 0.3 * r;   // the drawn face leans back a cell over its height; the chunk's middle a little in
         put(v, plain(r), xl + ux * into - uz * along, y, zl + uz * into + ux * along, r, hi, h(v, 8) * 6.283);
