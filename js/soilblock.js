@@ -7,7 +7,7 @@
 //  - natural clods (peds): cells about CLOD across; a link across a cell's edge cracks at `weak` of the stretch a link
 //    inside one does, so the ground breaks into pieces that size (all links equal broke it grain by grain into crumbs);
 //  - held: the grains at the block's ends, sides and bottom stand for the ground beyond and do not move.
-import { MOIST } from './grains.js?b=db7d19f0d3';
+import { MOIST } from './grains.js?b=ab7e8ec574';
 
 // dug ground holds together better than the loose clods a dump drops (MOIST, tuned on the dump's look): damp links
 // stretch twice as far before they crack; mud creeps up to 1.4x its length, then tears (endless creep lifted the whole

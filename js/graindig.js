@@ -13,12 +13,12 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=db7d19f0d3';
-import { GpuGrains } from './grainsgpu.js?b=db7d19f0d3';
-import { GrainTip, GRAINTIP } from './graintip.js?b=db7d19f0d3';
-import { GrainDump } from './graindump.js?b=db7d19f0d3';
-import { groundBlock } from './soilblock.js?b=db7d19f0d3';
-import { SOIL } from './dirt.js?b=db7d19f0d3';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=ab7e8ec574';
+import { GpuGrains } from './grainsgpu.js?b=ab7e8ec574';
+import { GrainTip, GRAINTIP } from './graintip.js?b=ab7e8ec574';
+import { GrainDump } from './graindump.js?b=ab7e8ec574';
+import { groundBlock } from './soilblock.js?b=ab7e8ec574';
+import { SOIL } from './dirt.js?b=ab7e8ec574';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -32,7 +32,7 @@ import { SOIL } from './dirt.js?b=db7d19f0d3';
 // (js/graintip.js look). crumble: a piece of firm ground the dig has left with at most so many neighbours in its layer
 // lets go (crumble()). freshR: how far round the teeth the ground counts as being broken (drape(), grid.fresh), m.
 export const GRAINDIG = { R: 0.045, RLite: 0.06, max: 5600, maxLite: 3600, ahead: 0.45, back: 2.45, side: 0.3, deep: 0.65, near: 0.35, moved: 0.35, settle: 20, up: 0.55, clear: 0.9, endS: 6, rideS: 45, window: 24, mass: 2.4, tintK: 0, dark: 0.6, heapK: 1, crumble: 2, freshR: 0.8, wall: 2, reach: [0.3, 1.2, 0.8],
-  heave: [1, 1, 2.4, 0.5, 0.5, 2, 1, 0.7] };   // (heave, drape(): [K[8] and K[9], not in the list: 0.5 and 1, a loosened top grain lying still lets go of the drawn ground after K[8] to K[8] + K[9] s] a top grain carries the drawn ground while it is within 1 radius of where it lay, sideways and up (at 2.5 and 3 the bulge hid the heap at the bucket's mouth: "gravel sprinkled on flat ground", cold checker 3, scored under green-109); each spreads over 2.4 radii, so one grain gone leaves no hole; a cell needs half a grain's weight; a let-go grain is hidden while half its radius is under the drawn ground)   // (wall: ground steeper than this, 2 up in 1 along, is a wall to the chip; ?gdwall=0 off)
+  heave: [1, 1, 2.4, 0.5, 0.5, 2, 1, 0.7], tear: [0.12, 0.7] };   // (heave, drape(): [K[8] and K[9], not in the list: 0.5 and 1, a loosened top grain lying still lets go of the drawn ground after K[8] to K[8] + K[9] s] a top grain carries the drawn ground while it is within 1 radius of where it lay, sideways and up (at 2.5 and 3 the bulge hid the heap at the bucket's mouth: "gravel sprinkled on flat ground", cold checker 3, scored under green-109); each spreads over 2.4 radii, so one grain gone leaves no hole; a cell needs half a grain's weight; a let-go grain is hidden while half its radius is under the drawn ground)   // (wall: ground steeper than this, 2 up in 1 along, is a wall to the chip; ?gdwall=0 off)
 const TINT = { r: 0.30, g: 0.20, b: 0.12, isColor: true };
 const _o = { loose: 0, top: 0, sand: 0, bank: 0 };
 const inPoly = (P, x, y) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > y) !== (P[b][1] > y) && x < (P[b][0] - P[a][0]) * (y - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; return c; };
@@ -265,6 +265,11 @@ export class GrainDig extends GrainDump {
   // risen: grid.heave, metres over the grid's own height per cell, read by the ground's drawing (js/main.js groundPatch).
   // Let-go grains under that surface are not drawn as pieces (this.draped). A top grain pushed further is crumbs for
   // good (this.crumb): the drawn ground lets go of it and falls back to the grid, the hole its dirt left. ?gdheave=0: off.
+  // THE GROUND CRACKS BEFORE IT BREAKS (9 Dec, the cold checkers: "the teeth sit in untouched ground", "a pile lying on
+  // an intact floor"). Drawing only. grid.tear, 0 to 1 a cell: how far the top grains that carry the drawn ground there
+  // have been pushed from where they lay (GRAINDIG.tear: none under 0.12 of a radius, full at 0.7; at 1 radius the
+  // ground lets go of a grain and it is crumbs). The ground's drawing breaks it into slabs by it (js/main.js TEAR).
+  // It only ever grows: cracked ground left standing round a hole stays cracked. ?gdtear=0: off.
   drapeOn() {
     this.drapeOff(); if (this.game.digHeave === false || !this.home) return;
     const grid = this.game.grid(), g = this.g, H = this.home, N = H.x.length, R = this.F.R, dx = grid.dx, C = 2.5 * R, top = new Map();
@@ -283,7 +288,8 @@ export class GrainDig extends GrainDump {
     const base = new Float32Array(W * Hh); for (let b = 0; b < Hh; b++) for (let a = 0; a < W; a++) base[b * W + a] = grid.bank[(cz0 + b) * grid.nx + cx0 + a];   // (the firm ground's own top: with the loose dirt lying on it counted, a spoil heap scooped off the block stayed drawn, in firm ground's colour, till the dig ended. The code checker, 8 Dec)
     if (!grid.heave) grid.heave = new Float32Array(grid.nx * grid.nz);
     if (this.game.digFresh !== false && !grid.fresh) { grid.fresh = new Float32Array(grid.nx * grid.nz); grid.hot = new Float32Array(grid.nx * grid.nz); }
-    this.drp = { grid, cx0, cz0, W, Hh, base, acc: new Float32Array(W * Hh), ws: new Float32Array(W * Hh), fl: new Float32Array(W * Hh), list: Int32Array.from(list), max: 0, n: 0 };
+    if (this.game.digTear !== false && !grid.tear) grid.tear = new Float32Array(grid.nx * grid.nz);
+    this.drp = { grid, cx0, cz0, W, Hh, base, acc: new Float32Array(W * Hh), ws: new Float32Array(W * Hh), fl: new Float32Array(W * Hh), tacc: new Float32Array(W * Hh), list: Int32Array.from(list), max: 0, n: 0 };
     this.crumb = new Uint8Array(N); this.draped = new Uint8Array(N); this.shown = new Uint8Array(N);
   }
   drapeOff() {
@@ -316,6 +322,8 @@ export class GrainDig extends GrainDump {
     const D = this.drp; if (!D) return;
     const { grid, cx0, cz0, W, Hh, base, acc, ws, fl } = D, g = this.g, H = this.home, R = this.F.R, K = this.game.digHeaveK || GRAINDIG.heave, dx = grid.dx, rad = K[2] * R, n = Math.ceil(rad / dx), s2 = (K[0] * R) ** 2, set = this.settled;
     acc.fill(0); ws.fill(0); this.draped.fill(0);
+    const Tr = this.game.digTear !== false ? grid.tear : null, tacc = D.tacc, TK = this.game.digTearK || GRAINDIG.tear, ta = TK[0] * R, tb = Math.max(TK[1] * R, ta + 1e-6);
+    if (Tr) tacc.fill(0);
     // (the bucket up and gone: the ground bulges no more. What it left lying about where it lay, a crust over the dug-out
     // trench, was still drawn as ground: a flat sheet at the old ground's height with hard-edged dark gaps, "camouflage",
     // the cold checkers, 8 Dec. From then it is what it is, loose pieces, until they lie still and go into the ground.
@@ -337,8 +345,10 @@ export class GrainDig extends GrainDump {
         if (ex * ex + ez * ez > s2 || dy > K[1] * R || dy < -K[0] * R) { this.crumb[i] = 1; continue; }
         x = g.x[i]; z = g.z[i];
       } else if (set) dy = g.y[i] - H.y[i];
+      let tm = 0;   // (how far out of place, 0 to 1: the cracks)
+      if (Tr && (set || this.moved[i])) { const d = Math.hypot(g.x[i] - H.x[i], g.y[i] - H.y[i], g.z[i] - H.z[i]); if (d > ta) { const t = Math.min(1, (d - ta) / (tb - ta)); tm = t * t * (3 - 2 * t); } }
       const fx = (x - grid.x0) / dx - cx0, fz = (z - grid.z0) / dx - cz0, a0 = Math.max(0, Math.ceil(fx - n)), a1 = Math.min(W - 1, Math.floor(fx + n)), b0 = Math.max(0, Math.ceil(fz - n)), b1 = Math.min(Hh - 1, Math.floor(fz + n));
-      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const d = Math.hypot(a - fx, b - fz) * dx; if (d < rad) { const w = 1 - d / rad; acc[b * W + a] += w * dy; ws[b * W + a] += w; } }
+      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const d = Math.hypot(a - fx, b - fz) * dx; if (d < rad) { const w = 1 - d / rad; acc[b * W + a] += w * dy; ws[b * W + a] += w; if (tm > 0) tacc[b * W + a] += w * tm; } }
     }
     // NO BLACK HOLES AMONG THE CRUMBS (cold checker 5: "real gaps between clods are dark brown with soil visible inside,
     // never pure black holes in the ground"). A let-go grain still lying about where it lay (K[5] radii sideways, K[6] up
@@ -359,6 +369,7 @@ export class GrainDig extends GrainDump {
       if (grid.own && !grid.own[c]) l = 0;   // (the block's own cells only: beside it the ground is the grid's alone, whoever digs it)
       if (l > mx) mx = l;
       if (Math.abs(l - L[c]) > 5e-4 || (l === 0 && L[c] !== 0)) { L[c] = l; if (a < x0) x0 = a; if (a > x1) x1 = a; if (b < z0) z0 = b; if (b > z1) z1 = b; }
+      if (Tr && w > K[3] && !(grid.own && !grid.own[c])) { const t = tacc[k] / w; if (t > Tr[c] + 0.02) { Tr[c] = Math.min(1, t); if (a < x0) x0 = a; if (a > x1) x1 = a; if (b < z0) z0 = b; if (b > z1) z1 = b; } }
     }
     if (x1 >= 0) { const d = grid.dirty; d.x0 = Math.min(d.x0, cx0 + x0); d.x1 = Math.max(d.x1, cx0 + x1); d.z0 = Math.min(d.z0, cz0 + z0); d.z1 = Math.max(d.z1, cz0 + z1); }
     // GROUND BEING BROKEN (grid.fresh, 0 to 1 a cell, drawing only, read by js/main.js for the broken edge of a firm cut):
