@@ -2,38 +2,39 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=541cc0a3fe';
-import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=541cc0a3fe';
-import { rigFromGltf, Excavator } from './excavator.js?b=541cc0a3fe';
-import { AutoOperator } from './operator.js?b=541cc0a3fe';
-import { Controls } from './controls.js?b=541cc0a3fe';
-import { TouchUI } from './touch.js?b=541cc0a3fe';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=541cc0a3fe';
-import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=541cc0a3fe';
-import { makeHoses } from './hoses.js?b=541cc0a3fe';
-import { makeTracks } from './tracks.js?b=541cc0a3fe';
-import { makeTyres, RIDE } from './tyres.js?b=541cc0a3fe';
-import { cakeMud } from './grime.js?b=541cc0a3fe';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=541cc0a3fe';
-import { makeRestSkin } from './grainlook.js?b=541cc0a3fe';
-import { makeLumps, makeFaceLumps } from './lumps.js?b=541cc0a3fe';
-import { makeBite } from './bite.js?b=541cc0a3fe';
-import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=541cc0a3fe';
-import { makeTumble } from './tumble.js?b=541cc0a3fe';
-import { makeStreaks } from './pour.js?b=541cc0a3fe';
-import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=541cc0a3fe';
-import { makePileSkin } from './pileskin.js?b=541cc0a3fe';
+import { DirtGrid, Clods, Bucket, bucketProfile, bucketStep, measurePile, SOIL, SHED, INTAKE, setSeed, rand, BUCKETHOOK } from './dirt.js?b=abe43d2551';
+import { PILES, makePiles, shapePiles, pileTally } from './piles.js?b=abe43d2551';
+import { rigFromGltf, Excavator } from './excavator.js?b=abe43d2551';
+import { AutoOperator } from './operator.js?b=abe43d2551';
+import { Controls } from './controls.js?b=abe43d2551';
+import { TouchUI } from './touch.js?b=abe43d2551';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=abe43d2551';
+import { truckSpecFromModel, bedFromModel as measureBed } from './truckbox.js?b=abe43d2551';
+import { makeHoses } from './hoses.js?b=abe43d2551';
+import { makeTracks } from './tracks.js?b=abe43d2551';
+import { makeTyres, RIDE } from './tyres.js?b=abe43d2551';
+import { cakeMud } from './grime.js?b=abe43d2551';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=abe43d2551';
+import { makeRestSkin } from './grainlook.js?b=abe43d2551';
+import { makeDirtBody } from './dirtbody.js?b=abe43d2551';
+import { makeLumps, makeFaceLumps } from './lumps.js?b=abe43d2551';
+import { makeBite } from './bite.js?b=abe43d2551';
+import { makeFall, hullVolume, FALL_MAX, SETTLE, BIG_V } from './fall.js?b=abe43d2551';
+import { makeTumble } from './tumble.js?b=abe43d2551';
+import { makeStreaks } from './pour.js?b=abe43d2551';
+import { makeLoadLook, brokenClodGeometry, plates } from './loadlook.js?b=abe43d2551';
+import { makePileSkin } from './pileskin.js?b=abe43d2551';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { Sounds } from './audio.js?b=541cc0a3fe';
-import { ExEngine, TruckEngine } from './engine.js?b=541cc0a3fe';
-import { makeSmoke, makeDust } from './smoke.js?b=541cc0a3fe';
-import { JobSite } from './jobsite.js?b=541cc0a3fe';
-import { Fleet, TRIP_S } from './fleet.js?b=541cc0a3fe';
-import { Menu } from './menu.js?b=541cc0a3fe';
-import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=541cc0a3fe';
-import { rock, unrock, clearRock } from './rock.js?b=541cc0a3fe';
-import { repaintTrackFrames } from './trackframe.js?b=541cc0a3fe';
-import { Steel } from './collide.js?b=541cc0a3fe';
+import { Sounds } from './audio.js?b=abe43d2551';
+import { ExEngine, TruckEngine } from './engine.js?b=abe43d2551';
+import { makeSmoke, makeDust } from './smoke.js?b=abe43d2551';
+import { JobSite } from './jobsite.js?b=abe43d2551';
+import { Fleet, TRIP_S } from './fleet.js?b=abe43d2551';
+import { Menu } from './menu.js?b=abe43d2551';
+import { settle, traction, stamp, pressed, pressShade, pressedBank, forgetPressed, plantCheck, plantHold, footReset, swingDirt } from './footing.js?b=abe43d2551';
+import { rock, unrock, clearRock } from './rock.js?b=abe43d2551';
+import { repaintTrackFrames } from './trackframe.js?b=abe43d2551';
+import { Steel } from './collide.js?b=abe43d2551';
 
 const Q = new URLSearchParams(location.search);
 if (Q.get('tipmass') === '0') TIPMASS.on = false;   // ?tipmass=0: the yard tip the old way (runs out grain by grain, in dust)
@@ -961,9 +962,10 @@ const DIG_OLD = 'The new dig cannot run in this browser, so this is the old dig.
 if (TRY_DIG && !GT_ON) digNote(DIG_OLD, 0);
 let loadPeak = 0;   // (the readout's load while the bucket fills: see the Bucket load row)
 let grainTip = null, grainDump = null, grainScoop = null, grainAcc = 0, dumpAcc = 0, scoopAcc = 0;   // (the truck's tip, the bucket's dump)
-if (GT_ON) Promise.all([import('./graintip.js?b=541cc0a3fe'), import('./grainsgpu.js?b=541cc0a3fe'), import('./graindump.js?b=541cc0a3fe'), import('./grainscoop.js?b=541cc0a3fe'), import('./graindig.js?b=541cc0a3fe')]).then(async ([gt, gg, gd, gs, gdig]) => {
+if (GT_ON) Promise.all([import('./graintip.js?b=abe43d2551'), import('./grainsgpu.js?b=abe43d2551'), import('./graindump.js?b=abe43d2551'), import('./grainscoop.js?b=abe43d2551'), import('./graindig.js?b=abe43d2551')]).then(async ([gt, gg, gd, gs, gdig]) => {
   const dev = await gg.gpuDevice(); if (!dev) { if (TRY_DIG) digNote(DIG_OLD, 0); return; }
   try { if (Q.get('gpwait') === '0') gg.gpuPrograms(dev); else await gg.gpuProgramsReady(dev); } catch (e) { console.warn('grains off:', e); if (TRY_DIG) digNote(DIG_OLD, 0); return; }   // (built now: the first tip or dump starts without a stall)
+  if (Q.get('gdig') === '1' && Q.get('gdmpm') === '1' && Q.get('gpwait') !== '0') { try { await (await import('./mpmgrains.js?b=abe43d2551')).mpmProgramsReady(dev); } catch (e) { console.warn('soil programs:', e); } }   // (the soil solver's programs too: the first block starts without a stall)
   if (Q.has('gtrelax')) gg.GPU_TUNE.relax = Math.min(2, Math.max(0.5, +Q.get('gtrelax') || 1.5)); if (Q.has('gtiters')) gg.GPU_TUNE.iters = Math.min(32, Math.max(2, +Q.get('gtiters') || 8)); if (Q.has('gtsub')) gg.GPU_TUNE.sub = Math.min(8, Math.max(0, Math.round(+Q.get('gtsub')) || 0));   // (tests: the chip solver's settings)
   const gopt = { R: Math.min(0.15, Math.max(0.04, +Q.get('gtr') || (TOUCH || LITE ? 0.09 : 0.06))), landCap: Q.has('gtland') ? Math.max(0, +Q.get('gtland') || 0) : undefined, popLog: Q.has('poplog'), buryAll: Q.get('gtbury') !== '0', buryM: Q.has('gtburym') ? +Q.get('gtburym') || 0 : 0.5, heavy: Q.has('gtheavy') ? Math.max(0, +Q.get('gtheavy') || 0) : undefined, groundAt, moist: () => Q.get('moist') || (menu && menu.settings && menu.settings.moist) || 'damp', land: landGrain };
   grainTip = new gt.GrainTip(dev, gopt);
@@ -973,7 +975,7 @@ if (GT_ON) Promise.all([import('./graintip.js?b=541cc0a3fe'), import('./grainsgp
   TRUCKHOOK.letGo = (t) => grainTip.start(t); TRUCKHOOK.boxLoad = (t) => grainTip.boxLoad(t);
   if (Q.get('gdump') !== '0') BUCKETHOOK.letGo = (bk) => { if (grainScoop && grainScoop.release && bk.riding) grainScoop.release(); return grainDump.start(bk); };   // (the dig's grains riding as the load: put away, the dump's own start from the same load)   // (?gdump=0: the bucket's old spill)
   // (the dig as bonded grains, Run 5 step 4, js/graindig.js: ?gdig=1 until it has beaten the scoop below)
-  if (Q.get('gdig') === '1') { grainScoop = new gdig.GrainDig(dev, { ...gopt, lite: LITE || TOUCH, grid: () => grid, busy: () => Q.get('gdbusy') === '1' && !!(grainDump && grainDump.busy), digR: +Q.get('gdr') || 0, digTintK: Q.has('gdtk') ? +Q.get('gdtk') : undefined, digDark: +Q.get('gddark') || undefined, digForce: Q.get('gdforce') !== '0', digWall: Q.has('gdwall') ? +Q.get('gdwall') : undefined, digMoved: +Q.get('gdmoved') || 0, digHold: Q.get('gdhold') !== '0', digHeave: Q.get('gdheave') !== '0', digHeaveK: Q.has('gdheavek') ? Q.get('gdheavek').split(',').map(Number) : null, digTear: !!TEAR, digTearK: TEAR && TEAR[10] >= 0 && TEAR[11] > TEAR[10] ? [TEAR[10], TEAR[11]] : null, digLift: +Q.get('gdlift') || 0, digClods: Q.has('gdclod') ? Q.get('gdclod') === '1' : !HOLE_ON, digCrumble: Q.has('gdcrumble') ? +Q.get('gdcrumble') : (HOLE_ON ? undefined : -1), digFloorOver: Q.get('gdfloorover') !== '0', digSpread: Q.has('gdspread') ? +Q.get('gdspread') : (HOLE_ON ? 0.2 : 0), digFresh: FACE_LIVE, leave: leaveLump, digLid: Q.has('gdlid') ? Q.get('gdlid') === '1' : !HOLE_ON, digHeapK: Q.has('gdheapk') ? +Q.get('gdheapk') : (HOLE_ON ? undefined : 0), digMass: +Q.get('gdmass2') || 0, digOwn: Q.has('gdown') ? +Q.get('gdown') : (GDLOOK ? 0.7 : undefined) /* soft look: a lump is mostly its own layer's dirt, so the first dirt to move is the ground's own topsoil; the subsoil's tan comes up with the deeper dirt */ }); grainScoop.shell(bucket.prof); }
+  if (Q.get('gdig') === '1') { grainScoop = new gdig.GrainDig(dev, { ...gopt, lite: LITE || TOUCH, mpm: Q.get('gdmpm') === '1', mpmR: +Q.get('gdmpmr') || 0, mpmCfl: +Q.get('gdmpmcfl') || 0, mpmE: +Q.get('gdmpme') || 0, mpmGrip: Q.has('gdmpmgrip') ? +Q.get('gdmpmgrip') : -1, mpmBand: +Q.get('gdmpmband') || 0, mpmMoved: +Q.get('gdmpmmoved') || 0, mpmSet: Q.get('gdmpmset') || '',   /* (tests: any of js/mpmgrains.js MPMDIG, as key:value,key:value) */ grid: () => grid, busy: () => Q.get('gdbusy') === '1' && !!(grainDump && grainDump.busy), digR: +Q.get('gdr') || 0, digTintK: Q.has('gdtk') ? +Q.get('gdtk') : undefined, digDark: +Q.get('gddark') || undefined, digForce: Q.get('gdforce') !== '0', digWall: Q.has('gdwall') ? +Q.get('gdwall') : undefined, digMoved: +Q.get('gdmoved') || 0, digHold: Q.get('gdhold') !== '0', digHeave: Q.get('gdheave') !== '0', digHeaveK: Q.has('gdheavek') ? Q.get('gdheavek').split(',').map(Number) : null, digTear: !!TEAR, digTearK: TEAR && TEAR[10] >= 0 && TEAR[11] > TEAR[10] ? [TEAR[10], TEAR[11]] : null, digLift: +Q.get('gdlift') || 0, digClods: Q.has('gdclod') ? Q.get('gdclod') === '1' : !HOLE_ON, digCrumble: Q.has('gdcrumble') ? +Q.get('gdcrumble') : (HOLE_ON ? undefined : -1), digFloorOver: Q.get('gdfloorover') !== '0', digSpread: Q.has('gdspread') ? +Q.get('gdspread') : (HOLE_ON ? 0.2 : 0), digFresh: FACE_LIVE, leave: leaveLump, digLid: Q.has('gdlid') ? Q.get('gdlid') === '1' : !HOLE_ON, digHeapK: Q.has('gdheapk') ? +Q.get('gdheapk') : (HOLE_ON ? undefined : 0), digMass: +Q.get('gdmass2') || 0, digOwn: Q.has('gdown') ? +Q.get('gdown') : (GDLOOK ? 0.7 : undefined) /* soft look: a lump is mostly its own layer's dirt, so the first dirt to move is the ground's own topsoil; the subsoil's tan comes up with the deeper dirt */ }); grainScoop.shell(bucket.prof); }
   // (the owner, 8 Dec: dug dirt one dark brown, the live game's dug-dirt colour, from the ground to the bucket to the pile:
   // with the new dig on, the bucket dump's and the truck tip's lumps take the dig's colour too)
   if (grainScoop && grainScoop.watch && Q.get('gdone') !== '0') for (const o of [grainDump, grainTip]) if (o) { o.tintK = grainScoop.game.digTintK ?? gdig.GRAINDIG.tintK; o.dark = grainScoop.game.digDark || gdig.GRAINDIG.dark; }
@@ -981,7 +983,7 @@ if (GT_ON) Promise.all([import('./graintip.js?b=541cc0a3fe'), import('./grainsgp
   // ones, the dump's grains being 0.09 on a phone against the dig's 0.06, lifted 1.45 against 1.7. Same size and shade
   // now, so the dirt that leaves the bucket is the dirt that was in it. ?gdsame=0: the old sizes)
   // (the size read afresh at every dump: the slow-PC guard, digGuard, grows the dig's grains mid-game; not with ?gdone=0)
-  if (grainScoop && grainScoop.watch && Q.get('gdsame') !== '0' && Q.get('gdone') !== '0') { const dg = grainScoop; Object.defineProperty(grainDump.game, 'R', { get: () => dg.game.digR || ((LITE || TOUCH) ? gdig.GRAINDIG.RLite : gdig.GRAINDIG.R), configurable: true }); grainDump.game.dumpLift = grainScoop.game.digLift || 1.7; }
+  if (grainScoop && grainScoop.watch && Q.get('gdsame') !== '0' && Q.get('gdone') !== '0') { const dg = grainScoop; Object.defineProperty(grainDump.game, 'R', { get: () => dg.pieceR(), configurable: true }); grainDump.game.dumpLift = grainScoop.game.digLift || 1.7; }
   if (ONEDIRT && grainDump) { grainDump.soft = true; grainDump.tintK = gdig.GRAINDIG.tintK; grainDump.dark = gdig.GRAINDIG.dark; grainDump.game.dumpLift = 1.7; }   // (one dirt: the plain link's dump in the dig's look, see ONEDIRT)
   if (grainScoop && grainScoop.watch && SOFT_ON) { grainScoop.soft = true; if (Q.get('gdone') !== '0') grainDump.soft = true; }   // (soft clumps: the dig and the bucket's dump; the truck tip keeps its scored look for now)
   if (grainScoop && TRY_DIG && Q.get('shot') !== '1') digNote('New dig is on.', 3000);   /* (3 s, was 8: it sits over the bucket on a phone and hid the whole first scoop) */   // (not in the checks' pictures)
@@ -1110,10 +1112,10 @@ function softClodGeometry(seed, detail, amp = 1) {   // (amp: how far it bulges;
 // they came from (dev/probe_onedirt.mjs). With it on the dump takes the grain dig's look, the one that went live with
 // green-127: soft crumbly clumps in the dug dirt's own dark brown. ?onedirt=0: as before
 const ONEDIRT = GT_ON && Q.get('gdig') !== '1' && Q.get('onedirt') !== '0' && Q.get('gdsoft') !== '0';
-const SOFT_ON = GT_ON && (Q.get('gdig') === '1' || ONEDIRT) && Q.get('gdsoft') !== '0', SOFT_MAX = SOFT_ON ? (LITE || TOUCH ? 6000 : 10000) : 1, SOFT_CRUMBS = Math.min(16, Math.max(0, Math.round(Q.has('gdcrumbs') ? +Q.get('gdcrumbs') || 0 : (LITE || TOUCH ? 5 : 12))));   // (SOFT_MAX: the dig's most grains and a bucket's dump at once)
+const SOFT_ON = GT_ON && (Q.get('gdig') === '1' || ONEDIRT) && Q.get('gdsoft') !== '0', SOFT_MAX = SOFT_ON ? (LITE || TOUCH ? 6000 : 10000) : 1, SOFT_CRUMBS = Math.min(16, Math.max(0, Math.round(Q.has('gdcrumbs') ? +Q.get('gdcrumbs') || 0 : Q.get('gdmpm') === '1' ? (LITE || TOUCH ? 3 : 4) : (LITE || TOUCH ? 5 : 12))));   // (SOFT_MAX: the dig's most grains and a bucket's dump at once)
 const softMat = new THREE.MeshStandardMaterial({ roughness: 1 });
 if (SOFT_ON) dirtSurface(THREE, softMat, { soil: SOILS, inst: 'local', clod: 0.12, crumb: +Q.get('gdcrumb') || 0.03, rough: +Q.get('gdrough') || 2.2, fillUp: Q.has('gdfillup') ? +Q.get('gdfillup') : (HOLE_ON && Q.get('gdleft') !== '0' ? 0.1 : 0.45), fill: Q.has('gdfill') ? +Q.get('gdfill') || 1e-9 : 0.4 });   // (rough: the crumb pattern stands out more on a clump than on flat ground; fill: creases between clumps are lit by the sunlit dirt round them, where the sun is found fillUp over the point. 0.1 with the kept lumps: at 0.45 pieces lying in a hole's shade were lit as if the sun reached them, pale flat patches on a near-black floor, 'camouflage', the cold checkers 8 Dec; with a weaker fill instead the whole heap went darker than the ground)
-if (SOFT_ON) { const sd = Math.min(3, Math.max(1, +Q.get('gdsd') || (LITE || TOUCH ? 1 : 2))); for (const [seed, det, max, shadow] of [[31, sd, SOFT_MAX, true], [47, sd, SOFT_MAX, true], [59, 0, SOFT_CRUMBS * SOFT_MAX || 1, false]]) {   // (4, 5: clumps; 6: the crumbs on them)
+if (SOFT_ON) { const sd = Math.min(3, Math.max(1, +Q.get('gdsd') || (LITE || TOUCH || Q.get('gdmpm') === '1' ? 1 : 2)));   /* (?gdmpm=1: the soil solver's 3 cm points are crumb-sized already; 4 crumbs and the plainer clump draw it at the grains' frame rate, 45 fps against 35) */ for (const [seed, det, max, shadow] of [[31, sd, SOFT_MAX, true], [47, sd, SOFT_MAX, true], [59, 0, SOFT_CRUMBS * SOFT_MAX || 1, false]]) {   // (4, 5: clumps; 6: the crumbs on them)
   const m = new THREE.InstancedMesh(markDirt(softClodGeometry(seed, det), 0.6), softMat, max);
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = Q.get('gtshadow') === '0' ? false : shadow && (Q.get('gtshadow') === '1' || !LITE || seed === 31); m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
   m.setColorAt(0, new THREE.Color(1, 1, 1)); m.instanceColor.setUsage(THREE.DynamicDrawUsage); scene.add(m); gtMeshes.push(m);
@@ -1346,9 +1348,68 @@ function drawDigSkin() {
   const p0 = performance.now(); digSkin.update(t.g, (i) => t.skinned[i] === 1, false, { mix: t.shareTop }); digPerf.skin += performance.now() - p0;
 }
 let DIG_HIDE = false;   // (tests only, sim.digShow: the dig's live pieces not drawn)
+// the dig's dug dirt as one surface (the computer; a try, ?gdbody=1. the owner 10 Dec, "smooth surface": the load and the heap
+// round the bucket one continuous dirt surface, like the soil lab's Unreal clip, crumbs only at the edges): js/dirtbody.js,
+// with the soft clumps' own crumbly bumps (rough 2.2, crumbs 3 cm; at the dirt look's plain 1 the load lay like a polished ball).
+// Its points are then not drawn as pieces. ?gdbodyd: the cell (m)
+const BODY_ON = SOFT_ON && Q.get('gdbody') === '1', BODY_D = +Q.get('gdbodyd') || 0.025;   // (2.5 cm: a build 4x quicker than at 2 cm, ~11 ms for 6k points, and no different to look at)
+// Two surfaces: the heap (the dirt out of the ground, in the world), and the load riding in the bucket (in the bucket's
+// own frame: worked out again only when its riders change, carried with the bucket every frame, so it never trails it).
+// A point is not drawn as a piece once the surface it went into is drawn (bodyShown, loadShown: who was in the last one).
+const body = { heap: null, load: null, g: null, shown: null, sent: null, lShown: null, lSent: null, skip: null, ver: 0, nR: -1, lSentVer: -1, lVer: -1, M: new THREE.Matrix4(), t: 0, ep: 0 };
+// (moving dirt shows its pieces, the owner's Run 4 answer: a point faster than BODY_FAST m/s is drawn as a piece, not in the
+// surface, until it has slowed under half that; falling dirt in the surface hung in gooey strings. ?gdbodyfast)
+const BODY_FAST = Q.has('gdbodyfast') ? +Q.get('gdbodyfast') : 0.5;
+// (a crust: the owner 10 Dec on the plain smooth surface, under 70: "too smooth, like mud"; dug topsoil looks a little like sand, not
+// exactly: the points on the surface's outer layer, fewer than BODY_CRUST others within 2.6 radii, are drawn over it as
+// crumbly pieces, BODY_CRUSTK their size. ?gdbodycrust, ?gdbodycrustk)
+const BODY_CRUST = Q.has('gdbodycrust') ? +Q.get('gdbodycrust') : 12, BODY_CRUSTK = +Q.get('gdbodycrustk') || 0.6;   // (the owner picked this, D of four looks, 10 Dec: the fine crust; ?gdbodycrust=0: the plain smooth surface)
+function bodyColour(t, C, per, i, out, q) {
+  if (C && C.g === t.g && per && C.own[i * per] === i) { const e = 3 * i * per; out[q] = C.col[e]; out[q + 1] = C.col[e + 1]; out[q + 2] = C.col[e + 2]; }
+  else { out[q] = 0.2; out[q + 1] = 0.15; out[q + 2] = 0.11; }
+}
+function drawDigBody() {
+  const t = grainScoop, B = body;
+  if (!BODY_ON || !t || !t.busy || !t.g || !t.F || NO_LUMPS || DIG_HIDE) { if (B.heap) { B.heap.hide(); B.load.hide(); } B.g = null; return null; }
+  const g = t.g, N = g.n, C = gtCache[1], per = SOFT_ON && t.soft ? 1 + SOFT_CRUMBS : 0, r = t.pieceR ? t.pieceR() : g.r[0], rd = t.ride, dr = t.draped;
+  if (!B.heap) { const o = { D: BODY_D, soil: SOILS, crumb: +Q.get('gdcrumb') || 0.03, crust: BODY_CRUST, rough: +Q.get('gdbodyrough') || 2.2, worker: Q.get('gdbodysync') !== '1', mode: Q.get('gdbodymode') || undefined, S: +Q.get('gdbodys') || undefined, K: +Q.get('gdbodyk') || undefined, RA: +Q.get('gdbodyra') || undefined, near: Q.has('gdbodynear') ? +Q.get('gdbodynear') : undefined }; B.heap = makeDirtBody(THREE, scene, o); B.load = makeDirtBody(THREE, scene, o); B.load.mesh.matrixAutoUpdate = false; }   // (?gdbodysync=1: built in the frame, for stepped films)
+  if (B.g !== g || B.shown.length < N) {   // (a new block: its points numbered anew)
+    B.g = g; B.shown = new Uint8Array(N); B.hIdx = new Int32Array(N); B.lShown = new Uint8Array(N); B.lIdx = new Int32Array(N); B.skip = new Uint8Array(N); B.hCr = new Uint8Array(N); B.lCr = new Uint8Array(N); B.cr = new Uint8Array(N);
+    B.px = Float32Array.from(g.x.subarray ? g.x.subarray(0, N) : g.x.slice(0, N)); B.py = Float32Array.from(g.y.subarray ? g.y.subarray(0, N) : g.y.slice(0, N)); B.pz = Float32Array.from(g.z.subarray ? g.z.subarray(0, N) : g.z.slice(0, N)); B.fast = new Uint8Array(N); B.t = simTime;
+    B.heap.drop(); B.load.drop(); B.nR = -1; B.lVer = -1; B.lSentVer = -1;   // (drop: a build still out for the old block is not drawn, the checker 10 Dec)
+  }
+  // which points are moving fast (riders aside: they ride in the load's own surface)
+  const dt = simTime - B.t; B.t = simTime;
+  if (dt > 1e-4 && BODY_FAST > 0) { const f2 = (BODY_FAST * dt) ** 2, s2 = f2 / 4, X = B.px, Y = B.py, Z = B.pz, FA = B.fast; for (let i = 0; i < N; i++) { const dx = g.x[i] - X[i], dy = g.y[i] - Y[i], dz = g.z[i] - Z[i], d2 = dx * dx + dy * dy + dz * dz; X[i] = g.x[i]; Y[i] = g.y[i]; Z[i] = g.z[i]; FA[i] = (rd && rd[i]) ? 0 : d2 > f2 ? 1 : d2 < s2 ? 0 : FA[i]; } }
+  // the load: its riders where they lie in the bucket
+  // (a riding spell: from the first rider to none. Within one, the last load surface stays drawn while the next is worked
+  // out (riders lodged since are drawn as pieces till then): redrawn only when it came back, it blinked to pieces 1-3
+  // frames at each lodge and spill, the checker 10 Dec)
+  const nR = t.riders || 0; if (nR !== B.nR) { if (!nR || B.nR <= 0) { B.ep++; B.lVer = -1; B.load.drop(); } B.nR = nR; B.ver++; }
+  if (nR && B.lSentVer !== B.ver && !B.load.busy() && rd && t.rl) {
+    const { P, C: cc } = B.load.buf(nR), rl = t.rl, ix = B.lIdx, ver = B.ver, ep = B.ep, G = g; let n = 0;
+    for (let i = 0; i < N; i++) if (rd[i]) { P[3 * n] = rl[3 * i]; P[3 * n + 1] = rl[3 * i + 1]; P[3 * n + 2] = rl[3 * i + 2]; bodyColour(t, C, per, i, cc, 3 * n); ix[n++] = i; }
+    B.lSentVer = ver; B.load.send(P, n, r, cc, (ms, lo) => { if (B.g !== G || B.ep !== ep) return; B.lShown.fill(0); B.lCr.fill(0); for (let q = 0; q < n; q++) { if (!lo || !lo[q]) B.lShown[ix[q]] = 1; else if (lo[q] === 2) B.lCr[ix[q]] = 1; } B.lVer = ver; });
+  }
+  const loadOn = nR > 0 && B.lVer >= 0;
+  if (loadOn && t.sb && t.fromShell) {   // (the bucket's frame now: shell-local to the world, as poseRiders does it)
+    const f = (a, b, c) => { const U = t.sb.toWorld(a, b, c); return t.fromShell(U[0], U[1], U[2]); }, o = f(0, 0, 0), ex = f(1, 0, 0), ey = f(0, 1, 0), ez = f(0, 0, 1);
+    B.M.set(ex[0] - o[0], ey[0] - o[0], ez[0] - o[0], o[0], ex[1] - o[1], ey[1] - o[1], ez[1] - o[1], o[1], ex[2] - o[2], ey[2] - o[2], ez[2] - o[2], o[2], 0, 0, 0, 1);
+    B.load.mesh.matrix.copy(B.M); B.load.mesh.matrixWorldNeedsUpdate = true; B.load.mesh.visible = B.load.stats.tris > 0;
+  } else B.load.hide();
+  // the heap: every point out of the ground (riders too, until the load's own surface is drawn)
+  if (!B.heap.busy()) {
+    let m = 0; for (let i = 0; i < N; i++) if ((!t.done[i] || (rd && rd[i] && !loadOn)) && !(dr && dr[i]) && !B.fast[i]) m++;
+    const { P, C: cc } = B.heap.buf(m), ix = B.hIdx, G = g; let n = 0;
+    for (let i = 0; i < N; i++) if ((!t.done[i] || (rd && rd[i] && !loadOn)) && !(dr && dr[i]) && !B.fast[i]) { P[3 * n] = g.x[i]; P[3 * n + 1] = g.y[i]; P[3 * n + 2] = g.z[i]; bodyColour(t, C, per, i, cc, 3 * n); ix[n++] = i; }
+    if (n) B.heap.send(P, n, r, cc, (ms, lo) => { if (B.g !== G) return; B.shown.fill(0); B.hCr.fill(0); for (let q = 0; q < n; q++) { if (!lo || !lo[q]) B.shown[ix[q]] = 1; else if (lo[q] === 2) B.hCr[ix[q]] = 1; } digPerf.body = (digPerf.body || 0) + ms; }); else { B.heap.hide(); B.shown.fill(0); }
+  }
+  const sk = B.skip, cr = B.cr; for (let i = 0; i < N; i++) { const inL = loadOn && rd && rd[i]; sk[i] = (B.shown[i] && !B.fast[i]) | (inL ? B.lShown[i] : 0); cr[i] = inL ? B.lCr[i] : B.hCr[i]; }
+  return sk;
+}
 function drawGrainTip() {
   const n = gtMeshes.map(() => 0); leftTick();
-  drawDigSkin();
+  drawDigSkin(); const bodyIs = drawDigBody();
   [grainDump, grainScoop, grainTip].forEach((gt, ci) => {   // (the dump's few hundred first: a tip's thousands fill what is left)
   if (gt && gt.busy && !(gt === grainScoop && (NO_LUMPS || DIG_HIDE))) {
     const g = gt.g;
@@ -1357,7 +1418,7 @@ function drawGrainTip() {
     // (grow: a piece of the dig's dirt comes up small and grows as it leaves where it lay, full size three grain
     // radii from there. At full size from its first frame a whole row of them stood up out of flat ground between two
     // frames: the "one-jump arrival", the cold checker, 8 Dec. ?gdgrow=0: off)
-    const dr = gt === grainScoop && gt.draped ? gt.draped : null;   // (the dig's let-go grains still under the bulging ground: js/graindig.js drape)
+    const dr = gt === grainScoop && gt.draped ? gt.draped : null; const bd = gt === grainScoop ? bodyIs : null, bsk = bd && BODY_CRUST ? body.cr : null;   // (the dig's points drawn as its surface, drawDigBody)   // (the dig's let-go grains still under the bulging ground: js/graindig.js drape)
     const sky = gt === grainScoop && left && !left.off && LEFT_AO > 0; let ks = 1, ki = -1;   // (the dig's pieces lying in a hole take the shade of the ground there, as the kept lumps do: leftSky. Worked out for a quarter of them a frame, left.ks: all of them every frame cost a frame a second)
     if (sky && (!left.ks || left.ks.length < g.n)) left.ks = new Float32Array(g.n);
     const kq = sky ? (left.ksG !== g ? -1 : left.fr++ & 3) : 0, KS = sky ? left.ks : null; if (sky) left.ksG = g;   // (-1: a new block, its grains numbered anew: all of them this frame)
@@ -1367,9 +1428,9 @@ function drawGrainTip() {
     if (crum) { CP = crum.cp; cdt = Math.max(0, Math.min(0.1, simTime - (left.cpT ?? simTime))) / LEFT_CRUMBLE; left.cpT = simTime; cq = (left.cpF = ((left.cpF || 0) + 1) & 3); }
     let fi = -1, f = 1; const hm = dk && SOFT_ON && gt.soft && gt.home && gt.F && Q.get('gdgrow') !== '0' ? gt.home : null, hR = hm ? gt.F.R : 1;
     for (let e = 0; e < E; e++) {
-      const i = own[e]; if ((gt.done[i] && !(rd && rd[i])) || (sk && sk[i]) || (dr && dr[i])) continue;   // (sk: the dig's dirt drawn as its surface)
+      const i = own[e]; if ((gt.done[i] && !(rd && rd[i])) || (sk && sk[i]) || (dr && dr[i]) || (bd && bd[i])) continue;   // (sk: the dig's dirt drawn as its surface)
       const k = mk[e], s = n[k]; if (s >= gtMeshes[k].instanceMatrix.count) continue;
-      const a = MA[k], o = 16 * s, q = 9 * e; if (dk && i !== fi) { fi = i; f = gt.drawK(i); let gk = 1; if (hm && i < hm.x.length) { const dx = g.x[i] - hm.x[i], dy = g.y[i] - hm.y[i], dz = g.z[i] - hm.z[i], t = Math.min(1, Math.max(0, (Math.sqrt(dx * dx + dy * dy + dz * dz) / hR - GROW_AT) / 2)); gk = GROW0 + (1 - GROW0) * t * t * (3 - 2 * t); } if (CP) { let t = CP[i]; if (t > 0) { if (t < 1) CP[i] = t = Math.min(1, t + cdt); } else if ((i & 3) === cq && crum.slowT[i] > LEFT_REST && !(rd && rd[i]) && !crum.nearBucket(g.x[i], g.y[i], g.z[i])) CP[i] = t = 1e-3; cs = t * t * (3 - 2 * t); const sz = 1 - (1 - LEFT_SIZE) * cs; if (sz < gk) gk = sz; } f *= gk; }   // (f: the dig's lumps, smaller beside the steel; once a grain, its pieces follow one another)
+      const a = MA[k], o = 16 * s, q = 9 * e; if (dk && i !== fi) { fi = i; f = gt.drawK(i); let gk = 1; if (hm && i < hm.x.length) { const dx = g.x[i] - hm.x[i], dy = g.y[i] - hm.y[i], dz = g.z[i] - hm.z[i], t = Math.min(1, Math.max(0, (Math.sqrt(dx * dx + dy * dy + dz * dz) / hR - GROW_AT) / 2)); gk = GROW0 + (1 - GROW0) * t * t * (3 - 2 * t); } if (CP) { let t = CP[i]; if (t > 0) { if (t < 1) CP[i] = t = Math.min(1, t + cdt); } else if ((i & 3) === cq && crum.slowT[i] > LEFT_REST && !(rd && rd[i]) && !crum.nearBucket(g.x[i], g.y[i], g.z[i])) CP[i] = t = 1e-3; cs = t * t * (3 - 2 * t); const sz = 1 - (1 - LEFT_SIZE) * cs; if (sz < gk) gk = sz; } f *= gk; if (bsk && bsk[i]) f *= BODY_CRUSTK; }   // (f: the dig's lumps, smaller beside the steel; once a grain, its pieces follow one another)
       a[o] = rs[q] * f; a[o + 1] = rs[q + 1] * f; a[o + 2] = rs[q + 2] * f; a[o + 3] = 0;
       a[o + 4] = rs[q + 3] * f; a[o + 5] = rs[q + 4] * f; a[o + 6] = rs[q + 5] * f; a[o + 7] = 0;
       a[o + 8] = rs[q + 6] * f; a[o + 9] = rs[q + 7] * f; a[o + 10] = rs[q + 8] * f; a[o + 11] = 0;
@@ -2517,12 +2578,12 @@ async function loadModels() {
   let files = { excavator: 'excavator_v0.glb', rocktruck: 'rocktruck_v0.glb', rig: null };
   try { const r = await fetch('./assets/LATEST.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch (e) { /* stand-in models */ }
   loadBytes = files.bytes ? Object.values(files.bytes).reduce((a, n) => a + (+n || 0), 0) : 0;
-  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=541cc0a3fe`)).json() : null;
+  const rigJson = files.rig ? await (await fetch(`./assets/${files.rig}?b=abe43d2551`)).json() : null;
   // the bucket and truck box sizes from the machines session (game data); missing or unreadable: the built-in numbers
-  const gameData = files.data ? await fetch(`./assets/${files.data}?b=541cc0a3fe`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const gameData = files.data ? await fetch(`./assets/${files.data}?b=abe43d2551`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   // the machines' steel as simple shapes, for "steel stops steel" (js/collide.js); no such file, or unreadable: that rule is off
-  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=541cc0a3fe`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
-  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=541cc0a3fe`), loadGlb(`./assets/${files.rocktruck}?b=541cc0a3fe`)]);
+  const hullsFile = files.collision ? fetch(`./assets/${files.collision}?b=abe43d2551`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;   // fetched alongside the models
+  const [exG, trG] = await Promise.all([loadGlb(`./assets/${files.excavator}?b=abe43d2551`), loadGlb(`./assets/${files.rocktruck}?b=abe43d2551`)]);
   const hulls = await hullsFile;
   ex = new Excavator(rigFromGltf(exG.parser.json, rigJson, gameData));   // game data: the tooth point the levers aim
   if (gameData && gameData.bucket_interior) { if (grainScoop) grainScoop.flush(); bucket = new Bucket(bucketProfile(gameData.bucket_interior)); if (grainDump) grainDump.shell(bucket.prof); if (grainScoop) grainScoop.shell(bucket.prof); }
@@ -3009,8 +3070,12 @@ window.sim = {
   digTear() { const T = grid.tear; if (!T) return null; const H = grid.heave, hd = padPatch.hd; let mx = 0, n = 0, sh = 0, dr = 0; for (let i = 0; i < T.length; i++) { const v = T[i]; if (v > mx) mx = v; if (v > 0.2) { n++; const up = H ? H[i] : 0; if (grid.loose[i] < 0.004 || up > 0.004) { if ((up > 0.004 ? grid.orig[i] - grid.bank[i] - grid.loose[i] - up : grid.orig[i] - grid.bank[i]) < 0.03) sh++; } if (up > 0.004 && Math.abs(hd[i] - (grid.bank[i] + grid.loose[i] + up + (padPatch.stOff ? padPatch.stOff[i] : 0))) > 0.01) dr++; } } return { max: mx, cells: n, shown: sh, drawn: dr }; },   // (tests: the broken ground, js/graindig.js grid.tear: its strongest cell, how many cells are over 0.2, how many of those are still ground at the surface, where the slabs are drawn, and how many are DRAWN a centimetre or more off the bulged ground they stand on: nothing else moves a bulged cell, so that is the slabs themselves)
   digReach() { const t = grainScoop; if (!t || !t.watch || !t.busy || !t.F) return null; const L = bucket.lipWorld(bucket.basis()), lu = t.toB(L[0], L[2])[0]; let far = 0, n = 0; for (let i = 0; i < t.g.n; i++) if (t.moved[i] && !t.done[i]) { n++; far = Math.max(far, lu - t.toB(t.g.x[i], t.g.z[i])[0]); } return n ? far : 0; },   // tests only: how far ahead of the teeth (toward the machine), m, the dig's broken dirt reaches
   digPlates() { return grainScoop && grainScoop.plateStats ? grainScoop.plateStats() : null; },
+  digRaw() { return grainScoop; },   // tests only (dev/probe_mpm_block.mjs)
+  lumpCount() { return (gtMeshes[4] ? gtMeshes[4].count : 0) + (gtMeshes[5] ? gtMeshes[5].count : 0); },
+  bodyWhy() { const B = body, t = grainScoop; if (!B.g || !t || !t.g) return null; const g = t.g, o = { out: 0, riders: 0, fast: 0, draped: 0, shown: 0, lShown: 0, lumps: 0, slowOut: 0 }; for (let i = 0; i < g.n; i++) { const out = !t.done[i], rdi = t.ride && t.ride[i]; if (out) o.out++; if (rdi) o.riders++; if ((out || rdi) && B.fast[i]) o.fast++; if (t.draped && t.draped[i]) o.draped++; if (B.shown[i]) o.shown++; if (B.lShown[i]) o.lShown++; if ((out || rdi) && !B.skip[i]) { o.lumps++; if (!B.fast[i] && !rdi) o.slowOut++; } } return o; },   // tests only
+  bodyStats() { const B = body; return B.heap ? { heap: B.heap.stats, load: B.load.stats, heapOn: B.heap.mesh.visible, loadOn: B.load.mesh.visible } : null; },   // tests only (?gdbody=1: the dug dirt's surface, js/dirtbody.js)   // tests only (dev/probe_mpm_fps.mjs: the dig's soft clumps drawn)
   grainScoop() { const t = grainScoop; return t ? { busy: t.busy, dig: !!t.watch, n: t.g ? t.g.n - (t.nDone || 0) : 0, left: t.total(), held: bucket.scoopHeld || 0, F: t.F ? { x: t.F.x, z: t.F.z, c: t.F.c, s: t.F.s, u0: t.F.u0, u1: t.F.u1, hw: t.F.hw, G0: t.F.G0 } : null, inflight: t.gg ? t.gg.inflight || 0 : 0, pops: t.pops || 0, sc: { ...t.sc }, size: 2 * (t.F ? t.F.R : 0), guard: digG.step, perf: (() => { const p = { ...digPerf }; digPerf.step = digPerf.skin = digPerf.draw = digPerf.ground = digPerf.frames = 0; return p; })() } : null; },
-  dumpSizeFollows(r) { if (!grainScoop || !grainDump) return null; const was = grainScoop.game.digR; grainScoop.game.digR = r; const got = grainDump.game.R; grainScoop.game.digR = was; return got; },   // tests only: the dump's grain size once the guard has set the dig's to r
+  dumpSizeFollows(r) { if (!grainScoop || !grainDump) return null; const was = grainScoop.game.digR; grainScoop.game.digR = r; const got = [grainDump.game.R, grainScoop.pieceR()]; grainScoop.game.digR = was; return got; },   // tests only: the dump's grain size and the dig's once the guard has set the dig's to r
   dumpLook() { const m = (t) => { if (!t || !t.g || !t.g.n) return null; let s = 0; for (let i = 0; i < t.g.n; i++) s += t.g.r[i]; return [s / t.g.n * (t.mass || 1.35), t.lift || 1]; }; return [m(grainDump), m(grainScoop)]; },   // tests only: [dump, dig] drawn lump size and shade
   grainDump() { const t = grainDump; return t ? { busy: t.busy, n: t.g ? t.g.n : 0, done: t.nDone || 0, left: t.left, held: t.inBox || 0, age: t.age || 0, inflight: t.gg ? t.gg.inflight || 0 : 0, pops: t.pops || 0, truck: !!t.tr, sum: { ...t.sum }, gLog: t.gLog } : null; },   // tests only
   grainTip() { const t = grainTip; return t ? { busy: t.busy, n: t.g ? t.g.n : 0, done: t.nDone || 0, left: t.left, inBox: t.inBox || 0, age: t.age || 0, ms: t.gg ? t.gg.ms || 0 : 0, inflight: t.gg ? t.gg.inflight || 0 : 0, pops: t.pops || 0, popsG: t.popsG || 0, popLog: t.popLog, fly: [t.flyN || 0, t.flyBox || 0, t.flySteel || 0, +(t.flyUp || 0).toFixed(1)] } : null; },   // tests only

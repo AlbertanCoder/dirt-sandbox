@@ -6,9 +6,9 @@
 // when it curls back up go back into its load (wet dirt sticks: the chip's mud grip holds some in).
 // Everything about merging, popcorn and lone grains is the truck tip's (js/graintip.js); this file changes its hooks:
 // where the steel is, the ground the chip sees (a truck box's dirt counts as ground there) and where a grain merges.
-import { Grains, ShellBucket, MOIST } from './grains.js?b=541cc0a3fe';
-import { GpuGrains } from './grainsgpu.js?b=541cc0a3fe';
-import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=541cc0a3fe';
+import { Grains, ShellBucket, MOIST } from './grains.js?b=abe43d2551';
+import { GpuGrains } from './grainsgpu.js?b=abe43d2551';
+import { GrainTip, GRAINTIP, boxPlates, Plate } from './graintip.js?b=abe43d2551';
 
 const D2R = Math.PI / 180;
 // window: the ground the chip sees, a square this many metres round the bucket; maxAge: every grain merged by then;
@@ -23,6 +23,7 @@ export const GRAINDUMP = { window: 14, maxAge: 15, back: 0.3, reach: 12, stick: 
 const Q_MASS = +(new URLSearchParams(location.search).get('gdmass') || 2.4);
 const TINT = { r: 0.30, g: 0.20, b: 0.12, isColor: true };
 const curledBack = (bk) => !!bk.contact || bk.mouthUpWorld() > GRAINDUMP.back;
+const FAR = { b: [1e9, 1e9, 1e9], held: false, behind: false, bySteel: false };   // (where(): out of the bucket's reach)
 const turn = (x, z, a) => { const c = Math.cos(a), s = Math.sin(a); return [x * c + z * s, -x * s + z * c]; };
 
 export class GrainDump extends GrainTip {
@@ -130,7 +131,12 @@ export class GrainDump extends GrainTip {
   }
   // against the steel: in the bucket (held), near it (its distance map's square, and a margin across)
   where(x, y, z) {
-    const sb = this.sb, Q = this.toShell(x, y, z), [bx, by] = sb.local(Q[0], Q[1]), bz = Q[2] - sb.pos[2], M = sb.map;
+    // (far from the pin, past anything the bucket can hold or the steel's square reaches: neither, at once. Asked of
+    // every point every frame, the full test was most of the page's time with the soil solver's 45,000 to 90,000 points)
+    const sb = this.sb, P = sb.pos, dx = x - P[0], dy = y - P[1], dz = z - P[2];
+    if (sb._reach === undefined) { const M = sb.map; let c = 0; for (const a of [M.x0, M.x0 + M.NX * M.D]) for (const b of [M.y0, M.y0 + M.NY * M.D]) c = Math.max(c, Math.hypot(a, b)); sb._reach = (c + 0.5) ** 2 + (sb.W / 2 + GRAINTIP.near + 0.05) ** 2; }
+    if (dx * dx + dy * dy + dz * dz > sb._reach) return FAR;
+    const Q = this.toShell(x, y, z), [bx, by] = sb.local(Q[0], Q[1]), bz = Q[2] - sb.pos[2], M = sb.map;
     const near = Math.abs(bz) < sb.W / 2 + GRAINTIP.near && bx > M.x0 && by > M.y0 && bx < M.x0 + M.NX * M.D && by < M.y0 + M.NY * M.D;
     return { b: [bx, by, bz], held: sb.holds(Q[0], Q[1], Q[2]), behind: false, bySteel: near };
   }

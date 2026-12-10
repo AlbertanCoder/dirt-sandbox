@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Soil lab on the graphics chip</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #b8cde0; font: 14px system-ui, sans-serif; }
+  canvas { width: 100%; height: 100%; display: block; }
+  #info { position: fixed; left: 8px; top: 8px; background: rgba(0,0,0,.55); color: #fff; padding: 6px 9px; border-radius: 6px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">starting...</div>
+<script type="module">
+// The soil lab's real soil physics (js/mpmgpu.js) running on this device's graphics chip, digging the lab's path.
+// Link settings: ?dx=0.08 (cell, m) &cfl=1 (step size times the lab's) &mat=damp|dry|wet &ppc=2 &secs=10 &lz=2.0 &pace=1
+// (pace=1 keeps real time when the chip is fast enough; 0 runs flat out). window.mpm has the numbers for checks.
+import { MpmSoil } from '../js/mpmgpu.js';
+const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
+const info = document.getElementById('info'), canvas = document.getElementById('c');
+const S = window.mpm = { ready: false, error: null, t: 0, frames: 0, ms: 0, msAll: [], n: 0, sub: 0, nan: false };
+try { await run(); } catch (e) { S.error = String(e && e.message || e); info.textContent = 'error: ' + S.error; console.error(e); }
+
+async function run() {
+  if (!navigator.gpu) throw new Error('no WebGPU on this browser');
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: Q.get('gpu') === 'low' ? 'low-power' : 'high-performance' });
+  if (!adapter) throw new Error('no graphics adapter');
+  const ai = adapter.info || {}; S.adapter = [ai.vendor, ai.architecture, ai.description].filter(Boolean).join(' ');
+  const device = await adapter.requestDevice();
+  device.addEventListener('uncapturederror', (ev) => { S.error = 'gpu: ' + ev.error.message; console.error(ev.error.message); });
+  const soil = new MpmSoil(device, { dx: num('dx', 0.08), cfl: num('cfl', 1), mat: Q.get('mat') || 'damp', ppc: num('ppc', 2), LZ: num('lz', 2.0), skip: num('skip', 0), order: Q.get('order') || 'lattice', tiled: num('tiled', 1) });
+  await soil.init();
+  const SECS = num('secs', 10), PACE = num('pace', 1);
+  Object.assign(S, { n: soil.n, sub: soil.sub, dt: soil.dt, grid: [soil.NX, soil.NY, soil.NZ], surf: soil.SURF });
+  window.mpmRead = () => soil.readPositions();
+  // ?manual=1: no loop; a check calls mpmStep() for each 1/30 s and gets the positions back (base64 float32 x y z, in
+  // the points' own order) and the bucket's pose at the frame's end, as the lab saves them
+  window.mpmStep = async () => {
+    const enc = device.createCommandEncoder(); soil.frame(enc); device.queue.submit([enc.finish()]);
+    const r = await soil.readPositions(), n = soil.n, xyz = new Float32Array(n * 3);
+    for (let p = 0; p < n; p++) { xyz[p * 3] = r.pos[p * 4]; xyz[p * 3 + 1] = r.pos[p * 4 + 1]; xyz[p * 3 + 2] = r.pos[p * 4 + 2]; }
+    const u8 = new Uint8Array(xyz.buffer); let bin = '';
+    for (let i = 0; i < u8.length; i += 32768) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
+    S.t = soil.t; S.frames++;
+    return { b64: btoa(bin), pose: (await import('../js/mpmgpu.js')).pathAt(soil.keys, soil.t), t: soil.t };
+  };
+  window.mpmInfo = () => ({ keys: soil.keys, LX: soil.NX * soil.o.dx, LY: soil.NY * soil.o.dx, LZ: soil.o.LZ, dx: soil.o.dx, BR: soil.o.BR, LP: soil.o.LP, BW: soil.o.BW, surf: soil.SURF, n: soil.n });
+  if (Q.get('manual') === '1') { S.ready = true; return; }
+
+  // ---- drawing: each point a small shaded disc facing the camera; the bucket's steel as grey points
+  const ctx = canvas.getContext('webgpu'), fmt = navigator.gpu.getPreferredCanvasFormat();
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const resize = () => { canvas.width = Math.round(canvas.clientWidth * dpr); canvas.height = Math.round(canvas.clientHeight * dpr); };
+  resize(); addEventListener('resize', resize);
+  ctx.configure({ device, format: fmt, alphaMode: 'opaque' });
+  const draw = device.createShaderModule({ code: /* wgsl */`
+struct Cam { vp: mat4x4f, right: vec4f, up: vec4f, info: vec4f }   // info: radius, stride, steel 0/1, surface y
+@group(0) @binding(0) var<uniform> cam: Cam;
+@group(0) @binding(1) var<storage, read> P: array<vec4f>;
+struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f }
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var cs = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
+  let c = cs[vi];
+  let q = P[ii * u32(cam.info.y)];
+  var o: VO;
+  o.pos = cam.vp * vec4f(q.xyz + (cam.right.xyz * c.x + cam.up.xyz * c.y) * cam.info.x, 1.0);
+  o.uv = c;
+  if (cam.info.z > 0.5) { o.col = vec3f(0.42, 0.42, 0.40); }
+  else {
+    let h = clamp((q.y - cam.info.w + 0.4) / 0.8, 0.0, 1.0);
+    o.col = mix(vec3f(0.30, 0.20, 0.12), vec3f(0.46, 0.33, 0.21), h);
+  }
+  return o;
+}
+@fragment fn fs(i: VO) -> @location(0) vec4f {
+  let r2 = dot(i.uv, i.uv); if (r2 > 1.0) { discard; }
+  let n = vec3f(i.uv, sqrt(1.0 - r2));
+  let l = max(dot(n, normalize(vec3f(-0.35, 0.6, 0.72))), 0.0);
+  return vec4f(i.col * (0.35 + 0.75 * l), 1.0);
+}` });
+  const pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: draw, entryPoint: 'vs' },
+    fragment: { module: draw, entryPoint: 'fs', targets: [{ format: fmt }] }, primitive: { topology: 'triangle-list' },
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
+  const camSoil = device.createBuffer({ size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const camSteel = device.createBuffer({ size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  // the steel: points over the bucket's profile (curved back, flat floor to the lip) across its width, and its side plates
+  const o = soil.o, prof = [];
+  for (let i = 0; i <= 50; i++) { const a = Math.PI + (Math.PI + soil.TF) * i / 50; prof.push([o.BR * Math.cos(a), o.BR * Math.sin(a)]); }
+  for (let i = 1; i <= 12; i++) { const f = i / 12; prof.push([soil.TU + (o.LP - soil.TU) * f, soil.TW * (1 - f)]); }
+  const steelLocal = [];
+  for (const [u, w] of prof) for (let k = 0; k <= 16; k++) steelLocal.push([u, w, -o.BW / 2 + o.BW * k / 16]);
+  const nSteel = steelLocal.length, steelBuf = device.createBuffer({ size: nSteel * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const steelArr = new Float32Array(nSteel * 4);
+  const bgSoil = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: camSoil } }, { binding: 1, resource: { buffer: soil.P } }] });
+  const bgSteel = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: camSteel } }, { binding: 1, resource: { buffer: steelBuf } }] });
+  let depth = null;
+  const look = (eye, at, fov, aspect) => {
+    const sub = (a, b) => a.map((v, i) => v - b[i]), cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const nm = (a) => { const l = Math.hypot(...a); return a.map(v => v / l); };
+    const f = nm(sub(at, eye)), r = nm(cr(f, [0, 1, 0])), u = cr(r, f);
+    const t = 1 / Math.tan(fov / 2), n = 0.05, fa = 50;
+    const V = [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0,
+      -(r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1];
+    const Pm = [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, fa / (n - fa), -1, 0, 0, n * fa / (n - fa), 0];
+    const M = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let s = 0; for (let k = 0; k < 4; k++) s += Pm[k * 4 + rr] * V[c * 4 + k]; M[c * 4 + rr] = s; }
+    return { M, r, u };
+  };
+  const eye = [o.LX / 2 + 1.2, 2.3, o.LZ / 2 + 3.9], at = [o.LX / 2 - 0.1, 0.45, o.LZ / 2];
+
+  // ---- the loop: one 1/30 s of soil a frame when the chip keeps up (pace=1), else as fast as it can
+  S.ready = true; let last = performance.now(), simClock = 0;
+  const frame = async () => {
+    if (soil.t >= SECS - 1e-6 || S.error) { S.done = true; info.textContent = text(); return; }
+    const now = performance.now();
+    if (PACE && soil.t > (now - startReal) / 1000 + 1 / 30) { requestAnimationFrame(frame); return; }   // ahead of real time: wait
+    const enc = device.createCommandEncoder();
+    soil.frame(enc);
+    // drawing
+    const aspect = canvas.width / canvas.height, cm = look(eye, at, 0.8, aspect);
+    const cb = new Float32Array(28); cb.set(cm.M, 0); cb.set([...cm.r, 0], 16); cb.set([...cm.u, 0], 20);
+    cb.set([soil.o.dx / soil.o.ppc * 0.8, 8, 0, soil.SURF], 24); device.queue.writeBuffer(camSoil, 0, cb);
+    cb.set([0.025, 1, 1, soil.SURF], 24); device.queue.writeBuffer(camSteel, 0, cb);
+    const [bx, by, ang] = soil.pose, c = Math.cos(ang), s = Math.sin(ang);
+    steelLocal.forEach(([u, w, z], i) => { steelArr[i * 4] = bx + c * u - s * w; steelArr[i * 4 + 1] = by + s * u + c * w; steelArr[i * 4 + 2] = o.LZ / 2 + z; });
+    device.queue.writeBuffer(steelBuf, 0, steelArr);
+    if (!depth || depth.width !== canvas.width || depth.height !== canvas.height) {
+      if (depth) depth.destroy();
+      depth = device.createTexture({ size: [canvas.width, canvas.height], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    }
+    const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), clearValue: { r: 0.72, g: 0.8, b: 0.88, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+      depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+    pass.setPipeline(pipe);
+    pass.setBindGroup(0, bgSoil); pass.draw(6, soil.n);
+    pass.setBindGroup(0, bgSteel); pass.draw(6, nSteel);
+    pass.end();
+    const t0 = performance.now();
+    device.queue.submit([enc.finish()]);
+    await device.queue.onSubmittedWorkDone();
+    const ms = performance.now() - t0;
+    S.msAll.push(+ms.toFixed(2)); S.ms = S.ms ? S.ms * 0.9 + ms * 0.1 : ms; S.t = soil.t; S.frames++;
+    if (S.frames % 10 === 0) info.textContent = text();
+    requestAnimationFrame(frame);
+  };
+  const text = () => `soil on the graphics chip: ${S.n.toLocaleString()} pieces, grid ${S.grid.join(' x ')}\n` +
+    `${S.sub} small steps a frame (${(S.dt * 1000).toFixed(3)} ms each)\n` +
+    `${S.ms.toFixed(1)} ms a frame of soil (${(1000 / 30).toFixed(1)} ms = real time)  t ${S.t.toFixed(1)} s${S.error ? '\n' + S.error : ''}`;
+  const startReal = performance.now();
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

@@ -13,12 +13,13 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=541cc0a3fe';
-import { GpuGrains } from './grainsgpu.js?b=541cc0a3fe';
-import { GrainTip, GRAINTIP } from './graintip.js?b=541cc0a3fe';
-import { GrainDump } from './graindump.js?b=541cc0a3fe';
-import { groundBlock } from './soilblock.js?b=541cc0a3fe';
-import { SOIL } from './dirt.js?b=541cc0a3fe';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=abe43d2551';
+import { GpuGrains } from './grainsgpu.js?b=abe43d2551';
+import { GrainTip, GRAINTIP } from './graintip.js?b=abe43d2551';
+import { GrainDump } from './graindump.js?b=abe43d2551';
+import { groundBlock } from './soilblock.js?b=abe43d2551';
+import { SOIL } from './dirt.js?b=abe43d2551';
+import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=abe43d2551';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -134,8 +135,13 @@ export class GrainDig extends GrainDump {
   }
   // carry: loose grains brought over from the block before (recentre); away: the bucket is being pushed away from the
   // machine, so the block's room lies that way
+  // the size of the dig's pieces (the dump's take the same, js/main.js): ?gdmpm=1 the soil solver's points
+  // (the slow-PC guard's bigger grains, game.digR, grow the solver's points by the same share: fewer of them)
+  pieceR() { const lite = !!this.game.lite, K = GRAINDIG, g = this.game.digR; return this.game.mpm ? (+this.game.mpmR || (lite ? MPMDIG.RLite : MPMDIG.R)) * (g ? g / (lite ? K.RLite : K.R) : 1) : g || (lite ? K.RLite : K.R); }
   begin(bk, carry = null, away = false) {
-    const K = GRAINDIG, grid = this.game.grid(), sb = this.shell(bk.prof), lite = !!this.game.lite, R = this.game.digR || (lite ? K.RLite : K.R), cap = lite ? K.maxLite : K.max;
+    const K = GRAINDIG, grid = this.game.grid(), sb = this.shell(bk.prof), lite = !!this.game.lite, MPM = !!this.game.mpm;
+    // (?gdmpm=1: the ground as real soil, js/mpmgrains.js: small points, many more of them)
+    const R = this.pieceR(), cap = MPM ? Math.round((lite ? MPMDIG.maxLite : MPMDIG.max) * ((lite ? MPMDIG.RLite : MPMDIG.R) / R) ** 3) : lite ? K.maxLite : K.max;
     const L = bk.lipWorld(bk.basis()), sy = Math.sqrt(8 / 3) * R, sz = Math.sqrt(3) * R, hw = sb.W / 2 + K.side;
     // (the block's top: the ground under the teeth as they come down. Moved on in the middle of a pull the teeth are in
     // their own trench: the ground just ahead of them then, and never so high that the block's floor is not 0.2 m under the teeth)
@@ -173,7 +179,7 @@ export class GrainDig extends GrainDump {
     let m = this.game.moist ? this.game.moist() : 'damp'; if (!MOIST[m]) m = 'damp';
     const g = new Grains(Math.ceil(cap * (1 + (yTop - G0) / K.deep) * 1.1) + 200 + (carry ? carry.length : 0));
     const keep = (u, y, v, r) => { const P = this.toW(u, v); return y + 0.3 * r <= grid.heightAt(P[0], P[1]); };
-    const tb = [performance.now()], tm = () => tb.push(performance.now());   /* (tests: where the time to make a block goes, ms: packed, slices, colours, brought over, chip, drape, the rest) */ const info = groundBlock(g, { x0: u0, x1: u1, z0: -hw, z1: hw, y0, y1: yTop }, { R, moist: m, keep }); tm();
+    const tb = [performance.now()], tm = () => tb.push(performance.now());   /* (tests: where the time to make a block goes, ms: packed, slices, colours, brought over, chip, drape, the rest) */ const info = MPM ? mpmBlock(g, { x0: u0, x1: u1, z0: -hw, z1: hw, y0, y1: yTop }, { R, keep }) : groundBlock(g, { x0: u0, x1: u1, z0: -hw, z1: hw, y0, y1: yTop }, { R, moist: m, keep }); tm();
     let N = g.n; if (N < 50) return off();
     const bu = Float32Array.from(g.x.subarray(0, N)), bv = Float32Array.from(g.z.subarray(0, N));
     for (let i = 0; i < N; i++) { const P = this.toW(bu[i], bv[i]); g.x[i] = g.ox[i] = P[0]; g.z[i] = g.oz[i] = P[1]; }
@@ -228,7 +234,7 @@ export class GrainDig extends GrainDump {
     this.lift = this.game.digLift || 1.7; this.clodShare = 1; this.mass = this.game.digMass || K.mass; this.tint = TINT; this.tintK = this.game.digTintK ?? K.tintK; this.dark = this.game.digDark || K.dark;   // (the dump's dirt, the owner's answer 24: the dump's grains take over from these in the bucket)
     // (in the ground: the block's own grains, not loose dirt lying on it nor grains brought over. js/grainsgpu.js firm())
     g.bank = new Uint8Array(N); for (let i = 0; i < N0; i++) g.bank[i] = this.looseHome[i] ? 0 : 1;
-    this.win = this.window(); this.gg = new GpuGrains(this.dev, g, sb, this.win); tm();
+    this.win = this.window(); this.gg = MPM ? new MpmGrains(this.dev, g, sb, this.win, { moist: m, ...(this.game.mpmCfl ? { cfl: this.game.mpmCfl } : {}), ...(this.game.mpmE ? { E: this.game.mpmE } : {}), ...(this.game.mpmGrip >= 0 ? { grip: this.game.mpmGrip } : {}), ...(this.game.mpmBand > 0 ? { band: this.game.mpmBand } : {}), ...Object.fromEntries((this.game.mpmSet || '').split(',').filter((kv) => kv.includes(':')).map((kv) => [kv.split(':')[0], +kv.split(':')[1]])), solidAt: (x, z, m = 0) => this.F && this.inPit(x, z, -m) ? this.F.y0 + m : this.game.groundAt(x, z) }) : new GpuGrains(this.dev, g, sb, this.win); tm();
     this.away = away; this.holdAt(bk);
     this.gg.land = GRAINTIP.land; this.gg.landAir = GRAINTIP.air; this.gg.landKeep = GRAINTIP.keep;
     this.gg.wall = this.game.digWall ?? K.wall;   // (the pit's sides are walls to the chip: js/grainsgpu.js groundOut)
@@ -562,7 +568,9 @@ export class GrainDig extends GrainDump {
     // each unmoved grain lies then, and one radius)
     if (!this.settled && this.readAt > K.settle) { this.settled = true; const H = this.home; for (let i = 0; i < g.n; i++) if (!this.moved[i]) { H.x[i] = g.x[i]; H.y[i] = g.y[i]; H.z[i] = g.z[i]; } }
     {
-      const H = this.home, lim = ((this.settled ? (this.game.digMoved || K.moved) : 2.5) * this.F.R) ** 2, held = g.held;
+      // (?gdmpm=1: the same distance as the grains' (their radius, not the soil points' 1.8 cm: at 0.6 cm the block's
+      // own 5 mm settling counted a third of it as dug)
+      const H = this.home, lim = (this.game.mpm ? (this.settled ? this.game.mpmMoved || MPMDIG.moved : 2.5 * MPMDIG.moved) : (this.settled ? (this.game.digMoved || K.moved) : 2.5) * this.F.R) ** 2, held = g.held;
       for (let i = 0; i < g.n; i++) if (!this.moved[i] && !held[i]) {
         const dx = g.x[i] - H.x[i], dy = g.y[i] - H.y[i], dz = g.z[i] - H.z[i];
         if (dx * dx + dy * dy + dz * dz > lim) this.take(i);

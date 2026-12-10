@@ -13,7 +13,7 @@
 //  - steel: the bucket's and the box's walls are moving panels with friction and (wet) a pull that holds a skin of mud.
 // No drawing and no THREE here: plain arrays, so node tests run it as it is. js/grainlab.js draws it.
 
-import { bucketProfile } from './dirt.js?b=541cc0a3fe';
+import { bucketProfile } from './dirt.js?b=abe43d2551';
 
 const G = 9.81;
 export const TUNE = { scale: 1, sleep: 0.04, still: 20, crush: 0.5, adhere: 0.002, restK: 1 };
@@ -544,7 +544,10 @@ export class ShellBucket {
   holds(x, y, z) {
     if (Math.abs(z - this.pos[2]) > this.W / 2) return false;
     const [bx, by] = this.local(x, y);
-    if (inPoly(this.cav, bx, by)) return true;
+    // (the hollow's box first: most points asked are nowhere near it, and the outline test is long)
+    if (!this.cavBox) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [px, py] of this.cav) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); } this.cavBox = [x0, y0, x1, y1]; }
+    const cb = this.cavBox;
+    if (bx >= cb[0] && bx <= cb[2] && by >= cb[1] && by <= cb[3] && inPoly(this.cav, bx, by)) return true;
     const rx = bx - this.E1[0], ry = by - this.E1[1], along = rx * this.mouth[0] + ry * this.mouth[1], out = rx * this.nOut[0] + ry * this.nOut[1];
     return out > 0 && out < 0.45 && along > 0 && along < this.mouth[2];
   }
