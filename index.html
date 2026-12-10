@@ -37,7 +37,8 @@
   #loadText { max-width: 80vw; line-height: 1.35; }
   #loadBar { width: min(260px, 70vw); height: 6px; background: rgba(255,255,255,0.15); border-radius: 3px; overflow: hidden; }
   #loadBar i { display: block; height: 100%; width: 0; background: #e0a040; transition: width 0.3s; }
-  #loadNote, #loadSlow { color: #c9bfb0; font-size: 12px; font-weight: 500; }
+  #loadNote, #loadSlow, #loadStep { color: #c9bfb0; font-size: 12px; font-weight: 500; }
+  #loadInfo { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 92vw; padding: 8px 12px; border-radius: 8px; background: rgba(20, 16, 12, 0.88); color: #efe6d8; font: 500 12px/1.45 system-ui, -apple-system, sans-serif; }
   #loadErr { color: #9a8f80; max-width: 80vw; font-size: 11px; font-weight: 500; word-break: break-word; }
   #loading button, #errBanner button { padding: 12px 22px; font-size: 15px; }
   #errBanner button { margin-left: 10px; padding: 6px 12px; font-size: 12px; }
@@ -236,12 +237,22 @@
 <div id="hud" class="panel"><h1 id="hudHeading">Dirt Sandbox</h1><div id="hudBody"></div></div>
 <div id="buttons" class="panel"><button id="bPause">Pause</button><button id="bAuto">Auto dig: on</button><button id="bReset" class="off">Start over</button></div>
 <div id="help" class="panel"></div>
-<div id="loading"><img src="icons/app-icon-180-v4.png" alt=""><div id="loadText">Loading the dirt…</div><div id="loadBar"><i></i></div><div id="loadNote">About 7 MB to download.</div><div id="loadSlow"></div><div id="loadErr"></div></div>
+<div id="loading"><img src="icons/app-icon-180-v4.png" alt=""><div id="loadText">Loading the dirt…</div><div id="loadBar"><i></i></div><div id="loadNote">About 7 MB to download.</div><div id="loadStep"></div><div id="loadSlow"></div><div id="loadErr"></div></div>
 <div id="rotate">Turn your phone sideways to play</div>
 <div id="msg"></div>
 <div id="ov"></div>
 <div id="lesson" class="panel" style="display:none"></div>
 <div id="demoBar" class="panel" style="display:none"><span>Watching the demo</span><button id="dSpeed">Speed: 1x</button><button id="dTake">Take over</button><button id="dPause">Pause</button></div>
+<script>
+  // the loading steps and how long each takes, shown under the bar (the owner 10 Dec: "over a minute" on his phone, against
+  // 17-20 s for a phone on 4G here): __step(name) starts the next one. A load over 30 s (or ?loadinfo=1) leaves the list on
+  // screen for a while once the game starts (js/main.js showLoadSteps), so it can be read off the phone
+  window.__steps = [{ n: 'Downloading the game', t: 0 }];
+  window.__stepShow = function () { var e = document.getElementById('loadStep'), s = window.__steps[window.__steps.length - 1], now = performance.now();
+    if (e) e.textContent = s.n + ' \u00b7 ' + Math.round((now - s.t) / 1000) + ' s (' + Math.round(now / 1000) + ' s in all)'; };
+  window.__step = function (n) { window.__steps.push({ n: n, t: performance.now() }); window.__stepShow(); };
+  var __stepTimer = setInterval(function () { if (!document.getElementById('loadStep')) { clearInterval(__stepTimer); return; } window.__stepShow(); }, 500);
+</script>
 <script>
   // if anything goes wrong (on a phone especially), say what in plain words on screen, with a way to try again.
   // __showErr(kind, detail): kind is 'net' (download), 'gl' (no 3D), 'lost' (3D reset while playing) or anything else; detail is the technical text.
@@ -271,6 +282,6 @@
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
 </script>
-<script type="module" src="./js/main.js?b=027cbde2fb"></script>
+<script type="module" src="./js/main.js?b=2c0ede4062"></script>
 </body>
 </html>
