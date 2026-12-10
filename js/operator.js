@@ -1,6 +1,6 @@
 // Scripted operator for the excavator: aims the teeth with the inverse solver and works the levers through the same
 // flow-limited hydraulics a player gets, so its cycle times are honest.
-import { bucketLowPoint } from './footing.js?b=9fd7ce4cf4';
+import { bucketLowPoint } from './footing.js?b=027cbde2fb';
 const wrap = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
 const TEETH = [1.528, 0.04];   // bucket pin -> tooth tips with the bucket's own axes, when the rig does not say (rig.lip: what Excavator.ik aims with)
 
@@ -40,6 +40,10 @@ export class AutoOperator {
     this.lv = { boom: 0, stick: 0, bucket: 0, swing: 0, left: 0, right: 0 };
     this.log = []; this.biteAt = null; this.lastCycle = null; this.target = null;
     this.truck = opt.truck || null; this.onHonk = null; this.dest = 'pile'; this.destPose = null;
+    // (the owner 10 Dec: the first bucket went on the side pile while the truck drove in, "I don't know what that's about"; his
+    // pick: wait for the truck. The bite starts once it backs in; a bucket full before it is loading is held up over the
+    // cut, 25 s at most. opt.waitTruck false, ?opwait=0: the old way)
+    this.waitTruck = opt.waitTruck ?? true; this.waitT = 0; this.holdT = 0;
     this.called = false; this.stopHonked = false; this.goHonked = false; this.truckWas = null;
     this.placeN = 0; this.bumps0 = this.truck ? this.truck.bumps : 0;
     if (this.truck) this.truck.canReach = this.canReach = (W) => this.reaches(W);   // the truck's driver knows how far this arm reaches
@@ -67,12 +71,22 @@ export class AutoOperator {
     const ex = this.ex, R = ex.rig.ranges, d = this.overBox(W), s = ex.ik(d.tip[0], d.tip[1] - ex.pos[1] - ex.rig.house[1], -60, undefined, d.swing);
     return s.reach && s.boom >= R.boom[0] && s.boom <= R.boom[1] && s.stick >= R.stick[0] && s.stick <= R.stick[1];
   }
+  // a truck on its way in to be loaded: called and coming (comingOnly), or backing in and stopping too
+  truckNear(comingOnly = false) {
+    const T = this.truck; if (!T || T.visible === false || T.loadKg() + this.kgPerBucket > T.p.payload * 1.02) return false;
+    if (T.state === 'coming' || (T.state === 'waiting' && this.called)) return true;
+    return !comingOnly && (T.state === 'backing' || T.state === 'stopping');
+  }
   // where this bucket goes: the truck if it's sitting ready and has room the arm can reach, else the spoil pile
   chooseDest() {
     const T = this.truck, P = this.dump, kgPerBucket = this.kgPerBucket, ok = this.canReach;
     if (T && !this.skipTruck && T.state === 'loading' && T.loadKg() + kgPerBucket <= T.p.payload * 1.02) {
       const W = T.lowSpot(ok);
       if (W && T.room >= T.p.fullRoom) { this.dest = 'truck'; this.destPose = this.overBox(W); return; }
+    }
+    if (this.waitTruck && !this.skipTruck && this.holdT < 25 && this.truckNear()) {
+      const D = this.dig, y = Math.max(this.groundAt(D.r1, this.digH), this.g0 ?? -1e9) + 1.6;
+      this.dest = 'wait'; this.destPose = { swing: this.digH, r: D.r1 - 0.4, carry: [D.r1 - 0.4, y], tip: [D.r1 - 0.1, y + 0.4] }; return;
     }
     this.dest = 'pile';
     const y = this.groundAt(P.r, P.heading) + P.height;
@@ -110,7 +124,7 @@ export class AutoOperator {
       { name: 'bite in', tol: 1.5, cap: 0.4, go: () => { me.g0 = me.floor(me.digH); me.biteStart(); return me.aim(me.digH, D.r0 - 0.15, me.g0 - me.bite, -5 + me.toothTurn); } },
       { name: 'pull the arm in', tol: 1.5, cap: 0.3, grade: true, go: () => { me.dragY = me.g0 - me.bite - 0.05; return me.aim(me.digH, D.r1, me.dragY, D.pullCurl ?? 50); } },
       { name: 'curl and break out', tol: 3, cap: 0.6, guard: true, go: () => me.aim(me.digH, D.r1 - 0.25, Math.max(me.groundAt(D.r1, me.digH), me.g0) + 0.45, me.carryCurl) },
-      { name: `lift and swing to the ${me.dest}`, tol: me.dest === 'truck' ? 0.6 : 4, still: me.dest === 'truck', lift: true, go: () => { me.loadAtLift = me.bucket.fill; me.chooseDest(); const d = me.destPose; return me.tucked(me.aim(d.swing, d.carry[0], d.carry[1], me.carryCurl)); } },
+      { name: me.dest === 'wait' ? 'lift and wait for the truck' : `lift and swing to the ${me.dest}`, tol: me.dest === 'truck' ? 0.6 : 4, still: me.dest === 'truck', lift: true, go: () => { me.loadAtLift = me.bucket.fill; me.chooseDest(); const d = me.destPose; return me.tucked(me.aim(d.swing, d.carry[0], d.carry[1], me.carryCurl)); } },
       // the arm goes out only once the bucket is lined up (a bucket carried at arm's length rolls forward and spills)
       { name: `reach out over the ${me.dest}`, tol: 1.5, still: me.dest === 'truck', go: () => { const d = me.destPose; return me.aim(d.swing, d.carry[0], d.carry[1], me.carryCurl); } },
       { name: 'dump', tol: 3, min: 0.7, empty: true, go: () => { me.loadAtDump = me.bucket.fill; const d = me.destPose; return (me.tipPose = me.aim(d.swing, d.tip[0], d.tip[1], -60)); } },
@@ -304,13 +318,22 @@ export class AutoOperator {
       this.target = S[this.seg].go(); this.phase = this.segments()[this.seg].name;
       return lv;
     }
+    // (waiting for the truck: over the cut with the bucket open until it backs in; full and held up until it is loading)
+    if (this.waitTruck && !this.skipTruck) {
+      if (this.seg === 0 && this.waitT < 40 && this.truckNear(true)) { this.waitT += dt; this.phase = 'waiting for the truck'; return lv; }
+      if (this.dest === 'wait') {
+        this.holdT += dt;
+        if (!this.truckNear() || this.holdT >= 25) { this.target = S[this.seg].go(); this.phase = this.segments()[this.seg].name; this.segT = 0; }
+        return lv;
+      }
+    }
     if ((settled && emptied && this.segT >= (cur.min || 0)) || this.segT > 15) {
       if (cur.name === 'dump') {
         this.log.push({ pass: this.pass + 1, loadAtLift: this.loadAtLift, loadAtDump: this.loadAtDump, t: this.t, cycle: this.lastCycle, dest: this.dest, lane: this.lane });
         // thin bucket: bite deeper in this lane next time; overfull (loose dirt fell in): shallower (each lane learns its own)
         const want = this.heaped * 0.97;
         this.bite = this.bites[this.lane] = Math.max(this.dig.biteMin ?? 0.25, Math.min(this.dig.biteMax ?? 0.65, this.bite * want / Math.max(0.4, this.loadAtLift)));
-        this.skipTruck = false;
+        this.skipTruck = false; this.waitT = this.holdT = 0;
       }
       this.rose = this.rising = false;
       this.seg++;

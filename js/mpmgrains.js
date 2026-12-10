@@ -28,8 +28,12 @@ export const MPMDIG = {
   grip: 0.5,   // how far into the block (cells) the ground round it and under it holds the soil: with none, the block's outer
                // layer lay up to a cell from the nearest solid node and the whole block slid on its floor, 1-3 cm a metre ahead of the teeth
 };
-// friction angle (deg) and cohesion (Pa) by the game's moisture (the lab's dry, damp and wet; mud: soft and weak)
-export const MPM_SOIL = { dry: [32, 0], damp: [38, 6000], wet: [28, 5000], mud: [22, 2500] };
+// friction angle (deg), cohesion (Pa) and the cohesion a cracked point keeps (Pa) by the game's moisture (the lab's dry,
+// damp and wet; mud: soft and weak). Wet keeps 1.5 kPa once dug (the water between its grains: moist soil holds
+// 1 to 5 kPa that way): with none, dug wet dirt ran flatter than dry (28 against 32 deg), slumped back into the hole
+// and later bites came up 63 to 71 % full against 89 % for the first (dev/probe_bites.mjs, 10 Dec); with it 83 to 89 %,
+// and wet earth heaps steeper than dry, as the real tips do (research/run4_real_tips.md). ?gdmpmset=cRes:<Pa> for a test
+export const MPM_SOIL = { dry: [32, 0, 0], damp: [38, 6000, 0], wet: [28, 5000, 1500], mud: [22, 2500, 0] };
 
 // the block's points: js/soilblock.js groundBlock's packed lattice, no bonds and no jitter (the soil's law holds it)
 export function mpmBlock(gr, box, { R, keep = null }) {
@@ -401,7 +405,7 @@ export class MpmGrains {
   // the same calls as js/grainsgpu.js GpuGrains: (device, the block's points (js/grains.js Grains), the bucket
   // (ShellBucket), the ground window)
   constructor(dev, cpu, bk, win = null, opts = {}) {
-    const o = this.o = { ...MPMDIG, ...opts };
+    const o = this.o = { ...MPMDIG, ...opts }; this.cResSet = 'cRes' in opts;
     this.dev = dev; this.n = cpu.n; this.bk = bk; this.win = win; this.moist = opts.moist || cpu.moist || 'damp';
     this.vmax = o.vmax; this.land = 0; this.landAir = 0; this.landKeep = 1; this.wall = 0; this.restHeavy = 0;
     const n = this.n; let rmax = 0; for (let i = 0; i < n; i++) rmax = Math.max(rmax, cpu.r[i]);
@@ -469,8 +473,8 @@ export class MpmGrains {
     this.frames = 0; this.parkQ = []; this.pending = false; this.fresh = false; this.inflight = 0; this.busy = false; this.ms = 0;
   }
   soil(m) {   // the soil's friction and cohesion by the game's moisture
-    const [phi0, coh] = MPM_SOIL[m] || MPM_SOIL.damp, o = this.o || {}, phi = o.phi || phi0, sp = Math.sin(phi * Math.PI / 180);   // (o.phi, o.cohK: tests)
-    this.alpha = Math.sqrt(2 / 3) * 2 * sp / (3 - sp); this.coh0 = coh * (o.cohK ?? 1);
+    const [phi0, coh, cr] = MPM_SOIL[m] || MPM_SOIL.damp, o = this.o || {}, phi = o.phi || phi0, sp = Math.sin(phi * Math.PI / 180);   // (o.phi, o.cohK: tests)
+    this.alpha = Math.sqrt(2 / 3) * 2 * sp / (3 - sp); this.coh0 = coh * (o.cohK ?? 1); this.cRes = this.cResSet ? o.cRes : cr ?? o.cRes;
   }
   setMoisture(m) { this.moist = m; this.soil(m); }   // (the cohesion each point has left stays its own)
   destroy() { for (const b of [this.P, this.P2, this.GI, this.GV, this.CNT, this.START, this.CUR, this.ACT, this.ST, this.GH, this.SUB, this.UB, this.OUT, this.read]) try { if (b) b.destroy(); } catch (e) { /* gone */ } }
@@ -482,7 +486,7 @@ export class MpmGrains {
     if (this.actDirty) { dev.queue.writeBuffer(this.ACT, 0, this.act); this.actDirty = false; }
     const ab = new ArrayBuffer(192), u = new Uint32Array(ab), f = new Float32Array(ab), w = this.win;
     u[0] = this.NX; u[1] = this.NY; u[2] = this.NZ; u[3] = n;
-    f.set([this.O[0], this.O[1], this.O[2], this.dx, 1 / this.dx, this.dt, this.pVol, this.pMass, this.mu, this.la, this.alpha, o.cRes,
+    f.set([this.O[0], this.O[1], this.O[2], this.dx, 1 / this.dx, this.dt, this.pVol, this.pMass, this.mu, this.la, this.alpha, this.cRes,
       o.softSlip, this.frames >= o.settleF ? 1 : 0, this.vmax || o.vmax, 1 / 60,
       p0[0], p0[1], p0[2], a0, p1[0], p1[1], p1[2], a1, y0, y1, bk ? bk.W / 2 : 0, bk && bk.map ? 1 : 0,
       this.map.x0, this.map.y0, this.map.D, this.map.NX, this.map.NY, this.nOut, this.sub, o.band,

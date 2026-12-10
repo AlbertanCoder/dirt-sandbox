@@ -4,15 +4,16 @@
 // by js/bodynets.js, in a worker (js/bodyworker.js) so the game's frame does not wait for it: a new one is sent as soon
 // as the last has come back, and drawn when it comes (a frame or a few behind the points).
 //
-// makeDirtBody(THREE, scene, opt) -> { mesh, busy(), buf(n), send(P, n, r, C, done), hide(), drop(), stats }
+// makeDirtBody(THREE, scene, opt) -> { mesh, busy(), buf(n), send(P, n, r, C, done, clip), hide(), drop(), stats }
+//   clip (optional): the steel the surface stays inside (js/bodynets.js bodyClip)
 //   drop(): hides it, and the build still out is not drawn when it comes back (its arrays are taken back all the same).
 //   buf(n): arrays to fill with n points (P: x, y, z) and their colours (C: r, g, b, linear) before send.
 //   send: starts a build (false if one is still going); done(ms, loose) is called once it is drawn (loose[q]: point q
 //   was left out, a crumb on its own). The mesh is in whatever
 //   frame the points were given in (set its matrix for another).
 //   opt.D: the cell (m); opt.K, opt.S: js/bodynets.js; opt.soil: loadSoils(); opt.worker: false to build on this thread
-import { dirtSurface } from './dirtlook.js?b=9fd7ce4cf4';
-import { bodyBuilder } from './bodynets.js?b=9fd7ce4cf4';
+import { dirtSurface } from './dirtlook.js?b=027cbde2fb';
+import { bodyBuilder } from './bodynets.js?b=027cbde2fb';
 
 export function makeDirtBody(THREE, scene, opt = {}) {
   const maxV = opt.maxVerts || 200000, bopt = { D: opt.D, K: opt.K, S: opt.S, RA: opt.RA, mode: opt.mode, near: opt.near, crust: opt.crust, maxCells: opt.maxCells, maxVerts: maxV };
@@ -48,11 +49,11 @@ export function makeDirtBody(THREE, scene, opt = {}) {
     mesh, mat,
     busy: () => busy,
     buf(n) { if (P.length < 3 * n) { P = new Float32Array(3 * n + 3 * 4096); C = new Float32Array(3 * n + 3 * 4096); } return { P, C }; },
-    send(P2, n, r, C2, done) {
+    send(P2, n, r, C2, done, clip = null) {
       if (busy) return false;
-      if (!worker) { const o = (local || (local = bodyBuilder(bopt)))(P2, n, r, C2); apply(o); if (done) done(o.ms, o.loose); return true; }
+      if (!worker) { const o = (local || (local = bodyBuilder(bopt)))(P2, n, r, C2, clip); apply(o); if (done) done(o.ms, o.loose); return true; }
       busy = true; cb = done || null; id++;
-      worker.postMessage({ id, P: P2, C: C2, n, r, opt: bopt }, C2 ? [P2.buffer, C2.buffer] : [P2.buffer]);
+      worker.postMessage({ id, P: P2, C: C2, n, r, opt: bopt, clip }, C2 ? [P2.buffer, C2.buffer] : [P2.buffer]);
       if (P2 === P) P = new Float32Array(0); if (C2 === C) C = new Float32Array(0);   // (gone with the message: they come back with the answer)
       return true;
     },

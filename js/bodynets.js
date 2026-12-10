@@ -27,6 +27,27 @@ const vnoise = (x, z) => {
 };
 
 
+// The bucket's steel for clip (in the bucket's own frame: x, y its side view, z across): W2 half the inside width,
+// cav the inside line closed by the mouth (x, y pairs; its last edge, back to the first point, is the mouth), E1 a mouth
+// end and nOut the way out of the mouth. Made once a bucket (js/main.js) from a js/grains.js ShellBucket.
+export function bodyClip(sb, margin = 0.006) {
+  const cav = new Float32Array(2 * sb.cav.length); sb.cav.forEach(([x, y], k) => { cav[2 * k] = x; cav[2 * k + 1] = y; });
+  return { W2: sb.W / 2 - margin, cav, E1: [sb.E1[0], sb.E1[1]], nOut: [sb.nOut[0], sb.nOut[1]], margin };
+}
+// how far inside the steel a side-view spot is (below 0: in or behind the steel); past the mouth: not clipped
+function clipSide(cl, x, y) {
+  const c = cl.cav, m = c.length / 2; let best = Infinity, inside = false;
+  for (let k = 0, j = m - 1; k < m; j = k++) { const xi = c[2 * k], yi = c[2 * k + 1], xj = c[2 * j], yj = c[2 * j + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; }
+  for (let k = 0; k < m - 2; k++) {   // (the steel's edges: all but the mouth's)
+    const ax = c[2 * k], ay = c[2 * k + 1], ex = c[2 * k + 2] - ax, ey = c[2 * k + 3] - ay, l2 = ex * ex + ey * ey || 1e-12;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / l2)), dx = x - ax - ex * t, dy = y - ay - ey * t, d2 = dx * dx + dy * dy;
+    if (d2 < best) best = d2;
+  }
+  const d = Math.sqrt(best);
+  if (inside) return d - cl.margin;
+  return (x - cl.E1[0]) * cl.nOut[0] + (y - cl.E1[1]) * cl.nOut[1] > 0 ? Infinity : -d - cl.margin;
+}
+let S2 = null;
 export function bodyBuilder(opt = {}) {
   const D0 = opt.D || 0.02, K = opt.K || 2.2, maxCells = opt.maxCells || 2.5e6, maxV = opt.maxVerts || 200000;
   const AVG = (opt.mode || 'avg') === 'avg';   // avg: the surface a radius from the points' weighted mean (Zhu and Bridson's sand surface); blob: the summed bumps
@@ -34,7 +55,7 @@ export function bodyBuilder(opt = {}) {
   const pos = new Float32Array(maxV * 3), nor = new Float32Array(maxV * 3), col = new Float32Array(maxV * 3), idx = new Uint32Array(maxV * 12);
   const base = opt.colour || [0.2, 0.15, 0.11], grid = new Float32Array(8), near = opt.near ?? 1, crust = opt.crust || 0, cap = Math.max(near, crust), HM = (1 << 16) - 1, HH = new Int32Array(HM + 1);
   let L = new Uint8Array(4096), HN = new Int32Array(4096);
-  return function build(P, n, r, C) {
+  return function build(P, n, r, C, clip = null) {
     const t0 = performance.now();
     if (!n) return { pos, nor, col, idx, nv: 0, ni: 0, cells: 0, D: D0, ms: 0, loose: L, nl: 0 };
     const S = opt.S || (AVG ? 1.5 : 1.1), KK = opt.K || (AVG ? 3.0 : K), sg = S * r, is2 = 1 / (sg * sg), h = KK * r, iso = AVG ? 0 : Math.exp(-r * r * is2), RA = (opt.RA || 1) * r;   // (a lone point: its bump falls to iso at its own radius)
@@ -102,6 +123,16 @@ export function bodyBuilder(opt = {}) {
           const w = F[c]; if (w < wmin) { F[c] = -h; continue; }
           const ax = FX[c] / w - (x0 + i * D), ay = FY[c] / w - y, az = FZ[c] / w - z;
           F[c] = RA - Math.sqrt(ax * ax + ay * ay + az * az);
+        }
+      }
+      // (clip: the load in the bucket stays inside its steel. The surface stands about a radius out from the points, and
+      // dirt lodged against a side plate showed through it, the owner 10 Dec "pokes through the sides")
+      if (clip) {
+        if (!S2 || S2.length < nxy) S2 = new Float32Array(nxy);
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) S2[j * nx + i] = clipSide(clip, x0 + i * D, y0 + j * D);
+        for (let k = 0; k < nz; k++) {
+          const dz = clip.W2 - Math.abs(z0 + k * D);
+          for (let c = k * nxy, e = c + nxy, q = 0; c < e; c++, q++) { const d = Math.min(dz, S2[q]); if (d < F[c]) F[c] = d < -h ? -h : d; }
         }
       }
     }
