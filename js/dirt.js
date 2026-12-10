@@ -1281,7 +1281,7 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
     spill(bk, clods, out, B, vl);
   }
   // crumbs off the side plates: a load heaped above them sheds a few while the bucket curls and swings (see shed)
-  if (!contact) shed(bk, clods, B, dt); else { bk.curlWas = bk.curl; bk.aLWas = null; }
+  if (!contact) shed(bk, clods, B, dt); else { bk.curlWas = bk.curl; bk.aLWas = null; bk.liftT = 0; bk.lipCarry = 0; }
   return bk.forceSmooth;
 }
 
@@ -1294,7 +1294,7 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
 // the bucket's dump as grains (js/graindump.js, wired in main.js): letGo(bucket) takes the whole load when the bucket
 // tips it out (true: taken; the bucket's load is then empty). Unset (no graphics chip): the load spills as clods
 export const BUCKETHOOK = { letGo: null, cut: null };
-export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80, r0: 0.02, r1: 0.025, pw: 1, stream: 0, spots: 1, out0: 0.15, out1: 0.25, burst: 0, burstN: 20 };   // (r0, r1, pw: a crumb's radius, r0 to r0 + r1 m; pw over 1: mostly small ones, a few big. stream over 0: they leave in streams this wide, as a share of the mouth's length, from `spots` places on each side, the first the busiest, each holding a third to half a second; 0: from anywhere along the flank)
+export const SHED = { rate: 0.012, heap: 0.75, full: 0.3, curl: 60, jerk: 80, r0: 0.02, r1: 0.025, pw: 1, stream: 0, spots: 1, out0: 0.15, out1: 0.25, burst: 0, burstN: 20, lip: 0, lipT: 0.4 };   // (r0, r1, pw: a crumb's radius, r0 to r0 + r1 m; pw over 1: mostly small ones, a few big. stream over 0: they leave in streams this wide, as a share of the mouth's length, from `spots` places on each side, the first the busiest, each holding a third to half a second; 0: from anywhere along the flank)
 function shed(bk, clods, B, dt) {
   const was = bk.curlWas === undefined ? bk.curl : bk.curlWas; bk.curlWas = bk.curl;
   // what the load feels: the pin's acceleration in the bucket's own frame. A steady swing's pull outward is steady there
@@ -1304,7 +1304,26 @@ function shed(bk, clods, B, dt) {
   // tipping toward the dump (the mouth turned away from straight up): the pour over the lip is spill()'s, not crumbs over
   // the sides (checker: 5.8 litres a dump went over the side plates as the bucket opened)
   if (!(bk.fill > 0)) { if (SHED.burst > 0) { bk.shedCarry = 0; bk.shedOpen = false; } return; }   // (an empty bucket starts its next load with nothing saved up for a clump)
-  if (bk.edges.mouthUp < 0.4) return;
+  if (bk.edges.mouthUp < 0.4) { if (bk.liftT !== undefined) bk.liftT += dt; return; }   /* (the lip's first second runs from leaving the ground, open or curled: the code checker, 9 Dec) */
+  // (SHED.lip over 0, m3: OFF THE LIP AS IT COMES OUT OF THE GROUND. The dirt lying on the cutting edge and between
+  // the teeth falls off in the first second after the bucket leaves the ground, most at once and then less
+  // (SHED.lipT, s): fine crumbs from all along the lip, falling with the bucket's own speed. Taken from the load
+  // and counted like the side crumbs. The lift was "clean, sterile: nothing rains off the teeth or lip", where the
+  // real bucket "rains fines as it comes out": cold checkers 121 to 132, 9 Dec. Its own repeatable random numbers)
+  if (SHED.lip > 0 && bk.liftT !== undefined && bk.liftT < 5 * SHED.lipT) {
+    bk.lipCarry = (bk.lipCarry || 0) + (SHED.lip / SHED.lipT) * Math.exp(-bk.liftT / SHED.lipT) * dt; bk.liftT += dt;
+    let lk = 0;
+    const lr = () => { let h = Math.imul(bk.cutStep ^ 0x2545f491, 0x9e3779b1) + Math.imul(++lk, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h ^= h >>> 12; return (h >>> 0) / 4294967296; };
+    const f0 = bk.fillTop / bk.fill, f = f0 > 0 ? Math.min(1, f0) : 0, fs0 = (bk.fillSand || 0) / bk.fill, fs = fs0 > 0 ? Math.min(1, fs0) : 0, vp = bk.vPrev || [0, 0, 0];
+    for (let g = 0; g < 8; g++) {
+      const r = 0.006 + 0.014 * lr() * lr(), v = (4 / 3) * Math.PI * r * r * r;
+      if (v > bk.lipCarry || v >= bk.fill) break;
+      const q = bk.toWorld(bk.lipLocal[0], bk.lipLocal[1], (2 * lr() - 1) * 0.92 * bk.halfSide, B);
+      if (!clods.spawn(q[0], q[1], q[2], vp[0] + (lr() - 0.5) * 0.3, vp[1] + (lr() - 0.5) * 0.2, vp[2] + (lr() - 0.5) * 0.3, v, v * f, v * fs)) { bk.lipCarry = 0; break; }
+      bk.fill -= v; bk.fillTop = Math.max(0, bk.fillTop - v * f); bk.fillSand = Math.max(0, (bk.fillSand || 0) - v * fs); bk.lipCarry -= v;
+      bk.shedTotal = (bk.shedTotal || 0) + v;
+    }
+  }
   const heap = (bk.fill - SHED.heap * bk.struck) / bk.struck;
   if (!(heap > 0)) return;
   // curling IN only (opening it is the dump); the curl can wrap a whole turn as the mouth passes straight up on a tilted
