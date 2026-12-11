@@ -135,7 +135,8 @@
   #msg { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(18,16,13,0.8); color: #ffd27a; font: 700 15px system-ui, sans-serif; padding: 8px 14px; border-radius: 8px; pointer-events: none; max-width: 70vw; text-align: center; }
   body.touch #msg { top: calc(8px + env(safe-area-inset-top)); max-width: calc(100vw - 560px); font: 700 13px system-ui, sans-serif; padding: 7px 12px 7px 10px; border-radius: 10px; background: var(--cab-solid); border: 1px solid var(--edge); border-left: 4px solid var(--yellow); color: #ffd36a; text-align: left; }
   @media (max-width: 900px) { body.touch #msg { top: calc(72px + env(safe-area-inset-top)); max-width: 70vw; } }
-  #rotate { display: none; position: fixed; inset: 0; height: 100vh; height: 100dvh; min-height: -webkit-fill-available; box-sizing: border-box; z-index: 9; background: #2a2118; color: #f3ede4; font: 600 18px system-ui, sans-serif; align-items: center; justify-content: center; text-align: center; padding: 24px 24px calc(24px + env(safe-area-inset-bottom)); }
+  #rotate { display: none; position: fixed; inset: 0; height: 100vh; height: 100dvh; min-height: -webkit-fill-available; box-sizing: border-box; z-index: 9; background: #2a2118; color: #f3ede4; font: 600 18px system-ui, sans-serif; align-items: center; justify-content: center; flex-direction: column; gap: 18px; text-align: center; padding: 24px 24px calc(24px + env(safe-area-inset-bottom)); }
+  #rotate small { max-width: 300px; color: #c9bfb0; font-size: 14px; font-weight: 500; line-height: 1.45; }
   @media (orientation: portrait) { body.touch #rotate { display: flex; } }
   /* game states (js/menu.js sets body[data-mode]): the menu hides the player's panels; cards stop the sim and sit over a dimmed picture */
   body[data-mode=menu] #hud, body[data-mode=menu] #buttons, body[data-mode=menu] #help, body[data-mode=menu] #touch, body[data-mode=menu] #msg,
@@ -240,7 +241,8 @@
 <div id="buttons" class="panel"><button id="bPause">Pause</button><button id="bAuto">Auto dig: on</button><button id="bReset" class="off">Start over</button></div>
 <div id="help" class="panel"></div>
 <div id="loading"><img src="icons/app-icon-180-v4.png" alt=""><div id="loadText">Loading the dirt…</div><div id="loadBar"><i></i></div><div id="loadNote">About 7 MB to download.</div><div id="loadStep"></div><div id="loadSlow"></div><div id="loadErr"></div></div>
-<div id="rotate">Turn your phone sideways to play</div>
+<!-- (the hint: the owner 11 Dec, his phone's rotation lock on, the screen stayed on this and read as the game not loading) -->
+<div id="rotate"><div>Turn your phone sideways to play</div><small>Screen won't turn? Rotation lock is on. iPhone: swipe down from the top-right corner and tap the padlock button. Android: turn on Auto-rotate.</small></div>
 <div id="msg"></div>
 <div id="ov"></div>
 <div id="lesson" class="panel" style="display:none"></div>
@@ -283,7 +285,12 @@
   addEventListener('error', function (e) { __showErr('Uncaught: ' + (e.message || e.type) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
+  // (45 s and still on the first step, the game's own files: offer Try again under it, the download going on meanwhile. On
+  // the owner's phone 11 Dec the screen hung there, no logo, no message)
+  setTimeout(function () { if (window.sim || window.__firstErr || (window.__steps && window.__steps.length > 1)) return; var t = document.getElementById('loadSlow'); if (!t || document.getElementById('loadRetry')) return;
+    t.textContent = 'This is taking too long. Tap Try again, or keep waiting.'; var b = document.createElement('button'); b.id = 'loadRetry'; b.textContent = 'Try again'; b.onclick = function () { location.reload(); }; t.parentNode.insertBefore(b, t.nextSibling); }, 45000);
 </script>
-<script type="module" src="./js/main.js?b=099bf739db"></script>
+<!-- (onerror: the game file or one it needs did not download: the loading screen said nothing and hung, the owner's phone 11 Dec) -->
+<script type="module" src="./js/main.js?b=352e68de6e" onerror="__showErr('net', 'a game file did not download')"></script>
 </body>
 </html>
