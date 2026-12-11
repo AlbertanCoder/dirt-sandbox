@@ -1,6 +1,6 @@
 // Builds the dug dirt's surface off the game's own thread (js/bodynets.js does the numbers; js/dirtbody.js sends the
 // points and draws what comes back). The points' and colours' arrays go back with the answer, to be filled again.
-import { bodyBuilder } from './bodynets.js?b=181bbd9fa1';
+import { bodyBuilder } from './bodynets.js?b=099bf739db';
 
 let build = null;
 self.onmessage = (ev) => {

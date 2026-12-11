@@ -421,7 +421,7 @@ export class DirtGrid {
         }
       }
       }
-      const nr = EMPTY();
+      const nr = EMPTY(), nbx = EMPTY(), ST = DirtGrid.stats; let nT = 0;   // (ST: tests only, audit 10 Dec H1-3: what the redraw box is made of)
       if (any) {
         for (let t = 0; t < tHit.length; t++) {
           if (!tHit[t]) continue;
@@ -442,6 +442,7 @@ export class DirtGrid {
               grow(nr, x, z, 1);
               this.moved++;
               const mv = Math.max(Math.abs(dL[i]), Math.abs(dB[i]));
+              if (ST && this.nx >= 400) { ST.chg++; ST.abs += Math.abs(dL[i] + dB[i]); if (mv >= 5e-4) { ST.big++; grow(nbx, x, z, 1); } }
               if (mv > most) most = mv;
               // an edge cell changed: count it against the tile next door, which wakes once that adds up to SLEEP
               const bx = (x & 15) === 0 && x > 0 ? -1 : (x & 15) === 15 && x < nx - 1 ? 1 : 0;
@@ -455,6 +456,7 @@ export class DirtGrid {
           // (a tile where dirt that let go is still running stays awake however little it moves)
           tAwake[t] = tAwake[t] ? (most >= SLEEP || tRun[t] ? 2 : 0) : 2; this.tWall[t] = 1; tRun[t] = 0;
         }
+        if (ST && this.nx >= 400) { for (let t = 0; t < tHit.length; t++) if (tHit[t]) nT++; ST.calls++; ST.tiles += nT; if (nr.x1 >= nr.x0) ST.area += (nr.x1 - nr.x0 + 1) * (nr.z1 - nr.z0 + 1); if (nbx.x1 >= nbx.x0) ST.areaBig += (nbx.x1 - nbx.x0 + 1) * (nbx.z1 - nbx.z0 + 1); }
         grow(this.dirty, nr.x0, nr.z0); grow(this.dirty, nr.x1, nr.z1);
       }
       const out = EMPTY();

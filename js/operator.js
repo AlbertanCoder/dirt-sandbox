@@ -1,6 +1,6 @@
 // Scripted operator for the excavator: aims the teeth with the inverse solver and works the levers through the same
 // flow-limited hydraulics a player gets, so its cycle times are honest.
-import { bucketLowPoint } from './footing.js?b=181bbd9fa1';
+import { bucketLowPoint } from './footing.js?b=099bf739db';
 const wrap = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
 const TEETH = [1.528, 0.04];   // bucket pin -> tooth tips with the bucket's own axes, when the rig does not say (rig.lip: what Excavator.ik aims with)
 
@@ -20,6 +20,10 @@ export class AutoOperator {
     Object.assign(this, { ex, grid, bucket });
     this.dig = opt.dig || { heading: 0, r0: 6.7, r1: 4.6, bite: 0.41 };
     // a face a few buckets wide: lanes side by side (degrees of swing off the dig heading, ~a bucket width apart at the bite)
+    // (fullCurl: the dig as soil (the try-it link) reads the bucket filling as it pulls, bucket.scoopHeld; an operator curls
+    // once it is full. Pulled on to the end of the stroke, it ploughed ~0.9 m3 up to 1 m over the teeth and dropped a third
+    // of it as it curled out: "exploding in the bucket", the owner 11 Dec. The share of capacity that counts as full)
+    this.fullCurl = opt.fullCurl || 0; this.pulledFull = 0;
     this.lanes = opt.lanes || [0, 9, -9]; this.lane = 0; this.digH = this.dig.heading; this.bite = this.dig.bite; this.bites = [];
     this.dump = opt.dump || { heading: 90, r: 5.8, height: 3.3 };
     // how far the bucket is curled while carrying: its mouth rolled back 8 degrees past level (holds best against the
@@ -328,12 +332,22 @@ export class AutoOperator {
         return lv;
       }
     }
-    if ((settled && emptied && this.segT >= (cur.min || 0)) || this.segT > 15) {
+    // (the bucket full part-way through the pull: curl now; the share of the stroke left is how much shallower the next
+    // bite in this lane goes, so the bucket fills at the end of the stroke as it should)
+    const B = this.bucket, full = this.fullCurl > 0 && cur.name === 'pull the arm in' && this.segT > 0.4 && B.fill + (B.scoopHeld || 0) >= this.fullCurl * Math.max(B.cap, B.struck || 0);
+    if (this.fullCurl > 0 && cur.name === 'pull the arm in') this.pullLoad = B.fill + (B.scoopHeld || 0);   // (what this bite gathered, read through the pull: the bite's measure below)
+    if (full) { const D = this.dig, Lp = bucketLowPoint(this.ex), r = Lp ? Math.hypot(Lp[0] - this.ex.pos[0], Lp[2] - this.ex.pos[2]) : D.r1, gone = (D.r0 - r) / Math.max(0.1, D.r0 - D.r1); this.pulledFull = Math.max(0, Math.min(1, 1 - gone)); }
+    if (full || (settled && emptied && this.segT >= (cur.min || 0)) || this.segT > 15) {
       if (cur.name === 'dump') {
-        this.log.push({ pass: this.pass + 1, loadAtLift: this.loadAtLift, loadAtDump: this.loadAtDump, t: this.t, cycle: this.lastCycle, dest: this.dest, lane: this.lane });
+        this.log.push({ pass: this.pass + 1, loadAtLift: this.loadAtLift, loadAtDump: this.loadAtDump, t: this.t, cycle: this.lastCycle, dest: this.dest, lane: this.lane, bite: this.bite, full: this.pulledFull });
         // thin bucket: bite deeper in this lane next time; overfull (loose dirt fell in): shallower (each lane learns its own)
-        const want = this.heaped * 0.97;
-        this.bite = this.bites[this.lane] = Math.max(this.dig.biteMin ?? 0.25, Math.min(this.dig.biteMax ?? 0.65, this.bite * want / Math.max(0.4, this.loadAtLift)));
+        // (the dig as soil: its load counts only once the bucket has curled, and the load at lift read 0 from the 6th pass on,
+        // so every bite went to the deepest and ploughed the most dirt past the bucket late in a dig, the owner's "exploding"
+        // 11 Dec. There: filled before the end of the stroke, shallower by the share left; short of full at the end, deeper;
+        // a quarter at most a pass)
+        const want = this.heaped * 0.97, k = this.fullCurl > 0 ? (this.pulledFull > 0 ? 1 - 0.6 * this.pulledFull : Math.min(1.25, this.fullCurl * (this.bucket.struck || this.heaped) / Math.max(0.2, this.pullLoad || 0))) : want / Math.max(0.4, this.loadAtLift);
+        this.pulledFull = 0; this.pullLoad = 0;
+        this.bite = this.bites[this.lane] = Math.max(this.dig.biteMin ?? 0.25, Math.min(this.dig.biteMax ?? 0.65, this.bite * (this.fullCurl > 0 ? Math.max(0.75, k) : k)));
         this.skipTruck = false; this.waitT = this.holdT = 0;
       }
       this.rose = this.rising = false;
