@@ -13,13 +13,13 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=20570877f2';
-import { GpuGrains } from './grainsgpu.js?b=20570877f2';
-import { GrainTip, GRAINTIP } from './graintip.js?b=20570877f2';
-import { GrainDump } from './graindump.js?b=20570877f2';
-import { groundBlock } from './soilblock.js?b=20570877f2';
-import { SOIL } from './dirt.js?b=20570877f2';
-import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=20570877f2';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=181bbd9fa1';
+import { GpuGrains } from './grainsgpu.js?b=181bbd9fa1';
+import { GrainTip, GRAINTIP } from './graintip.js?b=181bbd9fa1';
+import { GrainDump } from './graindump.js?b=181bbd9fa1';
+import { groundBlock } from './soilblock.js?b=181bbd9fa1';
+import { SOIL } from './dirt.js?b=181bbd9fa1';
+import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=181bbd9fa1';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -296,7 +296,7 @@ export class GrainDig extends GrainDump {
     this.lift = this.game.digLift || 1.7; this.clodShare = 1; this.mass = this.game.digMass || K.mass; this.tint = TINT; this.tintK = this.game.digTintK ?? K.tintK; this.dark = this.game.digDark || K.dark;   // (the dump's dirt, the owner's answer 24: the dump's grains take over from these in the bucket)
     // (in the ground: the block's own grains, not loose dirt lying on it nor grains brought over. js/grainsgpu.js firm())
     g.bank = new Uint8Array(N); for (let i = 0; i < N0; i++) g.bank[i] = this.looseHome[i] ? 0 : 1;
-    this.win = this.window(); this.gg = MPM ? new MpmGrains(this.dev, g, sb, this.win, { moist: m, ...(this.game.mpmCfl ? { cfl: this.game.mpmCfl } : {}), ...(this.game.mpmE ? { E: this.game.mpmE } : {}), ...(this.game.mpmGrip >= 0 ? { grip: this.game.mpmGrip } : {}), ...(this.game.mpmBand > 0 ? { band: this.game.mpmBand } : {}), ...Object.fromEntries((this.game.mpmSet || '').split(',').filter((kv) => kv.includes(':')).map((kv) => [kv.split(':')[0], +kv.split(':')[1]])), solidAt: (x, z, m = 0) => this.F && this.inPit(x, z, -m) ? this.F.y0 + m : this.game.groundAt(x, z) }) : new GpuGrains(this.dev, g, sb, this.win); tm();
+    { const tw = performance.now(); this.win = this.window(); this.sc.winMs = Math.round(performance.now() - tw); if (this.game.winTwice) { const t2 = performance.now(); this.window(); this.sc.winMs += `, again ${(performance.now() - t2).toFixed(1)}`; } } this.gg = MPM ? new MpmGrains(this.dev, g, sb, this.win, { moist: m, ...(this.game.mpmCfl ? { cfl: this.game.mpmCfl } : {}), ...(this.game.mpmE ? { E: this.game.mpmE } : {}), ...(this.game.mpmGrip >= 0 ? { grip: this.game.mpmGrip } : {}), ...(this.game.mpmBand > 0 ? { band: this.game.mpmBand } : {}), ...Object.fromEntries((this.game.mpmSet || '').split(',').filter((kv) => kv.includes(':')).map((kv) => [kv.split(':')[0], +kv.split(':')[1]])), solidAt: (x, z, m = 0) => this.F && this.inPit(x, z, -m) ? this.F.y0 + m : this.game.groundAt(x, z) }) : new GpuGrains(this.dev, g, sb, this.win); tm();
     this.away = away; this.holdAt(bk);
     this.gg.land = GRAINTIP.land; this.gg.landAir = GRAINTIP.air; this.gg.landKeep = GRAINTIP.keep;
     this.gg.wall = this.game.digWall ?? K.wall;   // (the pit's sides are walls to the chip: js/grainsgpu.js groundOut)
@@ -320,7 +320,7 @@ export class GrainDig extends GrainDump {
       if (c.i < 0) { this.game.land(c.x, c.z, c.vol, c.top, c.sand, GRAINTIP.merge * c.r, 0, null); continue; }   // (no room for it: into the ground where it lies)
       const i = c.i; this.vol[i] = c.vol; this.top[i] = c.top; this.sand[i] = c.sand; this.left += c.vol; this.moved[i] = 1; this.done[i] = 0; this.nDone--; this.out++; this.slowT[i] = c.slow; this.cp[i] = c.cp || 0; this.pg[i] = this.gAt(c.x, c.z);
     }
-    this.sc.block = N0; tm(); this.sc.parts = tb.slice(1).map((t, i) => Math.round(t - tb[i])); if (this.log) this.log.push(`block made, ms: ${this.sc.parts.join(' ')}; deep ${deep.toFixed(2)} long ${(F.u1 - F.u0).toFixed(2)} grains ${N0} brought ${carry ? carry.length : 0}`);
+    this.sc.block = N0; if (this.game.onBlock) this.game.onBlock(); tm(); this.sc.parts = tb.slice(1).map((t, i) => Math.round(t - tb[i])); if (this.log) this.log.push(`block made, ms: ${this.sc.parts.join(' ')}; deep ${deep.toFixed(2)} long ${(F.u1 - F.u0).toFixed(2)} grains ${N0} brought ${carry ? carry.length : 0}${this.gg && this.gg.setupMs ? `; chip set-up ms ${this.gg.setupMs.join(' ')}` : ''}; window ms ${this.sc.winMs}${this.sc.winDiff !== undefined ? ` (off the plain one by ${(this.sc.winDiff * 1000).toFixed(3)} mm)` : ''}`);
     return true;
   }
   // THE GROUND AHEAD STAYS FIRM (js/grainsgpu.js firm()): the ground breaks only as far ahead of the bucket as a real
@@ -488,17 +488,38 @@ export class GrainDig extends GrainDump {
   // every slab has a free grain are the block's own (grid.own: the old cut leaves them alone); the held rim and the
   // bottom layer stand for the ground beyond and keep theirs
   slices(grid, g, bu, bv, sy) {
-    const F = this.F, R = F.R, N = g.n, C = 2 * R, key = (ly, a, b) => (ly * 2048 + a + 1024) * 2048 + b + 1024, bins = new Map(), lyOf = new Int16Array(N);
-    let nly = 0;
-    for (let i = 0; i < N; i++) {
-      const ly = lyOf[i] = Math.round((g.y[i] - (F.y0 + R)) / sy); nly = Math.max(nly, ly + 1);
-      const k = key(ly, Math.floor(bu[i] / C), Math.floor(bv[i] / C)); let b = bins.get(k); if (!b) bins.set(k, b = []); b.push(i);
+    const F = this.F, R = F.R, N = g.n, C = 2 * R, lyOf = new Int16Array(N);
+    let nly = 0, near;
+    if (this.game.digFlat !== false) {
+      // (each layer's grains listed by plan cell in flat arrays, cell by cell in the order they were packed: the Map of
+      // arrays this replaced took 9 to 23 ms of the frame the teeth go in, a hitch every bite. Audit 10 Dec, H1-2.
+      // The same grain is picked: the same cells in the same order, the first nearest wins)
+      let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+      for (let i = 0; i < N; i++) { const ly = lyOf[i] = Math.max(0, Math.round((g.y[i] - (F.y0 + R)) / sy)); if (ly + 1 > nly) nly = ly + 1; const a = Math.floor(bu[i] / C), b = Math.floor(bv[i] / C); if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
+      const NA = N ? a1 - a0 + 1 : 1, NB = N ? b1 - b0 + 1 : 1, nc = Math.max(1, nly) * NA * NB, st = new Int32Array(nc + 1), ck = new Int32Array(N), li = new Int32Array(N);
+      for (let i = 0; i < N; i++) { const k = ck[i] = (lyOf[i] * NA + Math.floor(bu[i] / C) - a0) * NB + Math.floor(bv[i] / C) - b0; st[k + 1]++; }
+      for (let k = 0; k < nc; k++) st[k + 1] += st[k];
+      { const cur = st.slice(0, nc); for (let i = 0; i < N; i++) li[cur[ck[i]]++] = i; }
+      near = (ly, u, v) => {
+        const a = Math.floor(u / C) - a0, b = Math.floor(v / C) - b0; let best = (1.25 * R) ** 2, at = -1;
+        if (ly < 0 || ly >= nly) return -1;
+        for (let da = -1; da <= 1; da++) { const aa = a + da; if (aa < 0 || aa >= NA) continue;
+          for (let db = -1; db <= 1; db++) { const bb = b + db; if (bb < 0 || bb >= NB) continue; const k = (ly * NA + aa) * NB + bb;
+            for (let s = st[k], e = st[k + 1]; s < e; s++) { const i = li[s], du = bu[i] - u, dv = bv[i] - v, d = du * du + dv * dv; if (d < best) { best = d; at = i; } } } }
+        return at;
+      };
+    } else {   // (?gdflat=0: as before)
+      const key = (ly, a, b) => (ly * 2048 + a + 1024) * 2048 + b + 1024, bins = new Map();
+      for (let i = 0; i < N; i++) {
+        const ly = lyOf[i] = Math.round((g.y[i] - (F.y0 + R)) / sy); nly = Math.max(nly, ly + 1);
+        const k = key(ly, Math.floor(bu[i] / C), Math.floor(bv[i] / C)); let b = bins.get(k); if (!b) bins.set(k, b = []); b.push(i);
+      }
+      near = (ly, u, v) => {
+        const a = Math.floor(u / C), b = Math.floor(v / C); let best = (1.25 * R) ** 2, at = -1;
+        for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const L = bins.get(key(ly, a + da, b + db)); if (L) for (const i of L) { const d = (bu[i] - u) ** 2 + (bv[i] - v) ** 2; if (d < best) { best = d; at = i; } } }
+        return at;
+      };
     }
-    const near = (ly, u, v) => {
-      const a = Math.floor(u / C), b = Math.floor(v / C); let best = (1.25 * R) ** 2, at = -1;
-      for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const L = bins.get(key(ly, a + da, b + db)); if (L) for (const i of L) { const d = (bu[i] - u) ** 2 + (bv[i] - v) ** 2; if (d < best) { best = d; at = i; } } }
-      return at;
-    };
     this.floorY = F.y0 + R + 0.5 * sy;   // (the top of the bottom layer's slab: nothing of the block's is under it)
     const sCell = [], sH = [], sNext = [], head = new Int32Array(N).fill(-1), ownList = [], h0 = new Map();
     if (!grid.own) grid.own = new Uint8Array(grid.n);
@@ -618,8 +639,21 @@ export class GrainDig extends GrainDump {
   }
   window() {
     const N = Math.round(GRAINDIG.window / GRAINTIP.cell) + 1, D = GRAINTIP.cell, F = this.F, P = this.toW((F.u0 + F.u1) / 2, 0);
+    // (filled by the game's own filler, straight from its grids: 58,000 heights a block, 6 to 22 ms of the frame the teeth
+    // go in. Audit 10 Dec, H1-2. ?gdwin=0: as before. The window stays centred on the block: put on the 10 cm lattice it
+    // moved up to 5 cm, and h0At's nearest point round the pit's rim changed which grains there are buried, the checker)
+    const fast = this.game.groundFill && this.game.digFlat !== false;
     const w = { x0: P[0] - (N - 1) * D / 2, z0: P[1] - (N - 1) * D / 2, D, NX: N, NZ: N, h: new Float32Array(N * N) };
-    this.fill(w); w.h0 = w.h.slice(); return w;
+    if (fast) {
+      this.game.groundFill(w);
+      // (and under the block its pit's floor, as gAt: only the cells round the block's box need the test)
+      const m = GRAINTIP.cell, C4 = [[F.u0 - m, -F.hw - m], [F.u0 - m, F.hw + m], [F.u1 + m, -F.hw - m], [F.u1 + m, F.hw + m]].map(([u, v]) => this.toW(u, v));
+      const i0 = Math.max(0, Math.floor((Math.min(...C4.map((q) => q[0])) - w.x0) / D)), i1 = Math.min(N - 1, Math.ceil((Math.max(...C4.map((q) => q[0])) - w.x0) / D));
+      const j0 = Math.max(0, Math.floor((Math.min(...C4.map((q) => q[1])) - w.z0) / D)), j1 = Math.min(N - 1, Math.ceil((Math.max(...C4.map((q) => q[1])) - w.z0) / D));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (this.inPit(w.x0 + i * D, w.z0 + j * D, m)) w.h[j * N + i] = F.y0;
+    } else this.fill(w);
+    if (fast && this.game.winCheck) { const w2 = { ...w, h: new Float32Array(N * N) }; this.fill(w2); let d = 0; for (let k = 0; k < N * N; k++) d = Math.max(d, Math.abs(w.h[k] - w2.h[k])); this.sc.winDiff = d; }   // (tests, ?gdwincheck=1: the fast window against the plain one)
+    w.h0 = w.h.slice(); return w;
   }
   look(fresh = true) {
     const g = this.g, K = GRAINDIG;

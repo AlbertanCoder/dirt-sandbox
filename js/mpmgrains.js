@@ -426,8 +426,16 @@ export class MpmGrains {
     this.soil(this.moist);
     // the points: box-local, each its cohesion (0.75 to 1.25 of the soil's: cracks find weak places), its number, and
     // the weight of the soil over it already carried (F squeezed upright by it): no settling to count as "moved"
+    const tc = [performance.now()];   // (tests: where the set-up's time goes, ms: points, buffers, bind groups; audit 10 Dec, H1-2)
     const d = new Float32Array(n * 32);
-    const B = 2 * R, tops = new Map(), key = (x, z) => Math.floor(x / B) * 65536 + Math.floor(z / B);
+    // (tops: the highest point over each 2R square, in a flat array over the points' own squares; a Map before, the same
+    // numbers, a few ms of the frame the teeth go in: audit 10 Dec, H1-2)
+    const B = 2 * R; let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (let i = 0; i < n; i++) { const a = Math.floor(cpu.x[i] / B), b = Math.floor(cpu.z[i] / B); if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
+    const TA = n && a1 >= a0 && a1 - a0 < 1e4 ? a1 - a0 + 1 : 0, TB = n && b1 >= b0 && b1 - b0 < 1e4 ? b1 - b0 + 1 : 0;
+    let tops = null, key = null;
+    if (TA && TB && TA * TB <= 4e6) { const T = new Float64Array(TA * TB).fill(NaN); key = (x, z) => (Math.floor(x / B) - a0) * TB + Math.floor(z / B) - b0; tops = { get: (k) => T[k], set: (k, y) => { T[k] = y; } }; }
+    else { tops = new Map(); key = (x, z) => Math.floor(x / B) * 65536 + Math.floor(z / B); }   // (odd points: as before)
     for (let i = 0; i < n; i++) { const k = key(cpu.x[i], cpu.z[i]); if (!(tops.get(k) > cpu.y[i])) tops.set(k, cpu.y[i]); }
     const kk = this.la + 2 * this.mu;
     for (let i = 0; i < n; i++) {
@@ -440,6 +448,7 @@ export class MpmGrains {
       d[b + 25] = Math.exp(e); d[b + 27] = kk * e;
       d[b + 30] = 1; d[b + 31] = this.la * e;
     }
+    tc.push(performance.now());
     const S = GPUBufferUsage.STORAGE, CD = GPUBufferUsage.COPY_DST, CS = GPUBufferUsage.COPY_SRC;
     const buf = (size, usage) => dev.createBuffer({ size: Math.max(16, Math.ceil(size / 16) * 16), usage });
     this.P = buf(n * 128, S | CD | CS); dev.queue.writeBuffer(this.P, 0, d);
@@ -462,6 +471,7 @@ export class MpmGrains {
     this.OUT = buf(n * 16, S | CS); this.read = dev.createBuffer({ size: Math.max(16, n * 16), usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     this.pos = new Float32Array(4 * n); for (let i = 0; i < n; i++) this.pos.set([cpu.x[i], cpu.y[i], cpu.z[i], this.coh0 * (0.75 + 0.5 * ((Math.imul(i + 1, 2654435761) >>> 0) / 4294967296))], 4 * i);
     const bg = (pl, bufs) => dev.createBindGroup({ layout: pl.getBindGroupLayout(0), entries: [this.UB, ...bufs].map((b, i) => ({ binding: i, resource: { buffer: b } })) });
+    tc.push(performance.now());
     const P = mpmPrograms(dev);
     this.pipe = P;
     this.groups = {
@@ -470,6 +480,7 @@ export class MpmGrains {
       GRID: bg(P.GRID, [this.GI, this.GV, this.ST, this.GH, this.SUB]), G2P: bg(P.G2P, [this.P, this.GV, this.ACT]), EMIT: bg(P.EMIT, [this.P, this.OUT]),
     };
     this.angPrev = bk ? bk.ang : 0; this.posPrev = bk ? bk.pos.slice() : [0, 0, 0]; this.yawPrev = bk ? bk.yaw || 0 : 0;
+    tc.push(performance.now()); this.setupMs = tc.slice(1).map((t, k) => Math.round(t - tc[k]));
     this.frames = 0; this.parkQ = []; this.pending = false; this.fresh = false; this.inflight = 0; this.busy = false; this.ms = 0;
   }
   soil(m) {   // the soil's friction and cohesion by the game's moisture
