@@ -167,6 +167,7 @@
   #ov button.opt { background: #5a5045; color: var(--text); } #ov button.opt.on { background: #e0a040; color: #1d160e; }
   #ov button.opt.sel { outline: 3px solid #fff; }
   #ov .set { margin: 10px 0 14px; } #ov .note { font-size: 13px; }
+  #bAuto.locked { opacity: 0.45; }   /* in a job: Auto dig is off (the owner, 10 Dec) */
   #ov .col > .row:last-child { position: sticky; bottom: -20px; margin: 16px 0 -20px; padding: 8px 0 20px; background: rgb(22,19,15); }   /* the last buttons always on screen, computer too (audit 10 Dec, L3: the statement's were cut off) */
   /* jobs: the GPS grade screen (top right, under the buttons) and the job list and statement */
   #gps { top: 62px; right: 12px; width: 220px; padding: 6px 8px; font-size: 12px; }
@@ -283,6 +284,6 @@
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
 </script>
-<script type="module" src="./js/main.js?b=cd9c807009"></script>
+<script type="module" src="./js/main.js?b=7937459c4a"></script>
 </body>
 </html>

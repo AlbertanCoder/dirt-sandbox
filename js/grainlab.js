@@ -3,15 +3,15 @@
 // real physics looks right and runs on a phone before it goes into the game. Drag to turn the view, pinch or wheel
 // to zoom. window.lab drives it from the tests.
 import * as THREE from 'three';
-import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck, TUNE, MOIST, TRUCK, ShellBucket, CARRY_SHELL, DUMP_SHELL } from './grains.js?b=cd9c807009';
-import { groundBlock, holdGround } from './soilblock.js?b=cd9c807009';
-import { Soil2D, digDrag } from './soil2d.js?b=cd9c807009';
-import { bucketProfile } from './dirt.js?b=cd9c807009';
-import { GRAINTIP } from './graintip.js?b=cd9c807009';
-import { makeRestSkin } from './grainlook.js?b=cd9c807009';
-import { dirtSurface, loadSoils } from './dirtlook.js?b=cd9c807009';
-import { makeDust } from './smoke.js?b=cd9c807009';
-import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=cd9c807009';
+import { Grains, makeBucket, dumpPose, loadBucket, TruckBox, loadTruck, TUNE, MOIST, TRUCK, ShellBucket, CARRY_SHELL, DUMP_SHELL } from './grains.js?b=7937459c4a';
+import { groundBlock, holdGround } from './soilblock.js?b=7937459c4a';
+import { Soil2D, digDrag } from './soil2d.js?b=7937459c4a';
+import { bucketProfile } from './dirt.js?b=7937459c4a';
+import { GRAINTIP } from './graintip.js?b=7937459c4a';
+import { makeRestSkin } from './grainlook.js?b=7937459c4a';
+import { dirtSurface, loadSoils } from './dirtlook.js?b=7937459c4a';
+import { makeDust } from './smoke.js?b=7937459c4a';
+import { gpuDevice, GpuGrains, GPU_TUNE } from './grainsgpu.js?b=7937459c4a';
 if (new URLSearchParams(location.search).has('ease')) GPU_TUNE.ease = new URLSearchParams(location.search).get('ease');
 for (const [k, q] of [['mu', 'gmu'], ['relax', 'relax'], ['iters', 'giters'], ['sub', 'gsub'], ['onePass', 'onepass'], ['dbg', 'dbg'], ['sleepK', 'sleepk'], ['pmu', 'pmu'], ['muAll', 'muall'], ['sep', 'sep']]) if (new URLSearchParams(location.search).has(q)) GPU_TUNE[k] = +new URLSearchParams(location.search).get(q);
 

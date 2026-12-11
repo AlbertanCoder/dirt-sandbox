@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=cd9c807009';
-import { DemoCam } from './democam.js?b=cd9c807009';
-import { Lesson } from './lesson.js?b=cd9c807009';
-import { JOBS, RATES } from './job.js?b=cd9c807009';
+import { SOIL } from './dirt.js?b=7937459c4a';
+import { DemoCam } from './democam.js?b=7937459c4a';
+import { Lesson } from './lesson.js?b=7937459c4a';
+import { JOBS, RATES } from './job.js?b=7937459c4a';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
@@ -75,6 +75,8 @@ export class Menu {
   }
   boot() {
     window.sim.menu = this;   // test hook
+    // a job in progress kept on this device (js/jobsave.js): the main menu offers to carry on with it (audit 10 Dec, H6-1)
+    if (this.a.loadJob) this.a.loadJob().then((s) => { this.saved = s && s.v === 1 && JOBS.some((j) => j.id === s.id) ? s : null; if (this.saved && this.screen === 'main') this.show('main', true); });
     if (this.a.input.events) this.a.input.events.length = 0;   // keys pressed while it loaded are dropped, not played (audit 10 Dec, H7-9)
     this.applySettings();
     if (this.direct) { this.kind = 'free'; this.setMode('playing'); return; }
@@ -95,6 +97,7 @@ export class Menu {
   // a fresh run: ground and yard back to new, clock at zero, out of the cab, digging mode, camera to the overview, truck home
   startRun(kind) {
     const a = this.a;
+    if (this.kind === 'job' && !this.carrying && this.mode !== 'loading' && a.clearJob) { a.clearJob(); this.saved = null; }   // (a job left or started over: its save goes)
     a.endJob(); this.jobEnd = null;   // a new run leaves any job unfinished and unpaid
     a.setCab(false); a.input.drive = false; a.input.keys.clear();
     if (a.input.touch && a.input.touch.bCab) a.input.touch.bCab.classList.add('off');
@@ -148,6 +151,7 @@ export class Menu {
   // the player says the job is done: the builder checks the floor and pays (the statement), the company books it
   finishJob() {
     if (this.kind !== 'job' || !this.a.jobs.on) return;
+    if (this.a.clearJob) this.a.clearJob();   // (a finished job is not carried on after a reload)
     this.jobEnd = this.a.finishJob(); this.setMode('ended');
   }
 
@@ -230,7 +234,8 @@ export class Menu {
     else if (k === 'menu') this.startRun('menu');
     else if (k === 'jobs' && this.mode !== 'menu') { this.startRun('menu'); this.show('jobs'); }   // from a statement: back to the job list
     else if (k === 'howto' || k === 'settings' || k === 'jobs' || k === 'main') this.show(k);
-    else if (k === 'job') { this.jobId = v; this.startRun('job'); }
+    else if (k === 'job') { if (this.a.clearJob) this.a.clearJob(); this.saved = null; this.jobId = v; this.startRun('job'); }   // (a new job: an old saved one goes)
+    else if (k === 'carry' && this.saved) { const s = this.saved; this.saved = null; this.jobId = s.id; this.hire = s.trucks; this.carrying = true; this.startRun('job'); this.carrying = false; if (!this.a.restoreJob(s)) this.a.clearJob(); }
     else if (k === 'trucks') { this.hire = Math.max(1, Math.min(3, +v || 1)); this.show('jobs', true); }   // (keeps the place: audit 10 Dec, H7-5)   // how many rock trucks the next job hires
     else if (k === 'finish') this.finishJob();
     else if (k === 'dev') { this.howDev = v; this.show('howto', true); }
@@ -285,6 +290,7 @@ export class Menu {
   page_main() {
     return `<div class="col"><div class="title"><img src="icons/app-icon-180-v4.png" alt=""><div><h2>Dirt Sandbox</h2><p>Dig it like the real thing.</p></div></div>
       <div class="list">
+      ${this.saved ? `<button class="big" data-act="carry">Carry on with the job<small>${esc(this.saved.name || 'Your job')}, ${(this.saved.run.t / 3600).toFixed(1)} h in</small></button>` : ''}
       <button class="big" data-act="free">Free dig<small>Your machine, your hole, no clock</small></button>
       <button class="big" data-act="jobs">Jobs<small>Dig a basement to grade and get paid</small></button>
       <button class="big" data-act="demo">Watch demo<small>The operator digs, the truck hauls</small></button>

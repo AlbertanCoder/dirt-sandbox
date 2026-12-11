@@ -5,10 +5,10 @@
 // as the truck tip's do. One pool of grains on the chip for the whole dig: a grain is placed when the cut makes it and
 // put away (parked) when it merges; slots come back for new grains a frame after they are parked.
 // Drawn as the dump: one torn mass of medium-brown dirt (the owner's answer 24, 6 Dec: the scoop uses the same dirt).
-import { Grains, MOIST } from './grains.js?b=cd9c807009';
-import { GpuGrains } from './grainsgpu.js?b=cd9c807009';
-import { GRAINTIP } from './graintip.js?b=cd9c807009';
-import { GrainDump } from './graindump.js?b=cd9c807009';
+import { Grains, MOIST } from './grains.js?b=7937459c4a';
+import { GpuGrains } from './grainsgpu.js?b=7937459c4a';
+import { GRAINTIP } from './graintip.js?b=7937459c4a';
+import { GrainDump } from './graindump.js?b=7937459c4a';
 
 // pool: grains on the chip at once (computer, phone); window: the ground the chip sees round the bucket (m); up: how far
 // the bucket's mouth faces up (-1 down to 1 up) once what it holds is its load; carry: loose m3 the scoop may hold back

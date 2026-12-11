@@ -12,8 +12,8 @@
 //   was left out, a crumb on its own). The mesh is in whatever
 //   frame the points were given in (set its matrix for another).
 //   opt.D: the cell (m); opt.K, opt.S: js/bodynets.js; opt.soil: loadSoils(); opt.worker: false to build on this thread
-import { dirtSurface } from './dirtlook.js?b=cd9c807009';
-import { bodyBuilder } from './bodynets.js?b=cd9c807009';
+import { dirtSurface } from './dirtlook.js?b=7937459c4a';
+import { bodyBuilder } from './bodynets.js?b=7937459c4a';
 
 export function makeDirtBody(THREE, scene, opt = {}) {
   const maxV = opt.maxVerts || 200000, bopt = { D: opt.D, K: opt.K, S: opt.S, RA: opt.RA, mode: opt.mode, near: opt.near, crust: opt.crust, maxCells: opt.maxCells, maxVerts: maxV };

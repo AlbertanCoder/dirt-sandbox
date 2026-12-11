@@ -13,13 +13,13 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=cd9c807009';
-import { GpuGrains } from './grainsgpu.js?b=cd9c807009';
-import { GrainTip, GRAINTIP } from './graintip.js?b=cd9c807009';
-import { GrainDump } from './graindump.js?b=cd9c807009';
-import { groundBlock } from './soilblock.js?b=cd9c807009';
-import { SOIL } from './dirt.js?b=cd9c807009';
-import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=cd9c807009';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=7937459c4a';
+import { GpuGrains } from './grainsgpu.js?b=7937459c4a';
+import { GrainTip, GRAINTIP } from './graintip.js?b=7937459c4a';
+import { GrainDump } from './graindump.js?b=7937459c4a';
+import { groundBlock } from './soilblock.js?b=7937459c4a';
+import { SOIL } from './dirt.js?b=7937459c4a';
+import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=7937459c4a';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -689,8 +689,10 @@ export class GrainDig extends GrainDump {
     this.finish(); this.sc.moves = (this.sc.moves || 0) + 1;
     const t2 = performance.now();
     if (this.begin(bk, carry, away)) { this.inBox = ib; bk.scoopHeld = ib; }   // (the readout's load does not blink)
-    if (this.log) this.log.push(`recentre ms: merge ${(t1 - t0).toFixed(0)} finish ${(t2 - t1).toFixed(0)} begin ${(performance.now() - t2).toFixed(0)}; carried ${nc}, merged ${m}`);
     else for (const c of carry) this.game.land(c.x, c.z, c.vol, c.top, c.sand, GRAINTIP.merge * c.r, 0, null);   // (no block there, off the pad: it lands)
+    // (the timing line below once sat between the if and its else: every block change then also landed what the bucket
+    // carried, dirt made twice, live on the try-it link for a few hours in green-133. check_grain_dig's books guard it)
+    if (this.log) this.log.push(`recentre ms: merge ${(t1 - t0).toFixed(0)} finish ${(t2 - t1).toFixed(0)} begin ${(performance.now() - t2).toFixed(0)}; carried ${nc}, merged ${m}`);
     return m;
   }
   flush() {
