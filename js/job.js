@@ -106,13 +106,16 @@ export function measureFloor(grid, site) {
   const r = Math.hypot(hl, hw);
   const cx0 = Math.max(0, Math.floor((site.cx - r - grid.x0) / grid.dx)), cx1 = Math.min(grid.nx - 1, Math.ceil((site.cx + r - grid.x0) / grid.dx));
   const cz0 = Math.max(0, Math.floor((site.cz - r - grid.z0) / grid.dx)), cz1 = Math.min(grid.nz - 1, Math.ceil((site.cz + r - grid.z0) / grid.dx));
-  const m = { cells: 0, onGrade: 0, high: 0, deep: 0, dirty: 0, toDig: 0, overDig: 0, worstDeep: 0, outside: 0 };
+  const m = { cells: 0, onGrade: 0, high: 0, deep: 0, dirty: 0, toDig: 0, overDig: 0, worstDeep: 0, outside: 0, topDug: 0, clayDug: 0 };
+  const TD = site.topsoilDepth ?? 0.30;   // (js/dirt.js SOIL.topsoilDepth)
   for (let iz = cz0; iz <= cz1; iz++) for (let ix = cx0; ix <= cx1; ix++) {
     const x = grid.x0 + ix * grid.dx - site.cx, z = grid.z0 + iz * grid.dx - site.cz;
     const u = x * c + z * s, v = -x * s + z * c;
     if (Math.abs(u) > hl || Math.abs(v) > hw) continue;
     const i = iz * grid.nx + ix, bank = grid.bank[i], surf = bank + grid.loose[i];
     m.cells++;
+    // what has come out of this cell so far, topsoil then clay (the piles are only charged for dirt that was dug: audit 10 Dec, H6-2)
+    if (grid.orig) { const out = Math.max(0, grid.orig[i] - bank); m.topDug += Math.min(TD, out) * grid.A; m.clayDug += Math.max(0, out - TD) * grid.A; }
     if (bank < g - TOL) { m.deep++; m.overDig += (g - bank) * grid.A; m.worstDeep = Math.max(m.worstDeep, g - bank); }
     else if (surf > g + TOL) { m.high++; m.toDig += (surf - g) * grid.A; }
     else { m.onGrade++; if (grid.loose[i] > 0.03) m.dirty++; }
@@ -172,15 +175,17 @@ export function statement(run, floor, loads, piles = null) {
   const rows = [];
   rows.push({ what: 'Contract price', note: `basement, ${job.house[0]} by ${job.house[1]} m, ${job.depth} m deep`, amount: job.price });
   if (done < 1) rows.push({ what: 'Held back: floor not finished', note: `${Math.round(floor.share * 100)}% of the floor on grade`, amount: -money(job.price * (1 - done)) });
-  rows.push({ what: 'Excavator and operator', note: `${h.toFixed(1)} h at $${RATES.excavator}`, amount: -money(h * RATES.excavator) });
+  rows.push({ what: 'Excavator and operator', note: `${h.toFixed(2)} h at $${RATES.excavator}`, amount: -money(h * RATES.excavator) });
   const nt = run.trucks || 1;   // every truck hired is on hire the whole job
-  rows.push({ what: nt > 1 ? `${nt} rock trucks and drivers` : 'Rock truck and driver', note: `${nt > 1 ? `${nt} × ` : ''}${h.toFixed(1)} h at $${RATES.truck}`, amount: -money(nt * h * RATES.truck) });
+  rows.push({ what: nt > 1 ? `${nt} rock trucks and drivers` : 'Rock truck and driver', note: `${nt > 1 ? `${nt} × ` : ''}${h.toFixed(2)} h at $${RATES.truck}`, amount: -money(nt * h * RATES.truck) });
   rows.push({ what: 'Fuel', note: `${Math.round(run.exL + run.trL)} L at $${RATES.fuel.toFixed(2)}`, amount: -money((run.exL + run.trL) * RATES.fuel) });
   rows.push({ what: 'Dump fees', note: `${loads} load${loads === 1 ? '' : 's'} at $${RATES.dump}`, amount: -money(loads * RATES.dump) });
   rows.push({ what: 'Site costs', note: 'machine moved in and out, the locate, the site toilet', amount: -job.site });
   if (floor.overDig > 0.05) rows.push({ what: 'Gravel under the footings', note: `${floor.overDig.toFixed(1)} m³ dug too deep`, amount: -money(floor.overDig * RATES.gravel) });
   if (piles) {   // the piles (pileCheck): topsoil not kept is bought back, clay in its pile sorted out, backfill short trucked in
-    const lost = Math.max(0, piles.need.topsoil - piles.top), short = Math.max(0, piles.need.backfill - piles.fill);
+    // (only dirt that was dug can be lost: a job finished early was charged for the whole plan's topsoil and backfill. Audit 10 Dec, H6-2)
+    const topOut = floor.topDug ?? piles.need.topsoil, clayOut = floor.clayDug ?? piles.need.backfill;
+    const lost = Math.max(0, Math.min(piles.need.topsoil, topOut) - piles.top), short = Math.max(0, Math.min(piles.need.backfill, clayOut) - piles.fill);
     if (lost > 0.5) rows.push({ what: 'Topsoil bought back', note: `${lost.toFixed(0)} of ${piles.need.topsoil.toFixed(0)} m³ not in the topsoil pile`, amount: -money(lost * RATES.topsoil) });
     if (piles.clayInTop > 0.5) rows.push({ what: 'Clay sorted out of the topsoil', note: `${piles.clayInTop.toFixed(0)} m³, ${Math.round(piles.clayShare * 100)}% of that pile`, amount: -money(piles.clayInTop * RATES.sort) });
     if (short > 0.5) rows.push({ what: 'Backfill trucked back in', note: `${short.toFixed(0)} of ${piles.need.backfill.toFixed(0)} m³ not kept`, amount: -money(short * RATES.fill) });

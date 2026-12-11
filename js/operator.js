@@ -1,6 +1,6 @@
 // Scripted operator for the excavator: aims the teeth with the inverse solver and works the levers through the same
 // flow-limited hydraulics a player gets, so its cycle times are honest.
-import { bucketLowPoint } from './footing.js?b=2c0ede4062';
+import { bucketLowPoint } from './footing.js?b=cd9c807009';
 const wrap = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
 const TEETH = [1.528, 0.04];   // bucket pin -> tooth tips with the bucket's own axes, when the rig does not say (rig.lip: what Excavator.ik aims with)
 
@@ -41,8 +41,8 @@ export class AutoOperator {
     this.log = []; this.biteAt = null; this.lastCycle = null; this.target = null;
     this.truck = opt.truck || null; this.onHonk = null; this.dest = 'pile'; this.destPose = null;
     // (the owner 10 Dec: the first bucket went on the side pile while the truck drove in, "I don't know what that's about"; his
-    // pick: wait for the truck. The bite starts once it backs in; a bucket full before it is loading is held up over the
-    // cut, 25 s at most. opt.waitTruck false, ?opwait=0: the old way)
+    // pick: wait for the truck. It digs at once; a bucket full before the truck is loading is held up over the
+    // cut, 40 s at most (it digs ahead, audit 10 Dec). opt.waitTruck false, ?opwait=0: the old way)
     this.waitTruck = opt.waitTruck ?? true; this.waitT = 0; this.holdT = 0;
     this.called = false; this.stopHonked = false; this.goHonked = false; this.truckWas = null;
     this.placeN = 0; this.bumps0 = this.truck ? this.truck.bumps : 0;
@@ -84,7 +84,7 @@ export class AutoOperator {
       const W = T.lowSpot(ok);
       if (W && T.room >= T.p.fullRoom) { this.dest = 'truck'; this.destPose = this.overBox(W); return; }
     }
-    if (this.waitTruck && !this.skipTruck && this.holdT < 25 && this.truckNear()) {
+    if (this.waitTruck && !this.skipTruck && this.holdT < 40 && this.truckNear()) {
       const D = this.dig, y = Math.max(this.groundAt(D.r1, this.digH), this.g0 ?? -1e9) + 1.6;
       this.dest = 'wait'; this.destPose = { swing: this.digH, r: D.r1 - 0.4, carry: [D.r1 - 0.4, y], tip: [D.r1 - 0.1, y + 0.4] }; return;
     }
@@ -320,10 +320,11 @@ export class AutoOperator {
     }
     // (waiting for the truck: over the cut with the bucket open until it backs in; full and held up until it is loading)
     if (this.waitTruck && !this.skipTruck) {
-      if (this.seg === 0 && this.waitT < 40 && this.truckNear(true)) { this.waitT += dt; this.phase = 'waiting for the truck'; return lv; }
+      // (no standing at the cut with the bucket open while the truck drives in: the game opened on ~10 s of a still picture.
+      // It digs ahead and holds the full bucket up over the cut until the truck is in, as an operator does. Audit 10 Dec, H5-1)
       if (this.dest === 'wait') {
         this.holdT += dt;
-        if (!this.truckNear() || this.holdT >= 25) { this.target = S[this.seg].go(); this.phase = this.segments()[this.seg].name; this.segT = 0; }
+        if (!this.truckNear() || this.holdT >= 40) { this.target = S[this.seg].go(); this.phase = this.segments()[this.seg].name; this.segT = 0; }
         return lv;
       }
     }

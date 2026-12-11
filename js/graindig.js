@@ -13,13 +13,13 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=2c0ede4062';
-import { GpuGrains } from './grainsgpu.js?b=2c0ede4062';
-import { GrainTip, GRAINTIP } from './graintip.js?b=2c0ede4062';
-import { GrainDump } from './graindump.js?b=2c0ede4062';
-import { groundBlock } from './soilblock.js?b=2c0ede4062';
-import { SOIL } from './dirt.js?b=2c0ede4062';
-import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=2c0ede4062';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=cd9c807009';
+import { GpuGrains } from './grainsgpu.js?b=cd9c807009';
+import { GrainTip, GRAINTIP } from './graintip.js?b=cd9c807009';
+import { GrainDump } from './graindump.js?b=cd9c807009';
+import { groundBlock } from './soilblock.js?b=cd9c807009';
+import { SOIL } from './dirt.js?b=cd9c807009';
+import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=cd9c807009';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -681,11 +681,15 @@ export class GrainDig extends GrainDump {
       carry.push({ x, y, z, r: g.r[i], vol: this.vol[i], top: this.top[i], sand: this.sand[i], st: this.shareTop[i], ss: this.shareSand[i], slow: this.slowT[i], cp: this.cp[i], i: -1 });
       this.left -= this.vol[i]; this.done[i] = 1; this.nDone++; this.out--;
     }
+    const t0 = performance.now(), nc = carry.length;   // (tests: where a block change's time goes; audit 10 Dec, H1-1)
     this.all = true; const m = GrainTip.prototype.look.call(this, false); this.all = false;   // (the rest: into the ground where it lies)
+    const t1 = performance.now();
     // (at the edge of what is brought over, the ground has just risen with its neighbours' dirt: on top of it, not in it)
     for (const c of carry) { const gy = this.game.groundAt(c.x, c.z); if (c.y - c.r < gy - 0.3 * c.r) c.y = gy + 0.7 * c.r; }
     this.finish(); this.sc.moves = (this.sc.moves || 0) + 1;
+    const t2 = performance.now();
     if (this.begin(bk, carry, away)) { this.inBox = ib; bk.scoopHeld = ib; }   // (the readout's load does not blink)
+    if (this.log) this.log.push(`recentre ms: merge ${(t1 - t0).toFixed(0)} finish ${(t2 - t1).toFixed(0)} begin ${(performance.now() - t2).toFixed(0)}; carried ${nc}, merged ${m}`);
     else for (const c of carry) this.game.land(c.x, c.z, c.vol, c.top, c.sand, GRAINTIP.merge * c.r, 0, null);   // (no block there, off the pad: it lands)
     return m;
   }

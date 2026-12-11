@@ -7,6 +7,14 @@ export class Sounds {
     const start = () => this.start();
     addEventListener('keydown', start, { once: true });
     addEventListener('pointerdown', start, { once: true });
+    // an iPhone counts only the finger lifting (touchend, click) as the go-ahead for sound: a context made on the touch
+    // going down stays suspended, and the game could be silent for good. Resume on each lift until it runs (audit 10 Dec, H7-2)
+    const wake = () => {
+      if (!this.ctx) this.start();
+      if (this.ctx && this.ctx.state !== 'running' && !document.hidden && this.ctx.resume) this.ctx.resume().catch(() => {});
+      if (this.ctx && this.ctx.state === 'running') for (const ev of ['pointerup', 'touchend', 'click', 'keyup']) removeEventListener(ev, wake, true);
+    };
+    for (const ev of ['pointerup', 'touchend', 'click', 'keyup']) addEventListener(ev, wake, true);
     // tab hidden / app switched away: animation frames stop, so the last beeper level would stay on. Silence it and pause sound.
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;

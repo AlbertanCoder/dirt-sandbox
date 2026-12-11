@@ -31,6 +31,9 @@ export class Controls {
     addEventListener('gamepadconnected', (e) => { if (!e.gamepad || e.gamepad.mapping === 'standard') this.events.push('padOn'); });
     addEventListener('gamepaddisconnected', () => this.events.push('padOff'));
   }
+  // the pad's buttons as they are now, so one held while a menu or card was up must be let go before it counts (play starts
+  // in the same frame the menu's A press closed the card: that A used to honk, B to switch the camera. Audit 10 Dec, H7-1)
+  syncPad() { const gp = this.pickPad(); if (gp) gp.buttons.forEach((b, i) => { this.pads[i] = !!(b && b.pressed); }); this.hold = {}; this.backT = 0; this.backDone = !!(gp && gp.buttons[8] && gp.buttons[8].pressed); }
   k(...codes) { return codes.some((c) => this.keys.has(c)) ? 1 : 0; }
   toggleDrive() { this.drive = !this.drive; this.events.push('mode'); }
   togglePattern() { this.pattern = this.pattern === 'ISO' ? 'SAE' : 'ISO'; this.events.push('pattern'); }

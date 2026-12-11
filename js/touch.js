@@ -83,7 +83,14 @@ export class TouchUI {
     this.L = stick('stickL'); this.R = stick('stickR');
     const mid = document.createElement('div'); mid.id = 'midRow';
     const drive = document.createElement('div'); drive.id = 'driveBtn';
-    drive.addEventListener('pointerdown', (e) => { e.preventDefault(); controls.toggleDrive(); this.labels(); });
+    // a tap on Dig picks Dig, on Drive picks Drive (was: any tap flipped it, so tapping the lit Dig switched to driving;
+    // audit 10 Dec, H2-4); a tap on the caption still flips it
+    drive.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const seg = e.target.closest && e.target.closest('.seg'), want = seg ? seg.textContent.trim() === 'Drive' : !controls.drive;
+      if (want !== controls.drive) controls.toggleDrive();
+      this.labels();
+    });
     this.bDrive = drive; mid.append(drive);
     // the two foot pedals, side by side as on a cab floor (a held pedal lights up; no words over them: the owner, 5 Dec)
     const peds = document.createElement('div'); peds.id = 'pedals';

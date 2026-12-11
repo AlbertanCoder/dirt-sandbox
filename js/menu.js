@@ -6,10 +6,10 @@
 //   paused  : a card is up (pause, start-over question, take-over question); the sim stands still
 //   ended   : the demo's end card, or a job's statement; the sim stands still
 //   (a job is kind 'job': the player's dig on a staked site, judged and paid when they finish it; js/job.js)
-import { SOIL } from './dirt.js?b=2c0ede4062';
-import { DemoCam } from './democam.js?b=2c0ede4062';
-import { Lesson } from './lesson.js?b=2c0ede4062';
-import { JOBS, RATES } from './job.js?b=2c0ede4062';
+import { SOIL } from './dirt.js?b=cd9c807009';
+import { DemoCam } from './democam.js?b=cd9c807009';
+import { Lesson } from './lesson.js?b=cd9c807009';
+import { JOBS, RATES } from './job.js?b=cd9c807009';
 
 const SAVE_KEY = 'dirtsandbox.v1';
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
@@ -71,10 +71,11 @@ export class Menu {
     if (this.mode === 'playing' || this.mode === 'demo') { this.under = this.mode; this.back = 'resume'; }
     else if (this.mode === 'paused') this.back = 'pause';
     else return;
-    this.setMode('paused'); this.show('confirm');
+    this.ask = 'over'; this.setMode('paused'); this.show('confirm');
   }
   boot() {
     window.sim.menu = this;   // test hook
+    if (this.a.input.events) this.a.input.events.length = 0;   // keys pressed while it loaded are dropped, not played (audit 10 Dec, H7-9)
     this.applySettings();
     if (this.direct) { this.kind = 'free'; this.setMode('playing'); return; }
     this.startRun('menu');
@@ -84,7 +85,8 @@ export class Menu {
   setMode(m) {
     this.mode = m; document.body.dataset.mode = m;
     const a = this.a, show = m === 'menu' || m === 'demo' || m === 'ended' || (m === 'paused' && this.under === 'demo');
-    a.input.enabled = m === 'playing' || m === 'demo';
+    const was = a.input.enabled; a.input.enabled = m === 'playing' || m === 'demo';
+    if (a.input.enabled && !was && a.input.syncPad) a.input.syncPad();   // a pad button already down (A that chose Resume) is not a press in play (audit 10 Dec, H7-1)
     if (!a.input.enabled) a.input.keys.clear();
     a.controls.enabled = !show && !a.cab();
     if (m !== 'paused') this.show(m === 'menu' ? 'main' : m === 'ended' ? 'end' : '');
@@ -120,6 +122,9 @@ export class Menu {
   takeOverNow() {   // the demo's site is kept as it is; the levers are the player's
     const a = this.a;
     a.setAuto(false); a.setCab(false); this.kind = 'free'; this.spd = 1; this.under = 'playing';
+    // the trucks haul their loads away as in Free dig: the demo's yard filled its six spots and the truck then parked for
+    // good, 'dump yard full' (the yard's piles stay as they are; ?yard keeps the yard. Audit 10 Dec, H7-3)
+    if (!a.Q.has('yard')) for (const t of a.fleet ? a.fleet.trucks : [a.truck]) if (t) t.yardMode = false;
     this.setMode('playing'); a.view('overview');
   }
   nextSpeed() {
@@ -226,14 +231,16 @@ export class Menu {
     else if (k === 'jobs' && this.mode !== 'menu') { this.startRun('menu'); this.show('jobs'); }   // from a statement: back to the job list
     else if (k === 'howto' || k === 'settings' || k === 'jobs' || k === 'main') this.show(k);
     else if (k === 'job') { this.jobId = v; this.startRun('job'); }
-    else if (k === 'trucks') { this.hire = Math.max(1, Math.min(3, +v || 1)); this.show('jobs'); }   // how many rock trucks the next job hires
+    else if (k === 'trucks') { this.hire = Math.max(1, Math.min(3, +v || 1)); this.show('jobs', true); }   // (keeps the place: audit 10 Dec, H7-5)   // how many rock trucks the next job hires
     else if (k === 'finish') this.finishJob();
     else if (k === 'dev') { this.howDev = v; this.show('howto', true); }
     else if (k === 'resume') this.resume();
-    else if (k === 'over') { this.back = 'pause'; this.show('confirm'); }
+    else if (k === 'over') { this.ask = 'over'; this.back = 'pause'; this.show('confirm'); }
+    // in a job, Finish and Main menu ask first: one stray tap ended hours of work (audit 10 Dec, H6-6 and H7-6)
+    else if (k === 'ask' && (v === 'finish' || v === 'menu')) { this.ask = v; this.back = 'pause'; this.show('confirm'); }
     else if (k === 'pattern') { this.settings.pattern = this.settings.pattern === 'ISO' ? 'SAE' : 'ISO'; this.applySettings(); this.store(); this.show('pause', true); }
     else if (k === 'full') { if (this.a.input.touch) this.a.input.touch.fullScreen(); this.resume(); }
-    else if (k === 'yes') this.startRun(this.under === 'demo' ? 'demo' : this.kind);
+    else if (k === 'yes') { const q = this.ask; this.ask = 'over'; if (q === 'finish') this.finishJob(); else if (q === 'menu') this.startRun('menu'); else this.startRun(this.under === 'demo' ? 'demo' : this.kind); }
     else if (k === 'no') { if (this.back === 'pause') this.show('pause'); else this.resume(); }
     else if (k === 'take') this.takeOverNow();
     else if (k === 'lesson') this.startLesson();
@@ -241,7 +248,7 @@ export class Menu {
     else if (k === 'set') {
       const [name, val] = v.split('=');
       if (name === 'pattern') { this.settings.pattern = val; this.applySettings(); }
-      if (name === 'sound') this.settings.sound = val === 'on';
+      if (name === 'sound') this.settings.sound = val === 'true' || val === 'on';   // (the buttons send true / false: 'on' only turned it off for good. Audit 10 Dec, L1)
       if (name === 'speed') this.settings.speed = +val;
       if (name === 'moist' && ['dry', 'damp', 'wet'].includes(val)) this.settings.moist = val;
       this.store(); this.show('settings', true);
@@ -261,8 +268,11 @@ export class Menu {
     if (!keepSel) this.sel = 0;
     if (screen !== 'howto') this.howDev = null;
     const html = screen ? this[`page_${screen}`]() : '';
+    const col = this.ov.querySelector('.col'), top = keepSel && col && this.ov.dataset.was === screen ? col.scrollTop : 0;   // the same page redrawn keeps its scroll
+    this.ov.dataset.was = screen;
     this.ov.className = screen ? `on ${screen === 'main' || screen === 'howto' || screen === 'settings' || screen === 'jobs' ? 'side' : 'card'} s-${screen}` : '';
     this.ov.innerHTML = html;
+    if (top) { const c2 = this.ov.querySelector('.col'); if (c2) c2.scrollTop = top; }
     const n = this.buttons().length; if (this.sel >= n) this.sel = 0;
     if (screen === 'confirm' && !keepSel) this.sel = 0;   // "No" is first: a stray Enter changes nothing
     this.mark();
@@ -283,33 +293,40 @@ export class Menu {
   }
   page_jobs() {
     const co = this.a.jobs.company, d = co.d, star = (n) => '\u2605'.repeat(n) + '\u2606'.repeat(3 - n);
+    // (a phone on its side: the job card is taller than the screen and Start this job sat below the fold; with one job open
+    // its truck choice and Start go in the pinned row with Back, always on screen. Audit 10 Dec, L2)
+    const open = JOBS.filter((j) => co.open(j.id)), pin = open.length === 1 ? open[0] : null;
+    const picks = (j) => `<div class="row" style="justify-content:flex-start;gap:6px">${[1, 2, 3].map((n) => `<button class="mid" style="min-width:5.5em${(this.hire || 1) === n ? ';outline:3px solid #fff' : ';opacity:.6'}" data-act="trucks:${n}">${n} truck${n > 1 ? 's' : ''}</button>`).join('')}</div>
+        ${co.open(j.id) ? `<button class="mid" data-act="job:${j.id}">Start this job</button>` : '<p class="note">Opens when the job before it is done.</p>'}`;
     const cards = JOBS.map((j) => `<div class="job"><b>${esc(j.name)}</b><p>${esc(j.brief)}</p>
         <div class="kv"><span>Contract</span><b>${money(j.price)}</b></div><div class="kv"><span>Schedule</span><b>${j.hours} hours</b></div>
         <div class="kv"><span>Your best</span><b class="stars">${star(d.best[j.id] || 0)}</b></div>
         <p class="note">Rock trucks to hire, $${RATES.truck} an hour each for the whole job. The dump is 8 minutes away and back: one truck keeps you waiting, three keep you loading.</p>
-        <div class="row" style="justify-content:flex-start;gap:6px">${[1, 2, 3].map((n) => `<button class="mid" style="min-width:5.5em${(this.hire || 1) === n ? ';outline:3px solid #fff' : ';opacity:.6'}" data-act="trucks:${n}">${n} truck${n > 1 ? 's' : ''}</button>`).join('')}</div>
-        ${co.open(j.id) ? `<button class="mid" data-act="job:${j.id}">Start this job</button>` : '<p class="note">Opens when the job before it is done.</p>'}</div>`).join('');
+        ${j === pin ? '' : picks(j)}</div>`).join('');
     return `<div class="col"><h3>Jobs</h3>
       <div class="kv"><span>Company balance</span><b>${money(d.balance)}</b></div>
       ${d.loan > 0 ? `<div class="kv"><span>Owed to the bank</span><b>${money(d.loan)}</b></div>` : ''}
       ${d.folds ? `<p class="note">The company has folded ${d.folds === 1 ? 'once' : `${d.folds} times`}.</p>` : ''}
       ${cards}
-      <p class="note">Stars: two for a floor within 5 cm of grade and nothing dug too deep, the third for finishing on schedule. A strike or a tip-over takes one. Money and stars are saved on this device.</p>
-      <div class="row"><button class="mid" data-act="main">Back</button></div></div>`;
+      <p class="note">Stars: one for most of the floor on grade (80%). Two for all of it on grade within 5 cm, nothing dug too deep, no loose dirt left lying on it, and the topsoil and backfill kept in their piles. Three for all that on schedule. Each strike takes a star off the work, and the schedule star only goes on top of two. Money and stars are saved on this device.</p>
+      ${pin ? `<div class="row" style="gap:6px">${[1, 2, 3].map((n) => `<button class="mid" style="min-width:5.5em${(this.hire || 1) === n ? ';outline:3px solid #fff' : ';opacity:.6'}" data-act="trucks:${n}">${n} truck${n > 1 ? 's' : ''}</button>`).join('')}<button class="mid" data-act="job:${pin.id}">Start this job</button><button class="mid" data-act="main">Back</button></div></div>` : '<div class="row"><button class="mid" data-act="main">Back</button></div></div>'}`;
   }
   page_pause() {
     const T = this.a.input.touch;   // a phone: the stick pattern and Full screen live here (the top bar keeps three buttons)
     return `<div class="col"><h3>Paused</h3><div class="list">
       <button class="big" data-act="resume">Resume</button>
-      ${this.kind === 'job' ? '<button class="big" data-act="finish">Finish the job<small>the builder checks the floor and pays</small></button>' : ''}
+      ${this.kind === 'job' ? '<button class="big" data-act="ask:finish">Finish the job<small>the builder checks the floor and pays</small></button>' : ''}
       <button class="big" data-act="over">Start over<small>asks first</small></button>
       ${T ? `<button class="big" data-act="pattern">Stick pattern: ${this.settings.pattern}<small>tap to switch to ${this.settings.pattern === 'ISO' ? 'SAE' : 'ISO'}</small></button>` : ''}
       ${T && T.canFull ? '<button class="big" data-act="full">Full screen</button>' : ''}
-      <button class="big" data-act="menu">Main menu</button></div></div>`;
+      <button class="big" data-act="${this.kind === 'job' && this.under !== 'demo' ? 'ask:menu' : 'menu'}">Main menu${this.kind === 'job' && this.under !== 'demo' ? '<small>asks first: the job is dropped</small>' : ''}</button></div></div>`;
   }
   page_confirm() {
-    return `<div class="col"><h3>Start over?</h3><p>The hole, the piles and the truck all go back to the start. This cannot be undone.</p>
-      <div class="row"><button class="mid" data-act="no">No, keep going</button><button class="mid" data-act="yes">Yes, start over</button></div></div>`;
+    const q = { finish: ['Finish the job now?', 'The builder checks the floor as it is and pays for it. You cannot dig more on this job.', 'Yes, finish'],
+      menu: ['Leave this job?', 'The job is dropped and nothing is paid: the work so far is lost.', 'Yes, leave it'] }[this.ask]
+      || ['Start over?', 'The hole, the piles and the truck all go back to the start. This cannot be undone.', 'Yes, start over'];
+    return `<div class="col"><h3>${q[0]}</h3><p>${q[1]}</p>
+      <div class="row"><button class="mid" data-act="no">No, keep going</button><button class="mid" data-act="yes">${q[2]}</button></div></div>`;
   }
   page_takeover() {
     return `<div class="col"><h3>Take over?</h3><p>The demo stops and the levers are yours. The site stays just as it is.</p>
@@ -336,7 +353,7 @@ export class Menu {
   page_end() {
     if (this.jobEnd) return this.page_statement();
     const e = this.endInfo || {}, f = (v, d = 1) => (+v || 0).toFixed(d);
-    const h = Math.floor((e.t || 0) / 3600), m = Math.round(((e.t || 0) % 3600) / 60);
+    const mins = Math.round((e.t || 0) / 60), h = Math.floor(mins / 60), m = mins % 60;   // (rounded first: it said '60 min' and '1 h 60 min'. Audit 10 Dec, H7-8)
     const time = h ? `${h} h ${m} min` : `${m} min`;
     const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
     return `<div class="col"><h3>Job over</h3><p class="why">${esc(e.reason || '')}</p>

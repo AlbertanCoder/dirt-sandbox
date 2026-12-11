@@ -167,6 +167,7 @@
   #ov button.opt { background: #5a5045; color: var(--text); } #ov button.opt.on { background: #e0a040; color: #1d160e; }
   #ov button.opt.sel { outline: 3px solid #fff; }
   #ov .set { margin: 10px 0 14px; } #ov .note { font-size: 13px; }
+  #ov .col > .row:last-child { position: sticky; bottom: -20px; margin: 16px 0 -20px; padding: 8px 0 20px; background: rgb(22,19,15); }   /* the last buttons always on screen, computer too (audit 10 Dec, L3: the statement's were cut off) */
   /* jobs: the GPS grade screen (top right, under the buttons) and the job list and statement */
   #gps { top: 62px; right: 12px; width: 220px; padding: 6px 8px; font-size: 12px; }
   #gps .gpsTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--dim); }
@@ -265,7 +266,7 @@
     if (running && kind !== 'lost') return;   // a stray error while the game runs is for the console, not the player
     window.__firstErr = detail || kind;
     var say = { net: 'Could not download the machines. Check your connection, then tap Try again.',
-      gl: 'This browser cannot show 3D. Try the newest Chrome or Safari.',
+      gl: 'This browser cannot show 3D. Update the browser, or try another one.',
       lost: 'The phone reset the 3D graphics (usually low memory). Close other apps, then tap Try again.' }[kind] || 'Something went wrong. Tap Try again.';
     var retry = document.createElement('button'); retry.textContent = 'Try again'; retry.onclick = function () { location.reload(); };
     var t = document.getElementById('loadText'), e = document.getElementById('loadErr');
@@ -282,6 +283,6 @@
   addEventListener('unhandledrejection', function (e) { __showErr('Uncaught: ' + ((e.reason && e.reason.message) || e.reason)); });
   setTimeout(function () { if (!(window.sim && window.sim.ready) && !window.__firstErr) { var t = document.getElementById('loadSlow'); if (t) t.textContent = 'Still going: slow connection? Keep this page open.'; } }, 25000);
 </script>
-<script type="module" src="./js/main.js?b=2c0ede4062"></script>
+<script type="module" src="./js/main.js?b=cd9c807009"></script>
 </body>
 </html>
