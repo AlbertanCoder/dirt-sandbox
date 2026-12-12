@@ -305,6 +305,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let vw = P[b + 1u].w;
   if (ACT[u32(vw)] == 0u) { return; }
   var x = P[b].xyz; var coh = P[b].w;
+  if (ACT[u32(vw)] == 2u && U.k2.y > 0.5) { coh = min(coh, U.k1.w); }   // (let go by the game, cut(): cracked through, the cohesion a cracked point keeps)
   let gx = x * U.k0.x;
   let base = clamp(vec3i(floor(gx - 0.5)), vec3i(0), vec3i(U.dims.xyz) - vec3i(3));
   let fx = gx - vec3f(base);
@@ -546,7 +547,12 @@ export class MpmGrains {
     this.dev.queue.writeBuffer(this.GH, 4 * k0 * NX, h, k0 * NX, (k1 - k0 + 1) * NX);
   }
   park(i) { this.parkQ.push(i); }
-  cut() {}        // (no links to cut)
+  // the game lets a point go (js/graindig.js: dirt over what the bucket holds, dirt up off the ground outside it, a pillar
+  // the dig left standing): cracked through on the chip, ACT 2. It was a no-op here ("no links to cut"): the soil's
+  // strength is each point's own, and nothing took it away, so a heaped bucket's top stood up as a pointed column of
+  // dirt 0.6-0.9 m over the rest until it broke off: "the dirt spikes up when you're curling the bucket in", the owner 11 Dec.
+  // ?gdmpmcut=0: as before
+  cut(i) { if (this.noCut || !(i >= 0 && i < this.n) || this.act[i] !== 1) return; this.act[i] = 2; this.actDirty = true; this.cuts = (this.cuts || 0) + 1; }
   async settle() { await this.dev.queue.onSubmittedWorkDone(); while (this.pending) await new Promise((r) => setTimeout(r, 1)); }
   async readNow() {
     await this.settle();

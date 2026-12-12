@@ -13,13 +13,13 @@
 //  - inside the block the old cut (js/dirt.js cutGrid) is off (grid.own); round it and under it the old cut goes on;
 //  - grains the bucket holds once it is curled up out of the ground are its load; grains at rest outside it merge into
 //    the ground as loose dirt (the truck tip's rules), inside the block once the bucket has left.
-import { Grains, MOIST, ShellBucket } from './grains.js?b=352e68de6e';
-import { GpuGrains } from './grainsgpu.js?b=352e68de6e';
-import { GrainTip, GRAINTIP } from './graintip.js?b=352e68de6e';
-import { GrainDump } from './graindump.js?b=352e68de6e';
-import { groundBlock } from './soilblock.js?b=352e68de6e';
-import { SOIL } from './dirt.js?b=352e68de6e';
-import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=352e68de6e';
+import { Grains, MOIST, ShellBucket } from './grains.js?b=98dbf15062';
+import { GpuGrains } from './grainsgpu.js?b=98dbf15062';
+import { GrainTip, GRAINTIP } from './graintip.js?b=98dbf15062';
+import { GrainDump } from './graindump.js?b=98dbf15062';
+import { groundBlock } from './soilblock.js?b=98dbf15062';
+import { SOIL } from './dirt.js?b=98dbf15062';
+import { MpmGrains, MPMDIG, mpmBlock } from './mpmgrains.js?b=98dbf15062';
 
 // R, max: the grains' radius and how many the chip keeps at real speed (computer; the phone: RLite, maxLite; the lab's
 // budget, dev/check_dig_fps.mjs). The block: from `ahead` past the teeth to `back` toward the machine, `side` past each
@@ -119,9 +119,37 @@ export class GrainDig extends GrainDump {
     this.carryBack(null, i); this.left -= this.vol[i]; this.ride[i] = 1; this.riders++; this.rideVol += this.vol[i]; this.done[i] = 1; this.nDone++; this.out--; this.skinned[i] = 0;
     this.rl[3 * i] = H.b[0]; this.rl[3 * i + 1] = H.b[1]; this.rl[3 * i + 2] = H.b[2]; this.gg.park(i);
   }
-  // the riders where the bucket is now
+  // the riders where the bucket is now. First the heap they make over the mouth settles as dirt does: the riders are held
+  // in the bucket's own frame, lodged while its mouth still faced half forward, and the bucket then curled on round
+  // with them, so the dirt heaped on the front of the bucket stood up as a pointed column 0.6-0.9 m over the rim ("why
+  // does the dirt spike up when you're curling the bucket in", the owner 11 Dec). Over the mouth no rider stands higher than
+  // a heap at `heapDeg` from the mouth's edges and its side walls (world up, as the bucket is turned now), nor out past
+  // them; one that does slides down to it at most `slide` m a frame (the dirt runs down, it does not jump). Drawing
+  // only: the load in the books is the bucket's. ?gdheap=deg (0: off)
+  settleRiders() {
+    const deg = this.game.riderHeapDeg ?? 50; if (!(deg > 0) || !(this.truck.mouthUpWorld() > 0.3)) return;
+    const g = this.g, sb = this.sb, rl = this.rl, T = Math.tan(deg * Math.PI / 180), step = 0.03;
+    const ux = Math.sin(sb.ang), uy = Math.cos(sb.ang), ax = uy, ay = -ux, E1 = sb.E1, E2 = sb.E2, nx = sb.nOut[0], ny = sb.nOut[1], W2 = sb.W / 2 - 0.04;
+    let uA = E1[0] * ax + E1[1] * ay, hA = E1[0] * ux + E1[1] * uy, uB = E2[0] * ax + E2[1] * ay, hB = E2[0] * ux + E2[1] * uy;
+    if (uA > uB) { let t = uA; uA = uB; uB = t; t = hA; hA = hB; hB = t; }
+    const span = Math.max(1e-3, uB - uA); let moved = 0, top = 0;
+    for (let i = 0; i < g.n; i++) {
+      if (!this.ride[i]) continue;
+      const bx = rl[3 * i], by = rl[3 * i + 1], bz = rl[3 * i + 2];
+      if ((bx - E1[0]) * nx + (by - E1[1]) * ny <= 0) continue;   // (in the bucket: the steel holds it)
+      const u = bx * ax + by * ay, w = bx * ux + by * uy, uc = Math.min(uB, Math.max(uA, u)), wl = hA + (hB - hA) * (uc - uA) / span;
+      const env = Math.max(wl, Math.min(hA + T * (uc - uA), hB + T * (uB - uc), wl + T * Math.max(0, W2 - Math.abs(bz))));
+      top = Math.max(top, w - wl);
+      const du = uc - u, dw = Math.min(0, env - w), dz = Math.abs(bz) > W2 ? Math.sign(bz) * W2 - bz : 0, L = Math.hypot(du, dw, dz);
+      if (L < 1e-4) continue;
+      const f = Math.min(1, step / L);
+      rl[3 * i] = bx + (du * ax + dw * ux) * f; rl[3 * i + 1] = by + (du * ay + dw * uy) * f; rl[3 * i + 2] = bz + dz * f; moved++;
+    }
+    this.sc.heapTop = +top.toFixed(2); this.sc.settled = (this.sc.settled || 0) + moved;
+  }
   poseRiders() {
     if (!this.riders) return;
+    this.settleRiders();
     const g = this.g, sb = this.sb, rl = this.rl;
     for (let i = 0; i < g.n; i++) if (this.ride[i]) { const U = sb.toWorld(rl[3 * i], rl[3 * i + 1], rl[3 * i + 2]), P = this.fromShell(U[0], U[1], U[2]); g.x[i] = P[0]; g.y[i] = P[1]; g.z[i] = P[2]; }
   }
@@ -297,6 +325,7 @@ export class GrainDig extends GrainDump {
     // (in the ground: the block's own grains, not loose dirt lying on it nor grains brought over. js/grainsgpu.js firm())
     g.bank = new Uint8Array(N); for (let i = 0; i < N0; i++) g.bank[i] = this.looseHome[i] ? 0 : 1;
     { const tw = performance.now(); this.win = this.window(); this.sc.winMs = Math.round(performance.now() - tw); if (this.game.winTwice) { const t2 = performance.now(); this.window(); this.sc.winMs += `, again ${(performance.now() - t2).toFixed(1)}`; } } this.gg = MPM ? new MpmGrains(this.dev, g, sb, this.win, { moist: m, ...(this.game.mpmCfl ? { cfl: this.game.mpmCfl } : {}), ...(this.game.mpmE ? { E: this.game.mpmE } : {}), ...(this.game.mpmGrip >= 0 ? { grip: this.game.mpmGrip } : {}), ...(this.game.mpmBand > 0 ? { band: this.game.mpmBand } : {}), ...Object.fromEntries((this.game.mpmSet || '').split(',').filter((kv) => kv.includes(':')).map((kv) => [kv.split(':')[0], +kv.split(':')[1]])), solidAt: (x, z, m = 0) => this.F && this.inPit(x, z, -m) ? this.F.y0 + m : this.game.groundAt(x, z) }) : new GpuGrains(this.dev, g, sb, this.win); tm();
+    if (MPM && this.game.mpmCut === false) this.gg.noCut = true;   // (?gdmpmcut=0: the solver's let-go does nothing, as before 11 Dec)
     this.away = away; this.holdAt(bk);
     this.gg.land = GRAINTIP.land; this.gg.landAir = GRAINTIP.air; this.gg.landKeep = GRAINTIP.keep;
     this.gg.wall = this.game.digWall ?? K.wall;   // (the pit's sides are walls to the chip: js/grainsgpu.js groundOut)
