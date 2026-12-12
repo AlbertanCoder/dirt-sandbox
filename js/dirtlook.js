@@ -35,6 +35,9 @@
 // how high the painted clods on loose till stand (bumps in the lighting only): 0.4 since the real 3D lumps came
 // (js/lumps.js); at full height their bump slopes broke into pixel bands under the low sun. ?bigh= for tests
 const BIG_H = +(typeof location !== 'undefined' && new URLSearchParams(location.search).get('bigh') || 0.4);
+// the tracks' tread marks (opt.tread: the mesh has a vec3 attribute aTread, the way the shoes ran (x, z) and how deep they
+// pressed, 0..1): grooves this deep in the lighting (m) and this much darker. ?treadk=depth,dark for tests
+const TREAD_LOOK = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('treadk') || '0.012,0.1').split(',').map(Number);
 export function dirtSurface(THREE, mat, opt = {}) {
   const at = opt.at || 'position', soil = opt.soil || null, vnorm = at === 'position', near = opt.near || null;
   const u = {
@@ -48,6 +51,7 @@ export function dirtSurface(THREE, mat, opt = {}) {
     uDlFill: { value: opt.fill || 0 },   // (light the dirt round a clump throws into its creases, as a share of the dirt's own colour)
   };
   if (opt.cull) u.uDlCull = { value: opt.cull };
+  if (opt.tread) u.uDlTread = { value: new THREE.Vector2(TREAD_LOOK[0], TREAD_LOOK[1]) };   // (the grooves' depth in the lighting, m, and how much darker they are)
   // (opt.wall, [bump, dark, own] and opt.wallColor: a height map's steep faces. Everything on them is drawn straight down the face, column
   // by column: the colour, the shade, the lighting's slopes, so a cut wall read as a curtain, evenly fluted and
   // streaked, and pale. On a steep face: bumps that change with height (bump, metres) and the damp darker shade of a
@@ -80,21 +84,21 @@ export function dirtSurface(THREE, mat, opt = {}) {
     Object.assign(sh.uniforms, u);
     const defs = (soil ? '#define DL_SOIL\n' : '') + (soil && soil.lite ? '#define DL_LITE\n' : '') + (vnorm ? '#define DL_VNORM\n' : '') + (near ? '#define DL_NEAR\n' : '') + (opt.wall ? '#define DL_WALL\n' : '');
     sh.vertexShader = defs + (at === 'position' ? '' : `attribute vec3 ${at};\n`) + 'attribute vec3 aDirt;\nvarying vec3 vDlP;\nvarying vec3 vDl;\n' +
-      (vnorm ? 'varying vec3 vDlN;\n' : '') + (opt.ao ? 'attribute float aAO;\nvarying float vDlAO;\n' : '') + (opt.cull ? 'uniform float uDlCull;\n' : '') + (opt.fill ? 'varying vec4 vDlSunAt;\n' : '') +
-      (opt.fill ? sh.vertexShader.replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n  vDlSunAt = directionalShadowMatrix[ 0 ] * ( worldPosition + vec4( 0.0, ' + (opt.fillUp || 0.45).toFixed(3) + ', 0.0, 0.0 ) );\n#endif') : sh.vertexShader).replace('#include <begin_vertex>', `#include <begin_vertex>\n  vDlP = ${at};\n  vDl = aDirt;` + (vnorm ? '\n  vDlN = normal;' : '') + (opt.ao ? '\n  vDlAO = aAO;' : '') +
+      (vnorm ? 'varying vec3 vDlN;\n' : '') + (opt.ao ? 'attribute float aAO;\nvarying float vDlAO;\n' : '') + (opt.tread ? 'attribute vec3 aTread;\nvarying vec3 vDlTr;\n' : '') + (opt.cull ? 'uniform float uDlCull;\n' : '') + (opt.fill ? 'varying vec4 vDlSunAt;\n' : '') +
+      (opt.fill ? sh.vertexShader.replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n  vDlSunAt = directionalShadowMatrix[ 0 ] * ( worldPosition + vec4( 0.0, ' + (opt.fillUp || 0.45).toFixed(3) + ', 0.0, 0.0 ) );\n#endif') : sh.vertexShader).replace('#include <begin_vertex>', `#include <begin_vertex>\n  vDlP = ${at};\n  vDl = aDirt;` + (vnorm ? '\n  vDlN = normal;' : '') + (opt.ao ? '\n  vDlAO = aAO;' : '') + (opt.tread ? '\n  vDlTr = aTread;' : '') +
         (opt.inst ? instAt : '') + (opt.cull ? cullAt : ''));
-    sh.fragmentShader = defs + (opt.ao ? 'varying float vDlAO;\n' : '') + (opt.fill ? 'varying vec4 vDlSunAt;\n' : '') + DL_HEAD + sh.fragmentShader
+    sh.fragmentShader = defs + (opt.ao ? 'varying float vDlAO;\n' : '') + (opt.tread ? 'varying vec3 vDlTr;\nuniform vec2 uDlTread;\n' : '') + (opt.fill ? 'varying vec4 vDlSunAt;\n' : '') + DL_HEAD + sh.fragmentShader
       // the sky's soft light only reaches as much of each point as the dirt round it lets through (the sun has its shadows)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>' + (opt.ao ? '\n  reflectedLight.indirectDiffuse *= vDlAO;\n  reflectedLight.indirectSpecular *= vDlAO;' : '') + (opt.fill ? '\n  float dlSun = 1.0;\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n  dlSun = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDlSunAt );\n#endif\n  reflectedLight.indirectDiffuse += uDlFill * mix( ' + (opt.fillShade ?? 0.45).toFixed(3) + ', 1.0, dlSun ) * diffuseColor.rgb;' : ''))
       .replace('#include <map_fragment>', '#include <map_fragment>\n  float dlH = 0.0, dlNF = 1.0, dlBase = uDlBase;\n' +
         // near a dirt grid the photo soil takes the grain picture's place (divided back out; it averages about 0.9, the photos about 1)
         '#ifdef DL_NEAR\n  vec2 dlN2 = dlNear(); dlNF = dlN2.x; dlBase = dlN2.y;\n#ifdef USE_MAP\n  diffuseColor.rgb *= mix( vec3( 1.0 ), 1.0 / max( sampledDiffuseColor.rgb, vec3( 0.2 ) ), dlNF * uSoilOn );\n#endif\n#endif\n' +
-        '  diffuseColor.rgb *= dirtLook( dlH, dlNF, dlBase );')
+        '  diffuseColor.rgb *= dirtLook( dlH, dlNF, dlBase );' + (opt.tread ? '\n  if ( vDlTr.z > 0.01 && uDlOn > 0.0 ) {   // the tread: each 19 cm shoe with three grouser bars pressed across the way it ran\n    vec2 dlTd = normalize( vDlTr.xy + vec2( 1e-5 ) ), dlTq = vec2( - dlTd.y, dlTd.x ); float dlTs = dot( vDlP.xz, dlTd ) / 0.19 * 3.0, dlTf = fract( dlTs ), dlTa = dot( vDlP.xz, dlTq );\n    float dlTpx = length( abs( dFdx( vDlP ) ) + abs( dFdy( vDlP ) ) ), dlTk = vDlTr.z * ( 1.0 - smoothstep( 0.02, 0.05, dlTpx ) );\n    float dlTb = fract( sin( floor( dlTs ) * 12.9898 + floor( dlTa / 0.12 ) * 78.233 ) * 43758.5453 ), dlTc = fract( sin( floor( dlTs ) * 39.346 ) * 11.135 );\n    float dlTw = 0.30 + 0.12 * dlTc, dlTg = smoothstep( 0.0, 0.16, dlTf ) * ( 1.0 - smoothstep( dlTw, dlTw + 0.18, dlTf ) ) * ( 0.45 + 0.55 * dlTb );   // the groove a bar leaves\n    float dlTe = 1.0 - smoothstep( 0.9, 1.0, fract( dlTs / 3.0 ) );   // and the line where two shoes meet\n    dlH -= uDlTread.x * dlTk * ( dlTg + 0.5 * ( 1.0 - dlTe ) ); diffuseColor.rgb *= 1.0 - uDlTread.y * dlTk * dlTg;\n  }' : ''))
       .replace('#include <color_fragment>', '#include <color_fragment>' + (opt.wall ? '\n#if defined( DL_WALL ) && defined( USE_COLOR )\n  { float dlSt = dlSteep( dFdx( vDlP ), dFdy( vDlP ) ) * uDlWall.z * uDlOn * dlNF * ( 1.0 - smoothstep( 0.8, 1.0, vDl.x ) );   // (firm ground only: a loose heap of topsoil or clay keeps its own colour, loose dirt at a wall foot or crumbs on it do not count. The layer under the topsoil only from half way down a face that reaches it: the layer share runs evenly from a face top to its foot, the real layer does not)\n    if ( dlSt > 0.0 ) diffuseColor.rgb *= mix( vec3( 1.0 ), mix( uDlWallC, uDlWallT, smoothstep( 0.5, 1.0, 1.0 - clamp( vDl.z, 0.0, 1.0 ) ) ) / max( vColor.rgb, vec3( 0.02 ) ), dlSt ); }\n#endif' : ''))
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  if ( uDlOn > 0.0 ) normal = dlPerturb( - vViewPosition, normal, vec2( dFdx( dlH ), dFdy( dlH ) ), faceDirection );');
   };
   const key = mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
-  mat.customProgramCacheKey = () => (key ? key() : '') + '|dirt|' + at + (soil ? (soil.lite ? '|soil-lite' : '|soil') : '') + (near ? '|near' : '') + (opt.ao ? '|ao' : '') + (opt.inst ? '|inst-' + opt.inst : '') + (opt.cull ? '|cull' : '') + (opt.fill ? '|fill' : '') + (opt.wall ? '|wall' : '');
+  mat.customProgramCacheKey = () => (key ? key() : '') + '|dirt|' + at + (soil ? (soil.lite ? '|soil-lite' : '|soil') : '') + (near ? '|near' : '') + (opt.ao ? '|ao' : '') + (opt.inst ? '|inst-' + opt.inst : '') + (opt.cull ? '|cull' : '') + (opt.fill ? '|fill' : '') + (opt.wall ? '|wall' : '') + (opt.tread ? '|tread' : '');
   mat.needsUpdate = true;
   return u;
 }

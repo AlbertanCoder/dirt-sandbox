@@ -677,7 +677,11 @@ export function pressed(grid) { return REF.get(grid) || null; }
 // game's dirt book takes it back off (it was never dug). forgetPressed: the ground was reshaped, start both records over
 const PB = new WeakMap();
 export function pressedBank(grid) { return PB.get(grid) || 0; }
-export function forgetPressed(grid) { REF.delete(grid); L0.delete(grid); PB.delete(grid); }
+export function forgetPressed(grid) { REF.delete(grid); L0.delete(grid); PB.delete(grid); TREAD.delete(grid); }
+// the way each cell's shoes ran when the tracks last pressed it (radians, the machine's heading; NaN: never): the drawn
+// tread marks (js/main.js, js/dirtlook.js). Drawing only
+const TREAD = new WeakMap();
+export function treads(grid) { return TREAD.get(grid) || null; }
 // ground colour term: pressed ground a little darker (d = how far a cell sits below where it was first pressed)
 export function pressShade(d) { return d > 0.002 && d < 0.2 ? 1 - 0.15 * Math.min(1, d / 0.03) : 1; }
 
@@ -762,6 +766,7 @@ function stampTrack(ex, grid, s, frac, pushDt = 0) {
   let ref = REF.get(grid), l0 = L0.get(grid);
   if (!ref) { ref = new Float32Array(grid.n).fill(NaN); REF.set(grid, ref); }
   if (!l0) { l0 = new Float32Array(grid.n); L0.set(grid, l0); }
+  let tw = TREAD.get(grid); if (!tw) { tw = new Float32Array(grid.n).fill(NaN); TREAD.set(grid, tw); }
   const f = ex.foot, zc = s ? TRACK.halfGauge : -TRACK.halfGauge, hw = TRACK.shoeW / 2, h = ex.heading * D2R, ch = Math.cos(h), sh = Math.sin(h);
   const su = Math.tan((ex.pitch || 0) * D2R), sw = -Math.tan((ex.roll || 0) * D2R) / Math.cos((ex.pitch || 0) * D2R);
   // the underside the machine is settling to (settle's target, not where the easing has got to: a track still rising onto a
@@ -798,6 +803,7 @@ function stampTrack(ex, grid, s, frac, pushDt = 0) {
       let cap = capOf(fresh ? L : l0[i], lam, churn);
       const a = (PRESS.firm.first + (PRESS.loose.first - PRESS.firm.first) * lam) / (PRESS.firm.cap + (PRESS.loose.cap - PRESS.firm.cap) * lam);
       if (fresh || !(ref[i] - surf < cap + 0.02)) { ref[i] = surf; l0[i] = L; cap = capOf(L, lam, churn); }   // new ground here (dumped on, dug out, backfilled): start over
+      tw[i] = h;
       d = (cap - (ref[i] - surf)) * (1 - Math.pow(1 - a, frac));
     }
     if (d <= 1e-5) continue;

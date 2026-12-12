@@ -7,7 +7,7 @@
 // deep the loose dirt is and its earth share (sand stays smooth: the look by material). Drawing only: the books, the
 // physics and what clods land on are untouched. Colours, the clod shading (aDirt) and the sky shade (aAO) are the
 // yard's own, read off the same points, with the creases darker. ?skin=0 turns it off.
-import { plates } from './loadlook.js?b=98dbf15062';
+import { plates } from './loadlook.js?b=7c9866f644';
 
 // rounded clods in 3D (cellular): the nearest and second-nearest of a jittered lattice of points in (x, y, z); a point
 // deep inside its cell sits on a clod's dome, where two cells meet is a crack. 3D so a clod on a 40 deg face is a lump,
@@ -106,6 +106,7 @@ export function makePileSkin(THREE, scene, patch, opt = {}) {
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true; mesh.receiveShadow = true;
+    if (opt.order) mesh.renderOrder = opt.order;   // (drawn before the ground under it, so the hidden ground's pixels are skipped: opt.order -1)
     scene.add(mesh);
     return { mesh, geo, q: new Float32Array((M + 2) * (M + 2) * 3), r: new Float32Array((M + 2) * (M + 2)), k: new Float32Array((M + 2) * (M + 2)) };
   }

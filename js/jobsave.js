@@ -26,11 +26,12 @@ export function packGround(g) {
   for (let i = 0; i < N; i++) if (g.bank[i] !== g.orig[i] || g.loose[i] > 0) n++;
   const idx = new Uint32Array(n), bank = new Float64Array(n), loose = new Float64Array(n), ltop = new Float64Array(n), lsand = new Float64Array(n);
   for (let i = 0, k = 0; i < N; i++) if (g.bank[i] !== g.orig[i] || g.loose[i] > 0) { idx[k] = i; bank[k] = g.bank[i]; loose[k] = g.loose[i]; ltop[k] = g.ltop[i]; lsand[k] = g.lsand ? g.lsand[i] : 0; k++; }
-  return { N, idx, bank, loose, ltop, lsand };
+  return { N, idx, bank, loose, ltop, lsand, packed: g.packed || 0, packedSand: g.packedSand || 0 };   // (packed: bank m3 a pressing bucket packed down, js/dirt.js PRESS)
 }
 // back onto a fresh ground of the same size (false: not the same ground, left alone)
 export function unpackGround(g, p) {
   if (!p || p.N !== g.bank.length) return false;
   for (let k = 0; k < p.idx.length; k++) { const i = p.idx[k]; g.bank[i] = p.bank[k]; g.loose[i] = p.loose[k]; g.ltop[i] = p.ltop[k]; if (g.lsand) g.lsand[i] = p.lsand[k]; }
+  if (p.packed) g.packed = p.packed; if (p.packedSand) g.packedSand = p.packedSand;
   return true;
 }

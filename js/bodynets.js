@@ -30,9 +30,9 @@ const vnoise = (x, z) => {
 // The bucket's steel for clip (in the bucket's own frame: x, y its side view, z across): W2 half the inside width,
 // cav the inside line closed by the mouth (x, y pairs; its last edge, back to the first point, is the mouth), E1 a mouth
 // end and nOut the way out of the mouth. Made once a bucket (js/main.js) from a js/grains.js ShellBucket.
-export function bodyClip(sb, margin = 0.006) {
+export function bodyClip(sb, margin = 0.006, flare = -1) {
   const cav = new Float32Array(2 * sb.cav.length); sb.cav.forEach(([x, y], k) => { cav[2 * k] = x; cav[2 * k + 1] = y; });
-  return { W2: sb.W / 2 - margin, cav, E1: [sb.E1[0], sb.E1[1]], nOut: [sb.nOut[0], sb.nOut[1]], margin };
+  return { W2: sb.W / 2 - margin, cav, E1: [sb.E1[0], sb.E1[1]], nOut: [sb.nOut[0], sb.nOut[1]], margin, flare };
 }
 // how far inside the steel a side-view spot is (below 0: in or behind the steel); past the mouth: not clipped
 function clipSide(cl, x, y) {
@@ -47,7 +47,7 @@ function clipSide(cl, x, y) {
   if (inside) return d - cl.margin;
   return (x - cl.E1[0]) * cl.nOut[0] + (y - cl.E1[1]) * cl.nOut[1] > 0 ? Infinity : -d - cl.margin;
 }
-let S2 = null;
+let S2 = null, M2 = null;
 export function bodyBuilder(opt = {}) {
   const D0 = opt.D || 0.02, K = opt.K || 2.2, maxCells = opt.maxCells || 2.5e6, maxV = opt.maxVerts || 200000;
   const AVG = (opt.mode || 'avg') === 'avg';   // avg: the surface a radius from the points' weighted mean (Zhu and Bridson's sand surface); blob: the summed bumps
@@ -128,11 +128,16 @@ export function bodyBuilder(opt = {}) {
       // (clip: the load in the bucket stays inside its steel. The surface stands about a radius out from the points, and
       // dirt lodged against a side plate showed through it, the owner 10 Dec "pokes through the sides")
       if (clip) {
-        if (!S2 || S2.length < nxy) S2 = new Float32Array(nxy);
-        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) S2[j * nx + i] = clipSide(clip, x0 + i * D, y0 + j * D);
+        // (past the mouth the heap's sides lean in from the side plates' top edges, -flare m a metre above them (45 deg at
+        // -1): carried straight up, the side planes cut the heap over the mouth into a flat wall with a hard straight top
+        // edge, the owner 12 Dec "look at the dirt". Leaning out (+1) let the load stand past the steel: test_bodynets.
+        // ?gdbodyflare=0: as before)
+        if (!S2 || S2.length < nxy) { S2 = new Float32Array(nxy); M2 = new Float32Array(nxy); }
+        const fl = clip.flare ?? 0, ex = clip.E1[0], ey = clip.E1[1], ox = clip.nOut[0], oy = clip.nOut[1];
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = x0 + i * D, y = y0 + j * D, q = j * nx + i, s = clipSide(clip, x, y); S2[q] = s; M2[q] = s === Infinity ? fl * Math.max(0, (x - ex) * ox + (y - ey) * oy) : 0; }
         for (let k = 0; k < nz; k++) {
           const dz = clip.W2 - Math.abs(z0 + k * D);
-          for (let c = k * nxy, e = c + nxy, q = 0; c < e; c++, q++) { const d = Math.min(dz, S2[q]); if (d < F[c]) F[c] = d < -h ? -h : d; }
+          for (let c = k * nxy, e = c + nxy, q = 0; c < e; c++, q++) { const d = Math.min(dz + M2[q], S2[q]); if (d < F[c]) F[c] = d < -h ? -h : d; }
         }
       }
     }

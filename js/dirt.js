@@ -48,6 +48,29 @@ const TAN_SAND = Math.fround(Math.tan(SAND.faceDeg * D2R));   // as hold[] keeps
 // face: m of the bucket's underside (across its width) that bears when its whole leading face is in firm ground
 // from, full: the sine of how steeply the teeth go down where it starts to count (about 53 deg) and counts fully (72 deg)
 export const PLUNGE = { Nc: 7, relax: 0.25, face: 0.25, from: 0.8, full: 0.95 };
+// PRESS (the owner, 12 Dec: "the ground spikes up out of the surface"; his answer 4: pressed ground packs down a little, the
+// dirt it moves spreads out low and wide, never higher than a few cm). Dirt the bucket meets but does not scoop (its
+// bottom or back leading, or no room left) went to the first cell past the bucket and was piled there in an 18 cm cone,
+// every step on the same spot: 24-63 cm spikes beside the teeth in a second. Now firm ground pressed by the steel packs
+// down first (pack: m of a cell's depth at most, bank m3 kept in grid.packed and taken off the dug in totals()), and
+// what is left is spread over a ring round the bucket (ring m out from its footprint) the way water finds its level: the
+// lowest ground (a trench) fills first, though nothing counts as more than sink m below the ring's average (dirt goes into
+// a trench beside the bucket, it doesn't all run to one far off), then the ring rises evenly, fall m lower for each
+// metre out (a gentle heave, not a berm at the bucket's side); a ring where pushed dirt would then stand more than deep m
+// (all it has had since the bucket last cut there: grid.pushH) tries one twice as wide, then 4 times. on false: the old cone
+// (?press=0)
+// clearT (s): a bucket only spills what it can't hold once its teeth have been out of the ground this long. It cuts
+// nothing while it stands in its own hole or rocks on the ground with the machine, and it poured its load out beside
+// the hole each time (the mouth facing down, the load resting on the ground under it), then took more in when it went
+// back down: a 21-32 cm heap behind a bucket held down for 3 s (node test dev/test_press.mjs)
+// Dirt the bucket is scooping but can't take in yet (INTAKE: it fills only so fast) waits in front of its mouth for the
+// curl to take it in, as a real bucket pushes a mound of loose dirt ahead of its teeth: spread across the mouth's width
+// and a little round its sides (frontSide m), ahead of the footprint, falling frontFall m a metre out from the teeth, up
+// to frontDeep m deep
+// (it was one cone at the first cell past the teeth: pointed, and 40-60 cm tall on the live game). Only while the teeth
+// go along the ground: going down more than downV of their speed, the bucket is pressed in, and the dirt it can't take
+// in goes round it low as pressed dirt does
+export const PRESS = { on: true, pack: 0.06, ring: 0.9, fall: 0.06, deep: 0.05, sink: 0.2, clearT: 0.15, frontFall: 0.2, frontDeep: 0.1, frontSide: 0.3, downV: 0.5, trace: 0.001, passes: 3 };
 // INTAKE (Run 3, 4 Dec; the owner: the bucket "fills too fast"). A real bucket doesn't swallow all it cuts: the soil it cuts
 // piles up at the lip and packs back into the bowl, slower the fuller the bowl is, and the rest rides ahead of the teeth
 // until the curl scoops it up. The grain model on our own dig path (dev/study, clay) took 3 s of drag to reach 84% of its
@@ -224,6 +247,32 @@ export class DirtGrid {
   touch(cx, cz) { grow(this.act, cx, cz, 1); grow(this.dirty, cx, cz, 1); this.wakeCells(cx - 1, cz - 1, cx + 1, cz + 1); }
 
   // add loose dirt (loose m3) to one cell
+  // A CROWN, NOT A POINT (the owner 12 Dec: "a tall pale pointed cone"; his pick: "spoil slumps into a lumpy mound"). A landing
+  // clod stops where the ground under it is flat enough, and at the very top of a heap it is flat: every clod that landed
+  // there stayed, and the slides built a sharp cone. Real dumped dirt comes down moving and spreads off the top: a heap's
+  // crown is rounded. After the slides, over the box they worked (act): a cell of loose dirt that is the top of its 3 x 3
+  // and stands more than CROWN.h over the mean of the ring CROWN.R round it hands half the extra to its eight neighbours
+  // (with its topsoil and sand shares: kept exactly). Only tops move, so a heap's sides keep the angle the slides gave them
+  // (done instead in depositRoll, rolling clods off a crest, the sides came out at 32 deg, under loose till's 35-40;
+  // dev/test_crown.mjs). Not in a truck's box. The game runs it every fourth step; ?crown=0: off. Returns m3 moved.
+  crown() {
+    const C = DirtGrid.CROWN, a = this.act; if (!C.on || !a || !(a.x1 >= a.x0) || this.solid) return 0;
+    const nx = this.nx, r = Math.max(2, Math.round(C.R / this.dx)), L = this.loose, B = this.bank, NX = this.nbX, NZ = this.nbZ, o = this._co || (this._co = {});
+    const x0 = Math.max(r, a.x0), x1 = Math.min(nx - 1 - r, a.x1), z0 = Math.max(r, a.z0), z1 = Math.min(this.nz - 1 - r, a.z1);
+    let moved = 0;
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const i = z * nx + x, l = L[i]; if (!(l > 0.005)) continue;
+      const h = B[i] + l; let top = true, ring = 0;
+      for (let k = 0; k < 8; k++) { const j = i + NX[k] + NZ[k] * nx; if (B[j] + L[j] > h) { top = false; break; } }
+      if (!top) continue;
+      for (let k = 0; k < 8; k++) { const j = i + r * (NX[k] + NZ[k] * nx); ring += B[j] + L[j]; }
+      const ex = h - ring / 8 - C.h; if (!(ex > 0.002)) continue;
+      const take = Math.min(0.5 * ex, l); this.removeTop(i, take, o);
+      for (let k = 0; k < 8; k++) this.addLoose(i + NX[k] + NZ[k] * nx, o.loose / 8, o.top / 8, o.sand / 8);
+      moved += o.loose;
+    }
+    return moved;
+  }
   addLoose(i, vol, topVol, sandVol = 0) {
     if (DirtGrid.LOCK.land > 0 && this.lstand[i] > DirtGrid.LOCK.land) this.lstand[i] = 0;
     this.loose[i] += vol / this.A;
@@ -537,7 +586,7 @@ export class DirtGrid {
       if (d > 0) dug += d; else raised -= d;
       loose += this.loose[i];
     }
-    return { dug: dug * A, raised: raised * A, looseBank: loose * A / SOIL.swell };
+    return { dug: dug * A - (this.packed || 0), raised: raised * A, looseBank: loose * A / SOIL.swell };   // (packed: bank m3 a pressing bucket packed down, PRESS)
   }
 
   // ---- trench walls: they stand, crack, then cave (fix list B1; refs soil_and_behaviour.md 'vertical cut' and stand-up
@@ -592,6 +641,7 @@ export class DirtGrid {
   // the spikes too, but a film on any crest then let go and stopped again every pass for good: its tile never slept;
   // the code check, 9 Dec.) land (tan, a try, off): dirt arriving on a spot locked steeper than this draws its angles
   // afresh: cured them too, but a tipped heap oozed a litre in its second second (dev/test_slides line 2). 0: off.
+  static CROWN = { on: true, R: 0.5, h: 0.04 };   // (crown() above)
   static LOCK = { land: 0, cap: Math.tan(60 * Math.PI / 180) };   // (cap at 60 degrees: 12 spikes up to 24 cm tall after the first bite, then none; at 70 two came back; 9 Dec. ?gdlock=0,0 as before)
   static RIM = { on: false, none: 0.3, d0: 0.012, d1: 0.045, back: 0.6 };
   static h3(a, b, c) {   // repeatable 0-1 hash of three integers
@@ -1272,9 +1322,12 @@ export function bucketStep(bk, grid, clods, dt, prev, extra = null) {
   bk.updateHold();
   const QMAX = 0.75 * bk.W;   // loose m3 per second out of the mouth (0.9 through a 1.2 m mouth)
   bk.contact = contact;
-  if (!contact && bk.fill > bk.capHold + 1e-9 && BUCKETHOOK.letGo && bk.edges.mouthUp < 0 && bk.mouthUpWorld() < 0 && BUCKETHOOK.letGo(bk)) {
+  const teethIn = PRESS.on && lip[1] < grid.heightAt(lip[0], lip[2]) - 0.02;   // (teeth in the ground: in its hole)
+  bk.offT = contact || teethIn ? 0 : (bk.offT || 0) + dt;
+  const clear = !PRESS.on || bk.offT >= PRESS.clearT;   // (PRESS.clearT: off the ground, not just rocking on it)
+  if (!contact && clear && bk.fill > bk.capHold + 1e-9 && BUCKETHOOK.letGo && bk.edges.mouthUp < 0 && bk.mouthUpWorld() < 0 && BUCKETHOOK.letGo(bk)) {
     // the mouth turned down past level with more in it than it holds: the whole load is grains now (js/graindump.js)
-  } else if (!contact && bk.fill > bk.capHold + 1e-9) {
+  } else if (!contact && clear && bk.fill > bk.capHold + 1e-9) {
     // dirt doesn't leave all at once: the more it's over, the faster it slides off (damp clay hangs on a moment)
     // tipped right over it lets go as one body: up to 1.25 QMAX (the real load goes in about 0.7 s once it slumps;
     // ours ran out over 1.25 s; the owner, 4 Dec, the dump)
@@ -1490,6 +1543,9 @@ function cutGrid(bk, geo, B, grid, vl, scoop) {
   // and over, standing 30 to 50 cm over the cut round it)
   const mask = new Set(touch);
   for (let k = 0; k < hits.length; k += 2) mask.add(hits[k]);
+  const press = PRESS.on && !steelFloor && !solid;   // (the ground's grids: a truck's box keeps the old way)
+  const vsp = Math.hypot(vl[0], vl[1], vl[2]), along = !(vsp > 1e-3 && -vl[1] / vsp > PRESS.downV);   // (PRESS.downV)
+  let pVol = 0, pTop = 0, pSand = 0, fVol = 0, fTop = 0, fSand = 0;   // pressed / waiting at the mouth this step (loose m3, its topsoil and sand parts), spread once after the loop
   for (let k = 0; k < hits.length; k += 2) {
     const i = hits[k], amt = hits[k + 1];
     grid.removeTop(i, amt, _o);
@@ -1504,7 +1560,19 @@ function cutGrid(bk, geo, B, grid, vl, scoop) {
       const tk = geo === bk && BUCKETHOOK.cut ? Math.min(toBucket, BUCKETHOOK.cut(bk, toBucket, toBucket * f, toBucket * fs) || 0) : 0, tb = toBucket - tk;
       if (tb > 0) { bk.fill += tb; bk.fillTop += tb * f; if (fs > 0) bk.fillSand = (bk.fillSand || 0) + tb * fs; }
     }
-    const rest = _o.loose - toBucket;
+    let rest = _o.loose - toBucket;
+    if (press && rest > 1e-12) {
+      const f = _o.top / _o.loose, fs = _o.sand / _o.loose;
+      if (scoop) { if (along) { fVol += rest; fTop += rest * f; fSand += rest * fs; } else { pVol += rest; pTop += rest * f; pSand += rest * fs; } continue; }   // (waiting at the mouth; pressed in, round it)
+      // pressed, not scooped: the firm ground under the steel packs down first (up to PRESS.pack deep a cell)
+      if (_o.bank > 0) {
+        if (!grid.packD) grid.packD = new Float32Array(grid.n);
+        const room = Math.max(0, PRESS.pack - grid.packD[i]) * grid.A, p = Math.min(room, _o.bank, rest / SOIL.swell);
+        if (p > 0) { grid.packD[i] += p / grid.A; grid.packed = (grid.packed || 0) + p; if (fs > 0) grid.packedSand = (grid.packedSand || 0) + p * SOIL.swell * fs; res.packed = (res.packed || 0) + p; rest -= p * SOIL.swell; }   // (packedSand: its sand, loose m3, for the sand books)
+      }
+      if (rest > 1e-12) { pVol += rest; pTop += rest * f; pSand += rest * fs; }
+      continue;
+    }
     if (rest > 1e-12) {
       const f = _o.top / _o.loose, fs = _o.sand / _o.loose;
       // walk out of the footprint along the push direction and drop it there
@@ -1527,8 +1595,85 @@ function cutGrid(bk, geo, B, grid, vl, scoop) {
       grid.depositRoll(grid.wx(fx) + dxp * 0.05, grid.wz(fz) + dzp * 0.05, rest, rest * f, 0.18, true, rest * fs);
     }
   }
+  if (pVol > 1e-12 || fVol > 1e-12) {
+    let dxp = hx, dzp = hz; const hl2 = Math.hypot(dxp, dzp);
+    if (hl2 > 1e-3) { dxp /= hl2; dzp /= hl2; } else { dxp = 0; dzp = 0; }
+    res.pushed = pVol + fVol;
+    if (fVol > 1e-12 && !(hl2 > 1e-3)) { pVol += fVol; pTop += fTop; pSand += fSand; fVol = 0; }   // (no way ahead: round it)
+    if (pVol > 1e-12) spreadPushed(grid, mask, cx0, cz0, cx1, cz1, pVol, pTop, pSand, 0, 0);
+    if (fVol > 1e-12) spreadPushed(grid, mask, cx0, cz0, cx1, cz1, fVol, fTop, fSand, dxp, dzp);
+  }
   return res;
 }
+// what a bucket pushes without scooping, spread over a ring round its footprint (cells x0..x1, z0..z1): filled level,
+// the lowest first, the level falling PRESS.fall a metre out from the footprint (a heave round a pressed bucket is much
+// the same all round). A ring that would heave over PRESS.deep goes twice as wide. With a direction (dx, dz: the teeth's
+// way) it is dirt waiting at the mouth: only the cells ahead of the footprint's middle and within its width take it,
+// at PRESS.frontFall a metre and up to PRESS.frontDeep
+function spreadPushed(grid, mask, x0, z0, x1, z1, vol, top, sand, dx, dz) {
+  const solid = grid.solid, A = grid.A, front = dx !== 0 || dz !== 0;
+  const fall = front ? PRESS.frontFall : PRESS.fall, deep = front ? PRESS.frontDeep : PRESS.deep;
+  const cxm = (x0 + x1) / 2, czm = (z0 + z1) / 2, half = front ? (Math.abs(-dz) * (x1 - x0) + Math.abs(dx) * (z1 - z0)) / 2 + PRESS.frontSide / grid.dx : 0;
+  if (!grid.pushH) grid.pushH = new Float32Array(grid.n);
+  const hv = grid.pushH; for (const i of mask) hv[i] = 0;   // (cut again: what was heaved there is gone)
+  // (cheaper, 12 Dec, same result: on the phone the slowest frames were 4-8 ms slower with this on. Scratch arrays kept
+  // between calls, squared distances, and no sub-millimetre dustings: a trace of dirt on a cell 3 m out widened the
+  // ground's redraw, the slides' box and the crown's box to the whole ring. Those traces go to the cells that get dirt)
+  // (the ring is scanned once, out to the widest pass, each cell filed by the first pass that reaches it: 95% of calls
+  // reached the widest. The cut's cells by a stamp, not the Set: same cells, a third of the time)
+  const NP = PRESS.passes, Rm = PRESS.ring * (1 << (NP - 1)), rcm = Math.ceil(Rm / grid.dx), R2 = [0, 1, 2].map((p) => (PRESS.ring * (1 << Math.min(p, NP - 1)) / grid.dx) ** 2);
+  const ax0 = Math.max(0, x0 - rcm), ax1 = Math.min(grid.nx - 1, x1 + rcm), az0 = Math.max(0, z0 - rcm), az1 = Math.min(grid.nz - 1, z1 + rcm);
+  const need = (ax1 - ax0 + 1) * (az1 - az0 + 1);
+  if (SP.C.length < need) { SP.C = new Int32Array(need); SP.D = new Float64Array(need); SP.S = new Float64Array(need); SP.R = new Float64Array(need); SP.T = new Int32Array(need); SP.E = new Float64Array(need); SP.add = new Float64Array(need); }
+  if (!grid._spStamp || grid._spStamp.length !== grid.n) grid._spStamp = new Uint32Array(grid.n);
+  const st = grid._spStamp, gen = ++SP.gen; for (const i of mask) st[i] = gen;
+  const C = SP.C, D = SP.D, S = SP.S, SR = SP.R, TC = SP.T, TE = SP.E, cnt = [0, 0, 0];
+  let m = 0;
+  for (let cz = az0; cz <= az1; cz++) {
+    const ez = Math.max(z0 - cz, 0, cz - z1), ez2 = ez * ez; if (ez2 > R2[2]) continue;
+    for (let cx = ax0; cx <= ax1; cx++) {
+      const ex = Math.max(x0 - cx, 0, cx - x1), e2 = ex * ex + ez2; if (e2 > R2[2]) continue;
+      const i = grid.idx(cx, cz); if (st[i] === gen || (solid && solid[i])) continue;
+      if (front && ((cx - cxm) * dx + (cz - czm) * dz <= 0 || Math.abs((cx - cxm) * -dz + (cz - czm) * dx) > half)) continue;
+      TC[m] = i; TE[m] = e2; m++; cnt[e2 <= R2[0] ? 0 : e2 <= R2[1] ? 1 : 2]++;
+    }
+  }
+  { const at = [0, cnt[0], cnt[0] + cnt[1]];
+    for (let q = 0; q < m; q++) { const e2 = TE[q], t = e2 <= R2[0] ? 0 : e2 <= R2[1] ? 1 : 2, k = at[t]++, i = TC[q]; C[k] = i; D[k] = fall * Math.sqrt(e2) * grid.dx; SR[k] = grid.surf(i); } }
+  let n = 0, lev = 0;
+  for (let pass = 0; pass < NP; pass++) {
+    n += cnt[pass];
+    if (!n) continue;
+    let mean = 0; for (let k = 0; k < n; k++) mean += SR[k]; mean /= n;
+    for (let k = 0; k < n; k++) S[k] = SR[k] < mean - PRESS.sink ? mean - PRESS.sink : SR[k];   // (filled as if no deeper than sink)
+    // the level that holds vol: f(L) = A * sum(max(0, L - fall d - surf)), found by halving
+    let lo = Infinity, hi = -Infinity; for (let k = 0; k < n; k++) { const b = S[k] + D[k]; if (b < lo) lo = b; if (b > hi) hi = b; }
+    hi += vol / (A * n) + 0.01;
+    // (16 halvings, then the exact level from the cells under it: f is straight between the cells' own levels, and the
+    // bracket is then under 0.1 mm wide. Was 40 halvings: the most of this function's time, 12 Dec)
+    for (let it = 0; it < 16; it++) { const mid = (lo + hi) / 2; let f = 0; for (let k = 0; k < n; k++) { const a = mid - D[k] - S[k]; if (a > 0) f += a; } if (f * A < vol) lo = mid; else hi = mid; }
+    { let f = 0, m = 0; for (let k = 0; k < n; k++) { const a = lo - D[k] - S[k]; if (a >= 0) { f += a; m++; } } lev = m ? Math.min(hi, Math.max(lo, lo + (vol / A - f) / m)) : hi; }
+    let most = 0; for (let k = 0; k < n; k++) { const a = lev - D[k] - S[k]; if (a > 0 && a + hv[C[k]] > most) most = a + hv[C[k]]; }
+    if (most <= deep || pass === NP - 1) break;
+  }
+  if (!n) return;
+  let tot = 0, totAll = 0; const add = SP.add;
+  for (let k = 0; k < n; k++) { const a = lev - D[k] - S[k]; add[k] = a > 0 ? a * A : 0; totAll += add[k]; if (a >= PRESS.trace) tot += add[k]; }
+  if (!(totAll > 0)) return;
+  // a small push is nearly all traces (in the automatic dig 95% of these calls reached the widest ring, 5000 cells, each
+  // given a fraction of a mm): it goes to the fewest cells with the biggest shares that hold at least half of it, the
+  // nearest and lowest, so the redraw and the slides stay round the bucket
+  let cut = PRESS.trace * A;
+  if (!(tot > 0.5 * totAll)) {
+    let mx = 0; for (let k = 0; k < n; k++) if (add[k] > mx) mx = add[k];
+    cut = mx / 2; tot = 0;
+    for (let it = 0; it < 30; it++) { let t = 0; for (let k = 0; k < n; k++) if (add[k] >= cut) t += add[k]; tot = t; if (t >= 0.5 * totAll) break; cut /= 2; }
+  }
+  if (!(tot > 0)) return;
+  const k2 = vol / tot;   // (shared out exactly)
+  for (let k = 0; k < n; k++) if (add[k] > 0 && add[k] >= cut) { const v = add[k] * k2; grid.addLoose(C[k], v, top * v / vol, sand * v / vol); hv[C[k]] += v / A; }
+}
+const SP = { C: new Int32Array(0), D: new Float64Array(0), S: new Float64Array(0), R: new Float64Array(0), T: new Int32Array(0), E: new Float64Array(0), add: new Float64Array(0), gen: 0 };   // (spreadPushed's scratch)
 // Past the grid's edge there is no dirt in the books, only the undisturbed ground the site sits in, at the edge's height.
 // A bucket reaching over the edge found nothing there to bear on: pushed down near the edge it went in 0.6 to 2.7 m
 // (19.5 cm anywhere else), its back hanging out over nothing. Now that ground is firm bank for the bucket's push alone:
