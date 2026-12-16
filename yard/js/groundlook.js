@@ -2,9 +2,9 @@
 // top of every square of loose dirt the very lump that came to rest there, so there is no smooth skin over dug dirt and
 // nothing changes to the eye when a lump turns back into ground. Moving lumps and resting ones are drawn the same way.
 import * as THREE from 'three';
-import { loadSoils } from './dirtlook.js?b=bba80ef008';
-import { KINDS } from './ground.js?b=bba80ef008';
-import { GRASS } from './yardscene.js?b=bba80ef008';
+import { loadSoils } from './dirtlook.js?b=8e6b21179c';
+import { KINDS } from './ground.js?b=8e6b21179c';
+import { GRASS } from './yardscene.js?b=8e6b21179c';
 
 // colours in the light (sRGB), soil by soil (soils.js): dug and loose, a fresh cut, the sun-dried top nobody has touched
 const C = { loose: [0x664d37, 0x83674a, 0xa39b8e, 0x3d3128, 0xb59a6c, 0xcfd6de], cut: [0x5c4632, 0x8f7352, 0x9a9182, 0x40342a, 0xa88c5e, 0xc3ccd6], dry: [0x857259, 0x9a8465, 0x958d80, 0x4c4034, 0xc2aa7e, 0xd6dce3] }, hue = (a) => a.map((c) => new THREE.Color(c));
@@ -60,6 +60,17 @@ class Lumps {
   sent(b, k) { b.clearUpdateRanges(); b.addUpdateRange(0, k); b.needsUpdate = true; }
 }
 
+// dirt that stays on the bucket's inside once it has carried something sticky: patches of the soil over the steel, thickest in the corners and down the back.
+// Only drawn. Gives back a function: how much (0 to 1), which soil, how wet (-1 to 1)
+export function smear(THREE_, mesh, { cen, W2 }) {
+  const U = { much: { value: 0 }, soil: { value: new THREE_.Color() } }, hues = C.loose.map((c) => new THREE_.Color(c)), m = mesh.material = mesh.material.clone();
+  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, { much: U.much, soilC: U.soil }); s.vertexShader = 'varying vec3 vB, vBn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB = position; vBn = normal;');
+    s.fragmentShader = 'uniform float much; uniform vec3 soilC; varying vec3 vB, vBn;\n' + NOISE + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 toMid = vec3(${cen[0].toFixed(3)}, ${cen[1].toFixed(3)}, 0.0) - vB; float inside = smoothstep(-0.05, 0.1, dot(normalize(vBn), normalize(toMid))) * (1.0 - smoothstep(${(W2 + 0.015).toFixed(3)}, ${(W2 + 0.03).toFixed(3)}, abs(vB.z)));
+      float corner = smoothstep(${(W2 - 0.14).toFixed(3)}, ${W2.toFixed(3)}, abs(vB.z)); float patchy = vn(vB * 7.0) * 0.55 + vn(vB * 23.0) * 0.3 + vn(vB * 70.0) * 0.15 + 0.12 * corner; float mud = inside * smoothstep(0.0, 0.14, patchy - 1.0 + much); float gm = vn(vB * 160.0); diffuseColor.rgb = mix(diffuseColor.rgb, soilC * (0.72 + 0.4 * gm), mud);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.9, mud);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - mud;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = knock(normal, vViewPosition, mud * (0.004 + 0.004 * gm));'); }; m.needsUpdate = true;
+  return (much, kind, wet) => { U.much.value = much; const k = wet > 0 ? 1 - 0.45 * wet : 1 - 0.14 * wet; U.soil.value.copy(hues[kind]).multiplyScalar(k); };
+}
 export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = true, cap, mix, mouth = null }) {
   const n = G.n, R = G.R, pic = () => { const d = new Float32Array(4 * n * n), t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return [d, t]; }, [data, tex] = pic(), [share, tex2] = pic(), lay = { value: [0, 1, 2, 3].map(() => new THREE.Vector2(0, 99)) };
   const soils = loadSoils(THREE, base, fine ? 8 : 4), U = { hT: { value: tex }, kT: { value: tex2 }, lay, pT: { value: null }, cT: { value: null }, sT: { value: stonePicture() }, wt: { value: 0 }, on: { value: 0 } }, cols = { cLoose: { value: hue(C.loose).slice(0, 4) }, cCut: { value: hue(C.cut).slice(0, 4) }, cDry: { value: hue(C.dry).slice(0, 4) } }; for (const k in KIND) cols['s_' + k] = { value: new THREE.Vector4() };
