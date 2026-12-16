@@ -3,9 +3,12 @@
 // step of 1/60 s is done in 64 small ones, so nothing moves more than about a millimetre between two looks at the steel.
 // The bucket's plates, the pit and the yard are shapes the balls are checked against one by one; what the balls push on the
 // steel is added up as it happens. Places are kept from the pit's middle (f32 is finer near 0).
-const K = 16, NX = 64, NY = 32, NZ = 32, CAP = 12, NC = NX * NY * NZ, BS = 10, SCALE = 512, NF = 64;
+const K = 16, CAP = 12, BS = 10, SCALE = 512, NF = 64;
 
-const WGSL = (nv, mh, mp, shut) => /* wgsl */`
+// grid: how many squares each way before they repeat (powers of two): a wide field needs more of them
+// nap: a ball that has come to rest sleeps (p.w = 1: it stays put and costs next to nothing) until steel or a moving ball touches it;
+// p.w = 3 is an empty place. belly: the machine's underside is solid too (a box between the tracks)
+const WGSL = (nv, mh, mp, shut, [NX, NY, NZ], nap, belly, fence, NC = NX * NY * NZ, LB = NC * (1 + CAP)) => /* wgsl */`
 struct Ball { p: vec4f, v: vec4f, w: vec4f, q: vec4f };
 struct Params { n: u32, ns: u32, nh: u32, nt: u32,  r: f32, dt: f32, k: f32, kt: f32,  c: f32, ct: f32, m: f32, inert: f32,  g: vec4f,
   hx: f32, hz: f32, y0: f32, tall: f32,  cell: f32, trb: f32, spin: f32, drag: f32,  muB: f32, muS: f32, muP: f32, bound: f32,  cen: vec3f, grip: f32, zs: vec4f, trk: vec4f, teeth: array<vec4f, 8>, org: vec4f, feel: array<vec4f, ${NF}>, v: array<vec4f, ${nv}>, ps: array<vec4f, 3>, pr: array<vec4f, 3>, hs: array<vec4f, ${2 * mh}>, pl: array<vec4f, ${mp}> };   // ps, pr: the truck's three parts (front, rear, box): a ball round each, and which solids are its own; hs: each solid's ball, then (first side, how many) or, a wheel, (its radius, half width, , 1); pl: the sides
@@ -26,15 +29,20 @@ struct Rig { s: vec4f, d: vec4f, P: vec4f, ex: vec4f, ey: vec4f, ez: vec4f, V: v
 fn cellOf(p: vec3f) -> vec3i { return vec3i(floor(p / U.cell)); }
 fn at(c: vec3i) -> u32 { return (u32(c.x & ${NX - 1}) * ${NY}u + u32(c.y & ${NY - 1})) * ${NZ}u + u32(c.z & ${NZ - 1}); }
 
-@compute @workgroup_size(256) fn clear(@builtin(global_invocation_id) id: vec3u) { atomicStore(&G[id.x], 0u); }
+@compute @workgroup_size(256) fn clear(@builtin(global_invocation_id) id: vec3u) { atomicStore(&G[id.x], 0u);${nap ? ` if (id.x == 0u) { atomicStore(&G[${LB}u], 0u); }` : ''} }
+// (nap: after the squares comes the list of balls that need any work until the next look round: how many, three numbers for the chip, then who)
+@compute @workgroup_size(1) fn count() { atomicStore(&G[${LB + 1}u], (atomicLoad(&G[${LB}u]) + 63u) / 64u); atomicStore(&G[${LB + 2}u], 1u); atomicStore(&G[${LB + 3}u], 1u); }
 @compute @workgroup_size(64) fn insert(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= U.n) { return; } let c = at(cellOf(A[i].p.xyz)); let s = atomicAdd(&G[c], 1u);
+  let i = id.x; if (i >= U.n${nap ? ' || A[i].p.w > 2.5' : ''}) { return; } let c = at(cellOf(A[i].p.xyz)); let s = atomicAdd(&G[c], ${nap ? 'select(1u, 65537u, A[i].p.w < 0.5)' : '1u'}) & 0xffffu;
   if (s < ${CAP}u) { atomicStore(&G[${NC}u + c * ${CAP}u + s], i); } else { atomicAdd(&sum[6], 1); }
 }
 @compute @workgroup_size(64) fn look(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= U.n) { return; } let p = A[i].p.xyz; let v = A[i].v.xyz; let c = cellOf(p); var k = 0u; let b = i * ${2 * K}u;
+  let i = id.x; if (i >= U.n${nap ? ' || A[i].p.w > 2.5' : ''}) { return; } let p = A[i].p.xyz; let v = A[i].v.xyz; let c = cellOf(p); var k = 0u; let b = i * ${2 * K}u;${nap ? `
+  O[i] = A[i]; if (A[i].p.w > 0.5 && A[i].w.w <= 0.0) { var near = false;   // asleep: nothing to do unless something awake or some steel is close by
+    for (var x = -1; x < 2; x++) { for (var y = -1; y < 2; y++) { for (var z = -1; z < 2; z++) { near = near || atomicLoad(&G[at(c + vec3i(x, y, z))]) > 0xffffu; } } } if (!near && !struck(p, 0.03)) { return; } }
+  atomicStore(&G[${LB + 4}u + atomicAdd(&G[${LB}u], 1u)], i);` : ''}
   for (var x = -1; x < 2; x++) { for (var y = -1; y < 2; y++) { for (var z = -1; z < 2; z++) {
-    let h = at(c + vec3i(x, y, z)); let n = min(atomicLoad(&G[h]), ${CAP}u);
+    let h = at(c + vec3i(x, y, z)); let n = min(atomicLoad(&G[h]) & 0xffffu, ${CAP}u);
     for (var s = 0u; s < n; s++) { let j = atomicLoad(&G[${NC}u + h * ${CAP}u + s]); if (j == i) { continue; }
       let d = length(A[j].p.xyz - p); let far = 2.0 * U.r * 1.03 + length(A[j].v.xyz - v) * U.trb * 1.2; if (d > far) { continue; }
       if (k >= ${K}u) { atomicAdd(&sum[7], 1); continue; }
@@ -83,18 +91,34 @@ fn touch(n: vec3f, deep: f32, rel: vec3f, e: vec3f, mu: f32, k: f32, c: f32, kt:
 fn hold(w: vec3f, e: vec3f, most: f32) -> vec3f {
   let kr = 0.5 * U.kt * U.r * U.r; let cr = 0.5 * U.ct * U.r * U.r; var x = e + w * U.dt; var t = -kr * x - cr * w; let l = length(t); if (l > most) { t *= most / max(l, 1e-12); x = -(t + cr * w) / kr; } To += t; return x;
 }
+${nap ? `// does any steel touch a ball here (or come within gap of it): the bucket, the tracks and belly, the truck
+fn struck(p: vec3f, gap: f32) -> bool {
+  let hit = U.r + gap; let rel = p - B.P.xyz; let q = vec3f(dot(rel, B.ex.xyz), dot(rel, B.ey.xyz), dot(rel, B.ez.xyz));
+  if (length(q - U.cen) < U.bound) { let zi = U.zs.x; let zo = U.zs.y; for (var s = 0u; s < U.ns; s++) { if (plate(s * 4u, 4u, -zo, zo, q).w < hit) { return true; } }
+    let side = select(vec2f(-zo, -zi), vec2f(zi, zo), q.z > 0.0); if (plate(U.ns * 4u, U.nh, side.x, side.y, q).w < hit) { return true; } for (var s = 0u; s < 4u; s++) { if (plate(U.ns * 4u + U.nh, U.nt, U.teeth[s].x, U.teeth[s].y, q).w < hit) { return true; } } }
+  let mr = p - B.mo.xyz; if (U.trk.y > 0.5 && dot(mr, mr) < 9.0) { let m = vec3f(dot(mr, B.mx.xyz), dot(mr, B.my.xyz), dot(mr, B.mz.xyz)); if (m.y < 1.0 + U.r && under(m).w < hit) { return true; } }
+  if (U.pr[0].y > 0.5) { for (var j = 0u; j < 3u; j++) { let rl = p - Q.part[6u * j].xyz; let q3 = vec3f(dot(rl, Q.part[6u * j + 1u].xyz), dot(rl, Q.part[6u * j + 2u].xyz), dot(rl, Q.part[6u * j + 3u].xyz)); let c = q3 - U.ps[j].xyz; let m = U.ps[j].w + U.r; if (dot(c, c) > m * m) { continue; } for (var i2 = u32(U.pr[j].x); i2 < u32(U.pr[j].y); i2++) { if (solid(i2, q3).w < hit) { return true; } } } }
+  return false;
+}` : ''}
+// the tracks (and the belly between them), seen from the machine: how far a place is off them, and which way is out
+fn under(m: vec3f) -> vec4f { let sd = select(vec2f(-U.trk.w, -U.trk.z), vec2f(U.trk.z, U.trk.w), m.z > 0.0); let t = plate(u32(U.trk.x), u32(U.trk.y), sd.x, sd.y, m);${belly ? ` let b = plate(u32(U.trk.x + U.trk.y), 4u, ${(-belly.z).toFixed(3)}, ${belly.z.toFixed(3)}, m); if (b.w < t.w) { return b; }` : ''} return t; }
 @compute @workgroup_size(64) fn go(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= U.n) { return; } let a = A[i]; if (a.v.w > 0.0) { var b = a; b.v.w = a.v.w - U.dt; if (b.v.w <= 0.0) { b.v.w = 0.0; b.p.x -= 50.0; } O[i] = b; return; }   // (a ball waiting its turn to be poured, kept 50 m off)
+  ${nap ? `if (id.x >= atomicLoad(&G[${LB}u])) { return; } let i = atomicLoad(&G[${LB + 4}u + id.x]);` : 'let i = id.x; if (i >= U.n) { return; }'} var a = A[i];${nap ? `
+  if (a.p.w > 2.5) { O[i] = a; return; } var load = false;
+  if (a.p.w > 0.5) { var up = Q.P.w > 0.5 && struck(a.p.xyz, 0.006);
+    if (!up) { for (var s = 0u; s < ${K}u; s++) { let e = L[2u * (i * ${K}u + s)]; if (e.w < 0.0) { break; } let b = A[u32(e.w)]; if (b.p.w > 0.5) { continue; } let l = length(a.p.xyz - b.p.xyz); if (l < 2.02 * U.r && (dot(b.v.xyz, b.v.xyz) > ${(nap.wake ** 2).toFixed(6)} || (2.0 * U.r - l) * U.k > ${nap.push.toFixed(1)} * U.m * 9.81)) { up = true; break; } } }
+    if (!up) { a.w.w = max(0.0, a.w.w - 0.125); O[i] = a; return; } a.p.w = 0.0; a.w.w = 0.0; }` : ''} if (a.v.w > 0.0) { var b = a; b.v.w = a.v.w - U.dt; if (b.v.w <= 0.0) { b.v.w = 0.0; b.p.x -= 50.0; } O[i] = b; return; }   // (a ball waiting its turn to be poured, kept 50 m off)
   let p = a.p.xyz; let v = a.v.xyz; let w = a.w.xyz; let R = U.r; Fo = vec3f(0.0); To = vec3f(0.0);
   for (var s = 0u; s < ${K}u; s++) { let o = 2u * (i * ${K}u + s); let e = L[o]; if (e.w < 0.0) { break; } let b = A[u32(e.w)]; let d = p - b.p.xyz; let l = length(d);
-    if (l < 2.0 * R && l > 1e-6) { let n = d / l; L[o] = vec4f(touch(n, 2.0 * R - l, v - b.v.xyz - R * cross(w + b.w.xyz, n), e.xyz, U.muB, U.k, U.c, U.kt, U.ct), e.w);
+    if (l < 2.0 * R && l > 1e-6) { let n = d / l;${nap ? ` load = load || (2.0 * R - l) * U.k > ${nap.push.toFixed(1)} * U.m * 9.81;` : ''} L[o] = vec4f(touch(n, 2.0 * R - l, v - b.v.xyz - R * cross(w + b.w.xyz, n), e.xyz, U.muB, U.k, U.c, U.kt, U.ct), e.w);
       if (U.grip > 0.0) { L[o + 1u] = vec4f(hold(w - b.w.xyz, L[o + 1u].xyz, U.grip * R * Fn), 0.0); } }
     else if (any(e.xyz != vec3f(0.0)) || any(L[o + 1u] != vec4f(0.0))) { L[o] = vec4f(0.0, 0.0, 0.0, e.w); L[o + 1u] = vec4f(0.0); } }
   // the pit and the yard: 0 the ground under it, 1 and 2 the walls
   var n: array<vec4f, ${BS}>; var brake = 0.0; let h = i * ${BS}u; let qx = abs(p.x) - U.hx; let qz = abs(p.z) - U.hz; let sx = vec3f(-sign(p.x), 0.0, 0.0); let sz = vec3f(0.0, 0.0, -sign(p.z));
   // (the near side of the pit is a sheet of glass, and in front of it the ground is as low as the pit's floor, as it is drawn)
   let back = -U.hz - p.z; let gz = p.z - U.hz - 0.01; let gd = abs(gz) - 0.01; let gs = vec3f(0.0, 0.0, sign(gz));
-  if (U.tall > 0.5) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.y - U.y0)); n[1] = vec4f(sx, R + qx); n[2] = vec4f(sz, R + qz); }
+  if (U.tall > 0.5) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.y - U.y0));${fence ? `   // (a fence so high round the field: a ball bumps it from either side, and goes over the top)
+    if (p.y < ${fence.toFixed(2)}) { if (qz < 0.0) { n[1] = select(vec4f(sx, R + qx), vec4f(-sx, R + 0.12 - qx), qx > 0.06); } if (qx < 0.0) { n[2] = select(vec4f(sz, R + qz), vec4f(-sz, R + 0.12 - qz), qz > 0.06); } } }` : ' n[1] = vec4f(sx, R + qx); n[2] = vec4f(sz, R + qz); }'}
 ${shut ? `  else if (qx < 0.0 && qz < 0.0) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.y - U.y0));
     if (p.y < 0.0) { n[1] = vec4f(sx, R + qx); n[2] = vec4f(sz, R + qz); }
     else { let dx = length(vec2f(qx, p.y)); n[1] = vec4f((sx * -qx + vec3f(0.0, p.y, 0.0)) / max(dx, 1e-6), R - dx); let dz = length(vec2f(qz, p.y)); n[2] = vec4f((sz * -qz + vec3f(0.0, p.y, 0.0)) / max(dz, 1e-6), R - dz); } }
@@ -113,7 +137,7 @@ ${shut ? `  else if (qx < 0.0 && qz < 0.0) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.
     let side = select(vec2f(-zo, -zi), vec2f(zi, zo), q.z > 0.0); let f = plate(U.ns * 4u, U.nh, side.x, side.y, q); if (f.w < d4) { n[4] = vec4f(f.xyz, R - f.w); }
     for (var s = 0u; s < 4u; s++) { let t = plate(U.ns * 4u + U.nh, U.nt, U.teeth[s].x, U.teeth[s].y, q); if (t.w < d5) { d5 = t.w; n[5] = vec4f(t.xyz, R - t.w); } } }
   // the tracks: 6, the one on this side
-  n[6] = vec4f(0.0); let mr = p - B.mo.xyz; if (U.trk.y > 0.5 && dot(mr, mr) < 9.0) { let m = vec3f(dot(mr, B.mx.xyz), dot(mr, B.my.xyz), dot(mr, B.mz.xyz)); if (m.y < 1.0 + R) { let sd = select(vec2f(-U.trk.w, -U.trk.z), vec2f(U.trk.z, U.trk.w), m.z > 0.0); let t = plate(u32(U.trk.x), u32(U.trk.y), sd.x, sd.y, m); n[6] = vec4f(t.xyz, R - t.w); } }
+  n[6] = vec4f(0.0); let mr = p - B.mo.xyz; if (U.trk.y > 0.5 && dot(mr, mr) < 9.0) { let m = vec3f(dot(mr, B.mx.xyz), dot(mr, B.my.xyz), dot(mr, B.mz.xyz)); if (m.y < 1.0 + R) { let t = under(m); n[6] = vec4f(t.xyz, R - t.w); } }
   if (n[6].w > 0.0) { let o = n[6].xyz; let u = o.x * B.mx.xyz + o.y * B.my.xyz + o.z * B.mz.xyz; let arm = mr - u * (R - n[6].w); let vs = vec3f(B.mx.w, B.mo.w, B.mz.w) + cross(B.mW.xyz, arm) + select(Q.belt.x, Q.belt.y, dot(mr, B.mz.xyz) > 0.0) * (o.y * B.mx.xyz - o.x * B.my.xyz); let f0 = Fo;   // (the belt runs round: along the top forward, down the front)
     H[h + 6u] = vec4f(touch(u, n[6].w, v - R * cross(w, u) - vs, H[h + 6u].xyz, U.muP, 2.0 * U.k, U.c * 2.0, 2.0 * U.kt, 2.0 * U.ct), 1.0); let f = f0 - Fo; let t = cross(arm, f);
     for (var a = 0u; a < 3u; a++) { atomicAdd(&sum[8u + a], i32(round(f[a] * ${SCALE}.0))); atomicAdd(&sum[11u + a], i32(round(t[a] * ${SCALE}.0))); } }
@@ -137,7 +161,10 @@ ${shut ? `  else if (qx < 0.0 && qz < 0.0) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.
   var wn = w + To / U.inert * U.dt; if (brake > 0.0) { let d = wn - B.W.xyz; let l = length(d); wn = B.W.xyz + d * max(0.0, l - brake / U.inert * U.dt) / max(l, 1e-9); }   // (grip against the steel)
   let wl = length(wn); let rr = select(0.0, max(0.1, 2.5 * U.grip) * 2.0 * U.k * n[0].w * R / U.inert * U.dt, n[0].w > 0.0);
   let v1 = (v + (Fo / U.m + U.g.xyz) * U.dt) * U.drag; let w1 = wn * (max(0.0, wl - rr) / max(wl, 1e-9)) * U.spin; let r = a.q; let dq = 0.5 * U.dt * vec4f(w1 * r.w + cross(w1, r.xyz), -dot(w1, r.xyz));
-  O[i] = Ball(vec4f(p + v1 * U.dt, 0.0), vec4f(v1, 0.0), vec4f(w1, 0.0), normalize(r + dq));
+${nap ? `  // at rest for a while, nothing pressing hard and no steel near: asleep
+  var still = a.w.w + U.dt; if (dot(v1, v1) > ${(nap.rest ** 2).toFixed(6)} || dot(w1, w1) * R * R > ${(nap.rest ** 2).toFixed(6)} || load || n[3].w > 0.0 || n[4].w > 0.0 || n[5].w > 0.0 || n[6].w > 0.0 || length(q - U.cen) < U.bound) { still = 0.0; }
+  if (still > ${nap.after.toFixed(3)}) { O[i] = Ball(vec4f(p, 1.0), vec4f(0.0), vec4f(0.0, 0.0, 0.0, 10.0), r); return; }   // (w.w: it stays on the list a little longer, until both copies of it and of its touches agree)
+  O[i] = Ball(vec4f(p + v1 * U.dt, 0.0), vec4f(v1, 0.0), vec4f(w1, still), normalize(r + dq));` : '  O[i] = Ball(vec4f(p + v1 * U.dt, 0.0), vec4f(v1, 0.0), vec4f(w1, 0.0), normalize(r + dq));'}
 }
 
 // The machine itself, before each small step: 21.7 t standing on its two tracks, which push up but can't pull down, so a
@@ -171,30 +198,32 @@ fn bend(t: f32, e: vec3f, v: vec3f) -> vec3f { return v * cos(t) + cross(e, v) *
   B.mo = vec4f(o, vo); B.mx = vec4f(spin2(p, q, vec3f(1.0, 0.0, 0.0)), Q.mv.x); B.my = vec4f(spin2(p, q, vec3f(0.0, 1.0, 0.0)), 0.0); B.mz = vec4f(spin2(p, q, vec3f(0.0, 0.0, 1.0)), Q.mv.y); B.mW = vec4f(wd, 0.0);
   if (Q.acc.w > 0.5) { B.tF = vec4f(0.0); B.tM = vec4f(0.0); B.gF = vec4f(0.0); } B.tF += vec4f(F0, 0.0); B.tM += vec4f(M0, dot(M0, B.ez.xyz)); B.gF += vec4f(G, 0.0);
 }
-@compute @workgroup_size(64) fn pack(@builtin(global_invocation_id) id: vec3u) { let i = id.x; if (i >= U.n) { return; } out[2u * i] = vec4f(A[i].p.xyz, length(A[i].v.xyz)); out[2u * i + 1u] = A[i].q; }
+${nap ? '@compute @workgroup_size(64) fn rouse(@builtin(global_invocation_id) id: vec3u) { let i = id.x; if (i >= U.n) { return; } var b = A[i]; if (b.p.w < 1.5) { b.p.w = 0.0; b.w.w = 0.0; } O[i] = b; }' : ''}
+@compute @workgroup_size(64) fn pack(@builtin(global_invocation_id) id: vec3u) { let i = id.x; if (i >= U.n) { return; } out[2u * i] = vec4f(A[i].p.xyz, ${nap ? 'select(length(A[i].v.xyz), -A[i].p.w, A[i].p.w > 0.5)' : 'length(A[i].v.xyz)'}); out[2u * i + 1u] = A[i].q; }
 `;
 
 // shape: { shell: [quad...], hull: [...], tooth: [...], teethZ: [[z0, z1]...], zi, zo, cen, bound }   pit: { hx, hz, y0 }
-export async function ballGpu({ cap, R, kg, shape, pit, HZ = 60, SUB = 64, every = 8, stiff = 1, mu = [0.45, 0.4, 0.52], bounce = 0.5, roll = 0.3, low = false, feelers = [], org = [0, 0, 0], bolted = false, grip = 0, crush = 0, tracks = null, give = 0, floor = 4e6, yields = 4e5, shut = false, parts = null }) {
+export async function ballGpu({ cap, R, kg, shape, pit, HZ = 60, SUB = 64, every = 8, stiff = 1, mu = [0.45, 0.4, 0.52], bounce = 0.5, roll = 0.3, low = false, feelers = [], org = [0, 0, 0], bolted = false, grip = 0, crush = 0, tracks = null, give = 0, floor = 4e6, yields = 4e5, shut = false, parts = null, grid = [64, 32, 32], nap = null, fence = 0 }) {
+  const NC = grid[0] * grid[1] * grid[2];
   const ad = navigator.gpu && await navigator.gpu.requestAdapter({ powerPreference: low ? 'low-power' : 'high-performance' }); if (!ad || ad.limits.maxStorageBuffersPerShaderStage < 9) return null;
   const dev = await ad.requestDevice({ requiredLimits: { maxStorageBuffersPerShaderStage: 9 } }), errs = []; dev.onuncapturederror = (e) => { errs.push(e.error.message); console.error(e.error.message); };
   const ccw = (q) => { let a = 0; q.forEach((p, i) => { const b = q[(i + 1) % q.length]; a += p[0] * b[1] - b[0] * p[1]; }); return a > 0 ? q : q.slice().reverse(); };
-  const verts = [...shape.shell.flatMap(ccw), ...ccw(shape.hull), ...ccw(shape.tooth), ...(tracks ? ccw(tracks.hull) : [])], NV = verts.length, S = GPUBufferUsage, buf = (size, usage) => dev.createBuffer({ size, usage });
-  const STO = S.STORAGE | S.COPY_DST | S.COPY_SRC, st = [0, 1].map(() => buf(cap * 64, STO)), li = [0, 1].map(() => buf(cap * K * 32, STO)), hi = buf(cap * BS * 16, STO), gr = buf(NC * 4 * (1 + CAP), STO), su = buf(64, STO), ou = buf(cap * 32, STO), ri = buf(256, STO);
+  const verts = [...shape.shell.flatMap(ccw), ...ccw(shape.hull), ...ccw(shape.tooth), ...(tracks ? ccw(tracks.hull) : []), ...(tracks && tracks.belly ? ccw(tracks.belly.box) : [])], NV = verts.length, S = GPUBufferUsage, buf = (size, usage) => dev.createBuffer({ size, usage });
+  const STO = S.STORAGE | S.COPY_DST | S.COPY_SRC, st = [0, 1].map(() => buf(cap * 64, STO)), li = [0, 1].map(() => buf(cap * K * 32, STO)), hi = buf(cap * BS * 16, STO), gr = buf(NC * 4 * (1 + CAP) + 16 + (nap ? cap * 4 : 0), STO), ind = buf(16, S.INDIRECT | S.COPY_DST), su = buf(64, STO), ou = buf(cap * 32, STO), ri = buf(256, STO);
   const save = { st: buf(cap * 64, STO), li: buf(cap * K * 32, STO), hi: buf(cap * BS * 16, STO), ri: buf(256, STO) }, VO = 76 + 4 * NF, hulls = parts ? parts.flatMap((q) => q.solids) : [], sides = hulls.flatMap((q) => q.sides || []), MH = Math.max(1, hulls.length), MP = Math.max(1, sides.length), PU = VO * 4 + 16 * (NV + 6 + 2 * MH + MP), up = buf(PU, S.UNIFORM | S.COPY_DST), po = buf(512 * SUB, S.UNIFORM | S.COPY_DST);
   const V = GPUShaderStage.COMPUTE, lay = dev.createBindGroupLayout({ entries: [{ binding: 0, visibility: V, buffer: { type: 'uniform' } }, { binding: 1, visibility: V, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 496 } }, ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((b) => ({ binding: b, visibility: V, buffer: { type: b === 2 || b === 5 ? 'read-only-storage' : 'storage' } }))] });
-  const mod = dev.createShaderModule({ code: WGSL(NV, MH, MP, shut).replace("YIELDS", yields.toFixed(1)) }), inf = await mod.getCompilationInfo(); { const e = inf.messages.filter((m) => m.type === 'error'); if (e.length) throw new Error('balls: ' + e.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join(' | ')); }
-  const layout = dev.createPipelineLayout({ bindGroupLayouts: [lay] }), pipe = {}; for (const e of ['clear', 'insert', 'look', 'go', 'rig', 'pack']) pipe[e] = await dev.createComputePipelineAsync({ layout, compute: { module: mod, entryPoint: e } });
+  const mod = dev.createShaderModule({ code: WGSL(NV, MH, MP, shut, grid, nap, tracks && tracks.belly, fence).replace("YIELDS", yields.toFixed(1)) }), inf = await mod.getCompilationInfo(); { const e = inf.messages.filter((m) => m.type === 'error'); if (e.length) throw new Error('balls: ' + e.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join(' | ')); }
+  const layout = dev.createPipelineLayout({ bindGroupLayouts: [lay] }), pipe = {}; for (const e of ['clear', 'insert', 'look', 'go', 'rig', 'pack', ...(nap ? ['count', 'rouse'] : [])]) pipe[e] = await dev.createComputePipelineAsync({ layout, compute: { module: mod, entryPoint: e } });
   const bind = (a, l) => dev.createBindGroup({ layout: lay, entries: [up, { b: po, size: 496 }, st[a], st[1 - a], li[l], li[1 - l], hi, gr, su, ou, ri].map((b, i) => ({ binding: i, resource: b.b ? { buffer: b.b, size: b.size } : { buffer: b } })) }), bg = [[bind(0, 0), bind(0, 1)], [bind(1, 0), bind(1, 1)]];
   let n = 0, a = 0, l = 0, g = [0, -9.81, 0], tall = 0, drag = 1, loose = false, saved = null; const dt = 1 / HZ / SUB, dt0 = 1 / 60 / 64, k = stiff * kg * (0.2 / dt0) ** 2, beta = -Math.log(bounce) / Math.hypot(Math.PI, Math.log(bounce)), c = 2 * beta * Math.sqrt(kg / 2 * k);
-  const params = () => { const b = new ArrayBuffer(PU), f = new Float32Array(b), u = new Uint32Array(b); u.set([n, shape.shell.length, shape.hull.length, shape.tooth.length]); f.set([R, dt, k, k * 0.5, c, c * 0.5, kg, 0.4 * kg * R * R, ...g, 0, pit.hx, pit.hz, pit.y0, tall, 2 * R + 0.02, dt * every, Math.exp(-roll * dt), drag, loose ? 0.3 : mu[0], mu[1], loose ? 0.3 : mu[2], shape.bound + R, ...shape.cen, loose ? 0 : grip, shape.zi, shape.zo, loose ? 0 : crush, floor, tracks ? NV - tracks.hull.length : 0, tracks ? tracks.hull.length : 0, tracks ? tracks.z0 : 0, tracks ? tracks.z1 : 0], 4);
+  const params = () => { const b = new ArrayBuffer(PU), f = new Float32Array(b), u = new Uint32Array(b); u.set([n, shape.shell.length, shape.hull.length, shape.tooth.length]); f.set([R, dt, k, k * 0.5, c, c * 0.5, kg, 0.4 * kg * R * R, ...g, 0, pit.hx, pit.hz, pit.y0, tall, 2 * R + 0.02, dt * every, Math.exp(-roll * dt), drag, loose ? 0.3 : mu[0], mu[1], loose ? 0.3 : mu[2], shape.bound + R, ...shape.cen, loose ? 0 : grip, shape.zi, shape.zo, loose ? 0 : crush, floor, tracks ? NV - tracks.hull.length - (tracks.belly ? 4 : 0) : 0, tracks ? tracks.hull.length : 0, tracks ? tracks.z0 : 0, tracks ? tracks.z1 : 0], 4);
     shape.teethZ.forEach((z, i) => f.set(z, 40 + 4 * i)); verts.forEach((p, i) => f.set(p, VO + 4 * i)); f.set([org[0], bolted ? 1 : 0, org[2], Math.min(NF, feelers.length)], 72); feelers.slice(0, NF).forEach((p, i) => f.set(p, 76 + 4 * i));
     if (parts) { let i = 0, k = 0; const at = VO + 4 * NV; parts.forEach((q, j) => { f.set(q.ball, at + 4 * j); f.set([i, i + q.solids.length], at + 12 + 4 * j); for (const h of q.solids) { f.set(h.ball, at + 24 + 8 * i); f.set(h.wheel ? [h.wheel[0], h.wheel[1], 0, 1] : [k, h.sides.length, 0, 0], at + 28 + 8 * i); for (const p of h.sides || []) f.set(p, at + 24 + 8 * MH + 4 * k++); i++; } }); } dev.queue.writeBuffer(up, 0, b); };
   const zero = new Int32Array(8), pb = new Float32Array(128 * SUB), pool = [], ring = Array.from({ length: 8 }, () => new Float32Array(8 * cap)); let rk = 0;   // (what a step gives back is good for the next 7 steps)
   // where the bucket is at each small step, a share s of the way from pose A to pose B: [place, x, y, z axes, speed, turning]
   let cv = null, acc = [0, 0, 0];
   const poses = (A, B) => { const T = 1 / HZ, v1 = A.com.map((x, i) => (B.com[i] - x) / T); acc = acc.map((x, i) => x + (Math.max(-6, Math.min(6, cv ? (v1[i] - cv[i]) / T : 0)) - x) * 0.5); cv = v1; const V = [0, 1, 2].map((i) => (B.P[i] - A.P[i]) / T), wa = (B.a - A.a) / T, wy = (B.yaw - A.yaw) / T, M0 = A.at || { x: org[0], z: org[2], h: 0 }, M1 = B.at || M0, vx = (M1.x - M0.x) / T, vz = (M1.z - M0.z) / T, wh = (M1.h - M0.h) / T;
-    for (let s = 0; s < SUB; s++) { const t = s / SUB, an = A.a + (B.a - A.a) * t, y = A.yaw + (B.yaw - A.yaw) * t, ca = Math.cos(an), sa = Math.sin(an), cy = Math.cos(y), sy = Math.sin(y); pb.set([A.P[0] + V[0] * T * t, A.P[1] + V[1] * T * t, A.P[2] + V[2] * T * t, 0, ca * cy, sa, -ca * sy, 0, -sa * cy, ca, sa * sy, 0, sy, 0, cy, 0, ...V, 0, wa * sy, wy, wa * cy, 0, ...A.com.map((x, i) => x + (B.com[i] - x) * t), B.kg, ...acc, s ? 0 : 1, ...B.I, 0, 0, ...A.foot.map((x, i) => x + (B.foot[i] - x) * t), give], 128 * s);
+    for (let s = 0; s < SUB; s++) { const t = s / SUB, an = A.a + (B.a - A.a) * t, y = A.yaw + (B.yaw - A.yaw) * t, ca = Math.cos(an), sa = Math.sin(an), cy = Math.cos(y), sy = Math.sin(y); pb.set([A.P[0] + V[0] * T * t, A.P[1] + V[1] * T * t, A.P[2] + V[2] * T * t, s % 4 ? 0 : 1, ca * cy, sa, -ca * sy, 0, -sa * cy, ca, sa * sy, 0, sy, 0, cy, 0, ...V, 0, wa * sy, wy, wa * cy, 0, ...A.com.map((x, i) => x + (B.com[i] - x) * t), B.kg, ...acc, s ? 0 : 1, ...B.I, 0, 0, ...A.foot.map((x, i) => x + (B.foot[i] - x) * t), give], 128 * s);
       const h = M0.h + wh * T * t; pb.set([M0.x + vx * T * t, M0.z + vz * T * t, Math.cos(h), Math.sin(h), vx, vz, wh, 0, ...(B.belt || [0, 0]), 0, 0], 128 * s + 40); if (parts && B.truck) for (let j = 0; j < 3; j++) pb.set(mid(A.truck[j], B.truck[j], t, T), 128 * s + 52 + 24 * j); } dev.queue.writeBuffer(po, 0, pb); };
   // a truck part a share t of the way from pose a to pose b ({ P, R: x, y, z axes end to end }), and how fast it goes and turns
   const mid = (a, b, t, T) => { const X = a.R, Y = b.R, D = (i, j) => X[i] * Y[j] + X[i + 3] * Y[j + 3] + X[i + 6] * Y[j + 6], w = [(D(1, 2) - D(2, 1)) / 2, (D(2, 0) - D(0, 2)) / 2, (D(0, 1) - D(1, 0)) / 2].map((v) => v), l = Math.hypot(...w), k = l > 1e-9 ? Math.asin(Math.min(1, l)) / l : 1, W = w.map((v) => v * k), an = Math.hypot(...W) * t, u = an > 1e-9 ? W.map((v) => v * t / an) : [0, 0, 1], c = Math.cos(an), s = Math.sin(an), o = [0, 1, 2].map((i) => a.P[i] + (b.P[i] - a.P[i]) * t); o.push(0);
@@ -205,13 +234,15 @@ export async function ballGpu({ cap, R, kg, shape, pit, HZ = 60, SUB = 64, every
     set(pts, tallWalls = false, fresh = true) { n = pts.length; a = l = 0; tall = tallWalls ? 1 : 0; const f = new Float32Array(16 * n); pts.forEach((p, i) => { f.set(p.slice(0, 3), 16 * i); f[16 * i + 15] = 1; if (p[3] > 0) { f[16 * i] += 50; f[16 * i + 7] = p[3]; } }); dev.queue.writeBuffer(st[0], 0, f); const e = dev.createCommandEncoder(); e.clearBuffer(hi); if (fresh) e.clearBuffer(ri); e.clearBuffer(su); cv = null; acc = [0, 0, 0]; dev.queue.submit([e.finish()]); const no = new Float32Array(8 * K * n).fill(-1); for (const b of li) dev.queue.writeBuffer(b, 0, no); params(); },
     tune(o) { if (o.g) g = o.g; if ('tall' in o) tall = o.tall ? 1 : 0; if ('drag' in o) drag = o.drag; if ('loose' in o) loose = o.loose; params(); },
     keep() { const e = dev.createCommandEncoder(); e.copyBufferToBuffer(st[a], 0, save.st, 0, cap * 64); e.copyBufferToBuffer(li[l], 0, save.li, 0, cap * K * 32); e.copyBufferToBuffer(hi, 0, save.hi, 0, cap * BS * 16); e.copyBufferToBuffer(ri, 0, save.ri, 0, 256); dev.queue.submit([e.finish()]); saved = { n }; },
-    back() { if (!saved) return false; n = saved.n; a = l = 0; g = [0, -9.81, 0]; tall = 0; drag = 1; loose = false; const e = dev.createCommandEncoder(); e.copyBufferToBuffer(save.st, 0, st[0], 0, cap * 64); e.copyBufferToBuffer(save.li, 0, li[0], 0, cap * K * 32); e.copyBufferToBuffer(save.hi, 0, hi, 0, cap * BS * 16); e.copyBufferToBuffer(save.ri, 0, ri, 0, 256); e.clearBuffer(su); cv = null; acc = [0, 0, 0]; dev.queue.submit([e.finish()]); params(); return true; },
+    back() { if (!saved) return false; n = saved.n; a = l = 0; g = [0, -9.81, 0]; tall = 0; drag = 1; loose = false; const e = dev.createCommandEncoder(); for (const i of [0, 1]) { e.copyBufferToBuffer(save.st, 0, st[i], 0, cap * 64); e.copyBufferToBuffer(save.li, 0, li[i], 0, cap * K * 32); } e.copyBufferToBuffer(save.hi, 0, hi, 0, cap * BS * 16); e.copyBufferToBuffer(save.ri, 0, ri, 0, 256); e.clearBuffer(su); cv = null; acc = [0, 0, 0]; dev.queue.submit([e.finish()]); params(); return true; },
+    // wake every ball (for the checks)
+    rouse() { const e = dev.createCommandEncoder(), p = e.beginComputePass(); p.setBindGroup(0, bg[a][l], [0]); p.setPipeline(pipe.rouse); p.dispatchWorkgroups(Math.ceil(n / 64)); p.end(); dev.queue.submit([e.finish()]); a = 1 - a; },
     // one step of 1/60 s, the bucket going from pose A to pose B (as the machine sees it; com, kg, I: the machine's middle of mass, weight and how hard it is to tip). Gives { f: places and speed, then turn, of every ball; F: push [x, y, z N, turn N m]; floor: the pit floor's share of it; M: the machine's height, nose up, right side down (m, rad); full }
     step(A, B, quiet = false) {
-      poses(A, B); dev.queue.writeBuffer(su, 24, zero, 0, 2); const e = dev.createCommandEncoder(), p = e.beginComputePass(), wg = Math.ceil(n / 64);
+      poses(A, B); dev.queue.writeBuffer(su, 24, zero, 0, 2); const e = dev.createCommandEncoder(), wg = Math.ceil(n / 64); let p = e.beginComputePass();
       for (let s = 0; s < SUB; s++) {
-        if (s % every === 0) { l = 1 - l; p.setBindGroup(0, bg[a][l], [512 * s]); p.setPipeline(pipe.clear); p.dispatchWorkgroups(NC / 256); p.setPipeline(pipe.insert); p.dispatchWorkgroups(wg); p.setPipeline(pipe.look); p.dispatchWorkgroups(wg); }
-        p.setBindGroup(0, bg[a][l], [512 * s]); p.setPipeline(pipe.rig); p.dispatchWorkgroups(1); p.setPipeline(pipe.go); p.dispatchWorkgroups(wg); a = 1 - a;
+        if (s % every === 0) { l = 1 - l; p.setBindGroup(0, bg[a][l], [512 * s]); p.setPipeline(pipe.clear); p.dispatchWorkgroups(NC / 256); p.setPipeline(pipe.insert); p.dispatchWorkgroups(wg); p.setPipeline(pipe.look); p.dispatchWorkgroups(wg); if (nap) { p.setPipeline(pipe.count); p.dispatchWorkgroups(1); p.end(); e.copyBufferToBuffer(gr, NC * 4 * (1 + CAP) + 4, ind, 0, 12); p = e.beginComputePass(); } }
+        p.setBindGroup(0, bg[a][l], [512 * s]); p.setPipeline(pipe.rig); p.dispatchWorkgroups(1); p.setPipeline(pipe.go); if (nap) p.dispatchWorkgroupsIndirect(ind, 0); else p.dispatchWorkgroups(wg); a = 1 - a;
       }
       if (quiet) { p.end(); dev.queue.submit([e.finish()]); return null; }
       p.setBindGroup(0, bg[a][l], [0]); p.setPipeline(pipe.pack); p.dispatchWorkgroups(wg); p.end(); const rb = pool.pop() || buf(cap * 32 + 320, S.MAP_READ | S.COPY_DST); e.copyBufferToBuffer(su, 0, rb, 0, 64); e.copyBufferToBuffer(ri, 0, rb, 64, 256); e.copyBufferToBuffer(ou, 0, rb, 320, n * 32); dev.queue.submit([e.finish()]); const m = n;

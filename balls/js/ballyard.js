@@ -4,28 +4,28 @@
 //   ?n=1 | 2 | 100 | 10000   ?manual=1 nothing moves until a check calls lab.step(levers)   ?nosteel=1 ?notruck=1 the balls don't feel the bucket / the truck (prove the checks)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=889233daf4';
-import { bucketProfile, SOIL } from './dirt.js?b=889233daf4';
-import { armFeel } from './armfeel.js?b=889233daf4';
-import { Controls } from './controls.js?b=889233daf4';
-import { ballGpu } from './ballgpu.js?b=889233daf4';
-import { centreOfMass, MASS } from './footing.js?b=889233daf4';
-import { makeMachine } from './machinedraw.js?b=889233daf4';
-import { makeTruck } from './truckdraw.js?b=889233daf4';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=889233daf4';
-import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=889233daf4';
+import { rigFromGltf, Excavator } from './excavator.js?b=16be470af3';
+import { bucketProfile, SOIL } from './dirt.js?b=16be470af3';
+import { armFeel } from './armfeel.js?b=16be470af3';
+import { Controls } from './controls.js?b=16be470af3';
+import { ballGpu } from './ballgpu.js?b=16be470af3';
+import { centreOfMass, MASS } from './footing.js?b=16be470af3';
+import { makeMachine } from './machinedraw.js?b=16be470af3';
+import { makeTruck } from './truckdraw.js?b=16be470af3';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=16be470af3';
+import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=16be470af3';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60, YARD = 250;
 const L = window.lab = { ready: false, error: null };
 // the stages: how many, and how big (the radius, m). The first two are big enough to watch, and two fit side by side in the bucket (0.91 m inside); from 100 up they get small
-const STAGES = { 1: 0.2, 2: 0.2, 100: 0.1, 10000: 0.04 };
+const STAGES = { 1: 0.2, 2: 0.2, 100: 0.1, 10000: 0.04, 40000: 0.1 };   // (40000: no pit, a fenced field 22 m square, knee-deep in balls that sleep until something touches them)
 try { await main(); } catch (e) { L.error = String(e && e.stack || e); $('info').textContent = /no graphics/.test(L.error) ? 'This page needs a newer browser: use Chrome or Edge on a computer, or Safari on iOS 26.' : 'error: ' + L.error; }
 
 async function main() {
   const A = '../assets/', J = async (f) => (await fetch(A + f)).json(), latest = await J('LATEST.json'), bytes = (f) => fetch(A + f).then((r) => r.arrayBuffer());
   const [rigJ, data, coll, glb, glbT] = await Promise.all([J(latest.rig), J(latest.data), J(latest.collision), bytes(latest.excavator), bytes(latest.rocktruck)]);
   const head = (b) => JSON.parse(new TextDecoder().decode(new Uint8Array(b, 20, new DataView(b).getUint32(12, true)))), gltf = head(glb), gltfT = head(glbT);
-  const N = L.N = STAGES[num('n', 1)] ? num('n', 1) : 1, R = STAGES[N], KG = 2600 * 4 / 3 * Math.PI * R ** 3;   // (as heavy as stone its size)
+  const N = L.N = STAGES[num('n', 1)] ? num('n', 1) : 1, R = STAGES[N], FIELD = N === 40000, FH = 11, KG = 2600 * 4 / 3 * Math.PI * R ** 3;   // (as heavy as stone its size)
 
   // ---- the bucket's steel in its own frame: the curved shell as flat plates, two sides, the teeth
   const prof = bucketProfile(data.bucket_interior), W2 = prof.width / 2, PLATE = 0.04, inner = prof.inner, shell = [], line = [];
@@ -50,11 +50,11 @@ async function main() {
   const belt = coll.shapes.find((q) => q.body === 'EX_TrackBelt_R'), TRK = { hull: hull(belt.points.filter((q) => q[2] > 0).map((q) => [q[0], q[1] + 0.4])), z0: 0.895, z1: 1.495 };
 
   // ---- the pit: 3.8 x 2 m and 0.65 deep, so 10,000 small balls all but fill it. The machine starts facing it
-  const PIT = { x0: 3.7, x1: 7.5, y0: -0.65, zh: 1.0 }, START = { x: 7.0, y: 0.9, curl: -20 };
+  const PIT = { x0: 3.7, x1: 7.5, y0: FIELD ? 0 : -0.65, zh: 1.0 }, START = { x: 7.0, y: FIELD ? 1.6 : 0.9, curl: -20 };
   let ex, feel, truck, zc = 0, MT = [0, 0, 0, 0], B0 = null, sent = null, G = null, newest = null, K0 = null, F = [0, 0, 0, 0], auto = null;
-  const run = [0, 0], O = () => [(PIT.x0 + PIT.x1) / 2, 0, zc];
+  const run = [0, 0], O = () => (FIELD ? [0, 0, 0] : [(PIT.x0 + PIT.x1) / 2, 0, zc]);
   const TP = truckParts(coll.shapes, gltfT), posesOf = (T) => partPoses(T, TP.pivot, TP.hinge, O());
-  const balls = { n: 0, p: null, q: null, sp: null, loc: null }, C = { crossed: 0, inB: 0, inT: 0, inPit: 0, fast: 0, now: 0, over: 0, push: 0, lift: [0, 0], raw: [0, 0, 0, 0] };
+  const balls = { n: 0, p: null, q: null, sp: null, loc: null }, C = { crossed: 0, inB: 0, inT: 0, inPit: 0, awake: 0, fast: 0, now: 0, over: 0, push: 0, lift: [0, 0], raw: [0, 0, 0, 0] };
 
   // ---- where things are. The arm is worked out as the machine sees it (heading 0, standing at 0), then turned and moved to where it stands
   const axes = (P, a, yaw) => { const ca = Math.cos(a), sa = Math.sin(a), cy = Math.cos(yaw), sy = Math.sin(yaw); return { P, a, yaw, ex: [ca * cy, sa, -ca * sy], ey: [-sa * cy, ca, sa * sy], ez: [sy, 0, cy] }; };
@@ -79,13 +79,13 @@ async function main() {
     return { ...B, P: [P[0] + B.at.x + o[0], P[1] + M[0], P[2] + B.at.z + o[2]], ex: v(turn(M[3], B.ez, B.ex)), ey: v(turn(M[3], B.ez, B.ey)), ez: v(B.ez), curl: B.curl + (M[1] + M[3]) / D2R };
   };
   const at = (B, x, y, z) => [0, 1, 2].map((i) => B.P[i] + x * B.ex[i] + y * B.ey[i] + z * B.ez[i]);
-  const overPit = (x, z) => Math.max(PIT.x0 - x, x - PIT.x1, Math.abs(z - zc) - PIT.zh);   // (under 0: over it)
+  const overPit = (x, z) => (FIELD ? 1e3 : Math.max(PIT.x0 - x, x - PIT.x1, Math.abs(z - zc) - PIT.zh));   // (under 0: over it)
   // the bucket where it may not go: into the pit's walls, far into the ground, into the truck
   const bang = (B0) => { const B = lean(B0, MT), o = O(); return B.T.on && feelers.some((f) => { const p = at(B, ...f); return inTruck(TP.parts, B.truck, [p[0] - o[0], p[1], p[2] - o[2]]); }); };
   const hits = (B0) => { const B = lean(B0, MT); if (feelers.some((f) => { const [x, y, z] = at(B, ...f); if (y > -0.02) return false; const w = overPit(x, z); return w > -0.02 ? w < -y || y < -0.2 : y < PIT.y0 - 0.2; })) return true; return bang(B0); };
   // the tracks over the pit's edge, off the yard, or into the truck
   const stuck = () => {
-    const h = ex.heading * D2R, c = Math.cos(h), s = Math.sin(h), o = O(); if (Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > YARD - 8) return true; const T = posesOf(truckNow(truck));
+    const h = ex.heading * D2R, c = Math.cos(h), s = Math.sin(h), o = O(); if (Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > (FIELD ? FH - 3.1 : YARD - 8)) return true; const T = posesOf(truckNow(truck));
     for (const x of [-2.3, -1.15, 0, 1.15, 2.3]) for (const z of [-1.5, -0.5, 0.5, 1.5]) { const X = ex.pos[0] + x * c + z * s, Z = ex.pos[2] - x * s + z * c; if (overPit(X, Z) < 0.1) return true; if (truck.visible && inTruck(TP.parts, T, [X - o[0], 0.8, Z - o[2]], 0.1)) return true; } return false;
   };
 
@@ -96,30 +96,32 @@ async function main() {
     ex.q = { swing: 0, boom: q.boom, stick: q.stick, bucket: q.bucket }; ex.loadKg = () => C.inB * KG; run.fill(0); C.inT = C.inB = 0; zc = ex.bucketPose().P[2];
     truck = L.truck = new Truck(ex, { spec: { minLoad: KG * 0.5 } }); const D = { x0: 18, x1: 34, z0: -32, z1: -20 }, spots = [];
     for (const z of [D.z1 - 2.5, D.z1 - 7.5]) for (let k = 0; k < 3; k++) spots.push({ x: D.x0 + 3 + 5 * k, z });
-    truck.setYard({ spots, R: 7, exitZ: D.z0 - 18, loopX: D.x1 + 12 }); truck.yardMode = true;
+    truck.setYard({ spots, R: 7, exitZ: D.z0 - 18, loopX: D.x1 + 12 }); truck.yardMode = true; if (FIELD) truck.visible = false;
     feel = armFeel(ex); MT = [0, 0, 0, 0]; F = [0, 0, 0, 0]; Object.assign(C, { crossed: 0, inPit: 0, fast: 0, now: 0, over: 0, push: 0, lift: [0, 0] }); auto = null; sent = pose(); B0 = lean(sent, MT);
   };
   const arrays = (n) => { balls.n = n; balls.p = new Float32Array(3 * n); balls.q = new Float32Array(4 * n); balls.sp = new Float32Array(n); balls.loc = new Float32Array(3 * n).fill(NaN); };
   const engine = async () => {
     const teeth = shell.filter((q) => q.kind === 'tooth'), all = shell.flatMap((q) => q.q);
-    const g = await ballGpu({ cap: Math.max(Math.ceil(num('cap', 64)), N), R, kg: KG, HZ, SUB: 64, stiff: num('stiff', N <= 2 ? 0.15 : 1), mu: [0.45, 0.4, 0.52], bounce: num('e', 0.3), crush: 0, tracks: TRK, give: 1.65e7, floor: 1.5e6, yields: 6e4, roll: 0.3, shut: true,
-      parts: Q.get('notruck') === '1' ? null : TP.parts, pit: { hx: (PIT.x1 - PIT.x0) / 2, hz: PIT.zh, y0: PIT.y0 }, feelers, org: O().map((v) => -v),
+    const g = await ballGpu({ cap: Math.max(Math.ceil(num('cap', 64)), N), R, kg: KG, HZ, SUB: 64, stiff: num('stiff', N <= 2 ? 0.15 : 1), mu: [0.45, 0.4, 0.52], bounce: num('e', 0.3), crush: num('crush', FIELD ? 0.6 : 0), tracks: FIELD ? { ...TRK, belly: { box: [[-1, 0.37], [1, 0.37], [1, 1.02], [-1, 1.02]], z: 0.9 } } : TRK, nap: FIELD && Q.get('nap') !== '0' ? { wake: num('wake', 0.06), push: num('push', 30), rest: num('rest', 0.05), after: 0.4 } : null, fence: FIELD ? 1 : 0, grid: FIELD ? [128, 16, 128] : undefined, give: 1.65e7, floor: 1.5e6, yields: 6e4, roll: 0.3, shut: true,
+      parts: FIELD || Q.get('notruck') === '1' ? null : TP.parts, pit: FIELD ? { hx: FH, hz: FH, y0: 0 } : { hx: (PIT.x1 - PIT.x0) / 2, hz: PIT.zh, y0: PIT.y0 }, feelers, org: O().map((v) => -v),
       shape: { shell: shell.filter((q) => q.kind === 'shell').map((q) => q.q), hull: hull(line), tooth: teeth[0].q, teethZ: teeth.map((t) => [t.z0, t.z1]), zi: W2, zo: W2 + PLATE, cen: [cen[0], cen[1], 0], bound: Q.get('nosteel') === '1' ? -R : Math.max(...all.map((p) => Math.hypot(p[0] - cen[0], p[1] - cen[1], W2 + PLATE))) } });
     if (!g) throw new Error('no graphics chip for it'); return g;
   };
   // own: a check's own balls [x, y, z, delay] in the yard
   const reset = async (own = null) => {
     fresh(); if (!G) G = L.G = await engine(); const o = O(), st = 2.02 * R, pts = []; let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    if (K0 && !own) { G.back(); arrays(K0.n); MT = K0.M.slice(); newest = { f: K0.f, B: sent, M: MT }; read(K0.f); }
+    if (K0 && !own) { G.back(); if (FIELD) G.tune({ tall: true }); arrays(K0.n); MT = K0.M.slice(); newest = { f: K0.f, B: sent, M: MT }; read(K0.f); }
     else {
       const go = async (k) => { let r; for (let i = 0; i < k; i++) { r = G.step(sent, sent, i < k - 1 && i % 8 !== 7); if (r) r = await r; } return r; };
       if (own) pts.push(...own.map((p) => [p[0] - o[0], p[1], p[2] - o[2], p[3] || 0]));
       else if (N <= 2) for (let i = 0; i < N; i++) pts.push([-0.35 + i * 0.75, PIT.y0 + R + 0.4, N === 1 ? 0.1 : i ? -0.21 : 0.22]);
-      else {
+      else if (FIELD) { // layer on layer over the whole field, but not where the machine stands
+        for (let y = R; pts.length < N; y += st) for (let x = -FH + R * 1.1; x < FH - R * 1.05 && pts.length < N; x += st) for (let z = -FH + R * 1.1; z < FH - R * 1.05 && pts.length < N; z += st) { if (Math.abs(x) < 2.45 && Math.abs(z) < 1.65) continue; pts.push([x + (rnd() - 0.5) * 0.1 * R, y, z + (rnd() - 0.5) * 0.1 * R]); }
+      } else {
         const hx = (PIT.x1 - PIT.x0) / 2, hz = N === 100 ? 0.75 : PIT.zh, lx = N === 100 ? 0.9 : hx;
         for (let y = PIT.y0 + R; pts.length < N; y += st) for (let x = -lx + R * 1.1; x < lx - R * 1.05 && pts.length < N; x += st) for (let z = -hz + R * 1.1; z < hz - R * 1.05 && pts.length < N; z += st) pts.push([x + (rnd() - 0.5) * 0.1 * R, y, z + (rnd() - 0.5) * 0.1 * R]);
       }
-      G.tune({ loose: false }); G.set(pts, !own && N > 100); arrays(pts.length); let r = await go(own ? 1 : 160); if (!own && N > 100) { G.tune({ tall: false }); r = await go(60); }
+      G.tune({ loose: false }); G.set(pts, FIELD || (!own && N > 100)); arrays(pts.length); let r = await go(own ? 1 : 160); if (FIELD && !own) { const up = () => { let k = 0; for (let i = 0; i < r.n; i++) if (r.f[8 * i + 3] >= 0 && (Math.abs(r.f[8 * i]) > 2.7 || Math.abs(r.f[8 * i + 2]) > 1.9)) k++; return k; }; r = await go(90); for (let i = 0; i < 12 && up(); i++) r = await go(30); }   // (until everyone is asleep but those the machine leans on) else if (!own && N > 100) { G.tune({ tall: false }); r = await go(60); }
       const f = r.f.slice(0, 8 * r.n); MT = r.M.slice(); read(f); newest = { f, B: sent, M: MT }; if (!own) { G.keep(); K0 = { n: r.n, f, M: r.M.slice() }; }
     }
     Object.assign(C, { fast: 0, crossed: 0, over: 0 }); B0 = lean(sent, MT); mesh();
@@ -129,9 +131,9 @@ async function main() {
   const seg = (ax, ay, bx, by, cx, cy, dx, dy) => { const o = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px); return o(ax, ay, bx, by, cx, cy) * o(ax, ay, bx, by, dx, dy) < 0 && o(cx, cy, dx, dy, ax, ay) * o(cx, cy, dx, dy, bx, by) < 0; };
   const mid = shell.filter((s) => s.kind === 'shell').map((s) => [[(s.q[0][0] + s.q[3][0]) / 2, (s.q[0][1] + s.q[3][1]) / 2], [(s.q[1][0] + s.q[2][0]) / 2, (s.q[1][1] + s.q[2][1]) / 2]]);
   function read(f) {
-    const o = O(), { p, q, sp, loc, n } = balls, B = lean(sent, MT), T = sent.T, bx = sent.truck[2], r9 = bx.R; let inB = 0, inT = 0, inPit = 0, fast = 0;
+    const o = O(), { p, q, sp, loc, n } = balls, B = lean(sent, MT), T = sent.T, bx = sent.truck[2], r9 = bx.R; let inB = 0, inT = 0, inPit = 0, fast = 0, awake = 0;
     for (let i = 0; i < n; i++) {
-      const k = 8 * i, j = 3 * i, x = p[j] = f[k] + o[0], y = p[j + 1] = f[k + 1], z = p[j + 2] = f[k + 2] + o[2]; sp[i] = f[k + 3]; for (let a = 0; a < 4; a++) q[4 * i + a] = f[k + 4 + a]; if (sp[i] > fast) fast = sp[i];
+      const k = 8 * i, j = 3 * i, x = p[j] = f[k] + o[0], y = p[j + 1] = f[k + 1], z = p[j + 2] = f[k + 2] + o[2]; sp[i] = f[k + 3]; if (sp[i] >= 0) awake++; for (let a = 0; a < 4; a++) q[4 * i + a] = f[k + 4 + a]; if (sp[i] > fast) fast = sp[i];
       if (y < 0 && overPit(x, z) < 0) inPit++; let box = 0;
       if (T.on) { const d0 = f[k] - bx.P[0], d1 = y - bx.P[1], d2 = f[k + 2] - bx.P[2], X = d0 * r9[0] + d1 * r9[1] + d2 * r9[2], Y = d0 * r9[3] + d1 * r9[4] + d2 * r9[5], Z = d0 * r9[6] + d1 * r9[7] + d2 * r9[8]; if (X > -1.1 && X < 4.2 && Math.abs(Z) < 1.45 && Y > -0.1 && Y < 2.6) box = 1; }
       const dx = x - B.P[0], dy = y - B.P[1], dz = z - B.P[2]; if (dx * dx + dy * dy + dz * dz > 4) { loc[j] = NaN; inT += box; continue; }
@@ -139,7 +141,7 @@ async function main() {
       const ox = loc[j], oy = loc[j + 1], oz = loc[j + 2]; loc[j] = lx; loc[j + 1] = ly; loc[j + 2] = lz;
       if (ox === ox) { let thru = false; if (Math.abs(lz) < W2 && Math.abs(oz) < W2) for (const m of mid) if (seg(ox, oy, lx, ly, m[0][0], m[0][1], m[1][0], m[1][1])) { thru = true; break; } for (const w of [-W2 - PLATE / 2, W2 + PLATE / 2]) if ((oz - w) * (lz - w) < 0) { const t = (w - oz) / (lz - oz); if (inCav(ox + (lx - ox) * t, oy + (ly - oy) * t)) thru = true; } if (thru) C.crossed++; }
     }
-    C.inB = inB; C.inT = inT; C.inPit = inPit; C.now = fast; if (fast > C.fast) C.fast = fast;
+    C.awake = awake; C.inB = inB; C.inT = inT; C.inPit = inPit; C.now = fast; if (fast > C.fast) C.fast = fast;
   }
   // how many balls have their middle inside the truck's steel (must be none)
   const inSteel = () => { const o = O(); let k = 0; for (let i = 0; i < balls.n; i++) if (sent.T.on && inTruck(TP.parts, sent.truck, [balls.p[3 * i] - o[0], balls.p[3 * i + 1], balls.p[3 * i + 2] - o[2]])) k++; return k; };
@@ -158,7 +160,7 @@ async function main() {
   };
   const roll = () => { const t = truck, was = [t.F[0], t.F[1], t.hf, t.gamma, t.y, t.odo, t.pitch, t.rollF, t.rollR]; t.step(1 / HZ, null); if (Math.abs(t.v) > 0 && sent.T.on && t.visible && bang(pose())) t.held(was); };
   const stepRaw = async (lv) => {
-    const on = sent.T.on; roll(); const A = sent, B = arm(lv); if (on !== B.T.on) A.truck = B.truck; sent = B; const r = await G.step(A, B), m = { f: r.f, B, M: r.M }; MT = r.M; newest = m;
+    const on = sent.T.on; if (!FIELD) roll(); const A = sent, B = arm(lv); if (on !== B.T.on) A.truck = B.truck; sent = B; const r = await G.step(A, B), m = { f: r.f, B, M: r.M }; MT = r.M; newest = m;
     if (r.full[0] || r.full[1]) C.over += r.full[0] + r.full[1]; if (B === sent) B0 = lean(B, MT); read(r.f); C.raw = r.F; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); C.lift = [1, -1].map((e) => Math.max(0, MT[0] + Math.sin(MT[1]) * (e > 0 ? 1.707 : -1.731))); return m;
   };
 
@@ -174,8 +176,8 @@ async function main() {
   const autoLevers = () => {
     const a = auto, T = truck, to = (n) => { a.ph = n; a.t = 0; }, tipW = at(B0, tip[0], tip[1], 0), tx = tipW[0] - ex.pos[0]; a.t += D;
     if (T.state === 'backing' && !T.pending && T.spotGap() < T.stopDistance() + 0.05) T.honk();
-    if (a.ph === 'call') { if (T.state === 'waiting') T.honk(); if (T.state === 'loading' || a.noTruck) to('over'); return reach(START.x, START.y, START.curl, 0).lv; }
-    if (a.ph === 'over') { if (N <= 100) { const b = prey(); if (b) { a.x = Math.min(6.9, b[0] - ex.pos[0] + 1.3); a.side = Math.max(-0.42, Math.min(0.42, b[2] - zc)); } } const r = reach(a.x || 6.9, 0.35, -15, aside()); if ((r.far < 4 && a.t > 0.5) || a.t > 9) to('down'); return r.lv; }
+    if (a.ph === 'call') { if (T.state === 'waiting' && !FIELD) T.honk(); if (T.state === 'loading' || a.noTruck || FIELD) to('over'); return reach(START.x, START.y, START.curl, 0).lv; }
+    if (a.ph === 'over') { if (N <= 100) { const b = prey(); if (b) { a.x = Math.min(6.9, b[0] - ex.pos[0] + 1.3); a.side = Math.max(-0.42, Math.min(0.42, b[2] - zc)); } } const r = reach(a.x || 6.9, FIELD ? 1.1 : 0.35, -15, FIELD ? (a.sw0 = -14 * a.loads) : aside()); if ((r.far < 4 && a.t > 0.5) || a.t > 9) to('down'); return r.lv; }
     if (a.ph === 'down') { if (tipW[1] < -a.deep + 0.04 || a.t > 4) to('drag'); return { boom: -0.45 }; }
     // up to 100: the teeth flat along the floor, the ball pinned on the pit's near wall, then up the wall with it as the bucket curls
     if (N <= 100 && (a.ph === 'drag' || a.ph === 'curl')) {
@@ -185,8 +187,9 @@ async function main() {
     }
     if (a.ph === 'drag') { if (tx < PIT.x0 + (a.stop ?? 1.15) || a.t > 7) to('curl'); return { stick: 0.7, bucket: 0.12, boom: tipW[1] < -a.deep - 0.03 ? 0.45 : tipW[1] > -a.deep + 0.05 ? -0.3 : 0.06 }; }
     if (a.ph === 'curl') { if (B0.curl > 80 || a.t > 6) to('lift'); return { bucket: 0.8, stick: B0.curl < 35 ? 0.25 : 0, boom: B0.curl > 30 ? 0.22 : 0.05 }; }
-    if (a.ph === 'lift') { if (B0.P[1] > 2.3 || a.t > 6) { a.got = C.inB; if (a.got < (N > 100 ? 200 : 1) && ++a.tries < 6) to('empty'); else to('swing'); } return { boom: 0.8, bucket: B0.curl < 88 ? 0.4 : 0 }; }
+    if (a.ph === 'lift') { if (B0.P[1] > 2.3 || a.t > 6) { a.got = C.inB; if (a.got < (FIELD ? 15 : N > 100 ? 200 : 1) && ++a.tries < 6) to('empty'); else to('swing'); } return { boom: 0.8, bucket: B0.curl < 88 ? 0.4 : 0 }; }
     if (a.ph === 'empty') { if (a.t > 1.5) to('over'); return { bucket: -0.9 }; }
+    if (a.ph === 'swing' && FIELD) { const up = B0.P[1] > 3 || a.t > 3, r = reach(6.2, 3.6, 88, up ? (a.side ?? 75) : a.sw0 || 0); r.lv.bucket = B0.curl < 88 ? 0.4 : 0; if ((Math.abs(ex.q.swing - (a.side ?? 75)) < 3 && a.t > 2) || a.t > 14) to('tip'); return r.lv; }
     if (a.ph === 'swing') {
       const c = T.boxCenterWorld(), hb = T.hf - T.gamma, fw = a.fore ?? 0.5, dx = c[0] + fw * Math.cos(hb) - ex.pos[0], dz = c[2] - fw * Math.sin(hb) - ex.pos[2], sw = Math.atan2(-dz, dx) / D2R - ex.heading, rad = Math.hypot(dx, dz), up = B0.P[1] > 4.1 || a.t > 4, r = reach(rad - (a.near ?? 1.5), 4.7, 88, up ? sw : 0); r.lv.bucket = B0.curl < 88 ? 0.4 : 0;
       if ((Math.abs(ex.q.swing - sw) < 2 && Math.abs(ex.swingRate) < 2 && a.t > 2) || a.t > 14) to('tip'); return r.lv;
@@ -221,25 +224,26 @@ async function main() {
     }; return m;
   };
   const buildYard = () => {
-    const V2 = (p) => new THREE.Vector2(...p), z0 = zc - PIT.zh, z1 = zc + PIT.zh, e = 0.2, sh = new THREE.Shape([[-YARD, -YARD], [YARD, -YARD], [YARD, YARD], [-YARD, YARD]].map(V2)); sh.holes.push(new THREE.Path([[PIT.x0, -z0], [PIT.x0, -z1], [PIT.x1, -z1], [PIT.x1, -z0]].map(V2)));
+    const V2 = (p) => new THREE.Vector2(...p), z0 = zc - PIT.zh, z1 = zc + PIT.zh, e = 0.2, sh = new THREE.Shape([[-YARD, -YARD], [YARD, -YARD], [YARD, YARD], [-YARD, YARD]].map(V2)); if (!FIELD) sh.holes.push(new THREE.Path([[PIT.x0, -z0], [PIT.x0, -z1], [PIT.x1, -z1], [PIT.x1, -z0]].map(V2)));
     const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, slab()); m.receiveShadow = true; yardG.add(m);
     const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }), wall = mat(0x7d878c), yel = mat(0xe0a81c), red = mat(0xb5372a);
     const bx = (x0, x1, y0, y1, a, b, mt) => { const q = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, b - a), mt); q.position.set((x0 + x1) / 2, (y0 + y1) / 2, (a + b) / 2); q.receiveShadow = true; yardG.add(q); };
-    bx(PIT.x0 - e, PIT.x1 + e, PIT.y0 - e, PIT.y0, z0 - e, z1 + e, wall); bx(PIT.x0 - e, PIT.x0, PIT.y0, -0.004, z0 - e, z1 + e, wall); bx(PIT.x1, PIT.x1 + e, PIT.y0, -0.004, z0 - e, z1 + e, wall); bx(PIT.x0, PIT.x1, PIT.y0, -0.004, z0 - e, z0, wall); bx(PIT.x0, PIT.x1, PIT.y0, -0.004, z1, z1 + e, wall);
-    for (const r of [[PIT.x0 - 0.12, PIT.x0, z0 - 0.12, z1 + 0.12], [PIT.x1, PIT.x1 + 0.12, z0 - 0.12, z1 + 0.12], [PIT.x0, PIT.x1, z0 - 0.12, z0], [PIT.x0, PIT.x1, z1, z1 + 0.12]]) bx(r[0], r[1], -0.002, 0.004, r[2], r[3], yel);
+    if (FIELD) for (const s of [-1, 1]) { bx(-FH - 0.12, FH + 0.12, 0, 1, s > 0 ? FH : -FH - 0.12, s > 0 ? FH + 0.12 : -FH, yel); bx(s > 0 ? FH : -FH - 0.12, s > 0 ? FH + 0.12 : -FH, 0, 1, -FH, FH, yel); }
+    else { bx(PIT.x0 - e, PIT.x1 + e, PIT.y0 - e, PIT.y0, z0 - e, z1 + e, wall); bx(PIT.x0 - e, PIT.x0, PIT.y0, -0.004, z0 - e, z1 + e, wall); bx(PIT.x1, PIT.x1 + e, PIT.y0, -0.004, z0 - e, z1 + e, wall); bx(PIT.x0, PIT.x1, PIT.y0, -0.004, z0 - e, z0, wall); bx(PIT.x0, PIT.x1, PIT.y0, -0.004, z1, z1 + e, wall);
+    for (const r of [[PIT.x0 - 0.12, PIT.x0, z0 - 0.12, z1 + 0.12], [PIT.x1, PIT.x1 + 0.12, z0 - 0.12, z1 + 0.12], [PIT.x0, PIT.x1, z0 - 0.12, z0], [PIT.x0, PIT.x1, z1, z1 + 0.12]]) bx(r[0], r[1], -0.002, 0.004, r[2], r[3], yel); }
     for (const s of [-1, 1]) { bx(-YARD, YARD, 0, 1, s * YARD - 0.2, s * YARD + 0.2, red); bx(s * YARD - 0.2, s * YARD + 0.2, 0, 1, -YARD, YARD, red); }
   };
   // the balls off the graphics chip's own lists, two moments of them with the picture a share of the way between
-  const GL = { mix: { value: 1 }, a: null, b: null }, shown = { a: null, b: null }; let bm = null;
+  const GL = { mix: { value: 1 }, lit: { value: 0 }, a: null, b: null }, shown = { a: null, b: null }; let bm = null;
   function mesh() {
     if (!yardG.children.length) buildYard(); if (bm) { scene.remove(bm); bm.free(); }
     const n = balls.n, g = new THREE.InstancedBufferGeometry(), s = new THREE.SphereGeometry(R, N > 100 ? 12 : 36, N > 100 ? 8 : 24); g.index = s.index; g.attributes.position = s.attributes.position; g.attributes.normal = s.attributes.normal; g.instanceCount = n;
     for (const w of ['a', 'b']) { const ib = GL[w] = new THREE.InstancedInterleavedBuffer(new Float32Array(8 * n), 8); ib.setUsage(THREE.DynamicDrawUsage); g.setAttribute(w + 'P', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute(w + 'Q', new THREE.InterleavedBufferAttribute(ib, 4, 4)); }
     const pal = [0xe0352b, 0x2569d8, 0xf2bd1d, 0x2ba24c, 0xf07a1a].map((c) => new THREE.Color(c)), tint = new Float32Array(3 * n); let sd = 5; for (let i = 0; i < n; i++) { sd = (sd * 16807) % 2147483647; pal[n <= 2 ? i : sd % 5].toArray(tint, 3 * i); } g.setAttribute('tint', new THREE.InstancedBufferAttribute(tint, 3));
-    const hd = 'attribute vec4 aP, aQ, bP, bQ; attribute vec3 tint; uniform float mixAB; varying vec3 vTint, vIn; vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }\n', qq = `vec4 qAB = normalize(mix(aQ, dot(aQ, bQ) < 0.0 ? -bQ : bQ, mixAB)); vTint = tint; vIn = position / ${R.toFixed(4)};\n`;
+    const hd = 'attribute vec4 aP, aQ, bP, bQ; attribute vec3 tint; uniform float mixAB, lit; varying vec3 vTint, vIn; vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }\n', qq = `vec4 qAB = normalize(mix(aQ, dot(aQ, bQ) < 0.0 ? -bQ : bQ, mixAB)); vTint = (mixAB > 0.5 ? bP.w : aP.w) < 0.0 ? mix(tint, vec3(0.30, 0.33, 0.36), lit) : tint; vIn = position / ${R.toFixed(4)};\n`;
     const patch = (m, depth) => {
       m.onBeforeCompile = (sh) => {
-        sh.uniforms.mixAB = GL.mix; sh.vertexShader = hd + sh.vertexShader.replace('#include <beginnormal_vertex>', qq + 'vec3 objectNormal = turn(qAB, normal);').replace('#include <begin_vertex>', 'vec3 transformed = ' + (depth ? 'position' : 'turn(qAB, position)') + ' + mix(aP.xyz, bP.xyz, mixAB);');
+        sh.uniforms.mixAB = GL.mix; sh.uniforms.lit = GL.lit; sh.vertexShader = hd + sh.vertexShader.replace('#include <beginnormal_vertex>', qq + 'vec3 objectNormal = turn(qAB, normal);').replace('#include <begin_vertex>', 'vec3 transformed = ' + (depth ? 'position' : 'turn(qAB, position)') + ' + mix(aP.xyz, bP.xyz, mixAB);');
         if (!depth) sh.fragmentShader = 'varying vec3 vTint, vIn;\n' + sh.fragmentShader.replace('#include <color_fragment>', '{ float s = vIn.y + 0.35 * sin(3.0 * vIn.x + 2.0 * vIn.z); diffuseColor.rgb = mix(vTint, vec3(0.93), 0.75 * (1.0 - smoothstep(0.10, 0.16, abs(s)))); }');
       }; return m;
     };
@@ -260,17 +264,18 @@ async function main() {
   };
   const SAYS = { waiting: 'waiting down the road. H calls it in', coming: 'on its way', backing: 'backing up. H stops it', stopping: 'stopping', loading: 'ready to load. H sends it off', toYard: 'taking the load to the dump', backIn: 'backing in to dump', tipping: 'tipping out', lowering: 'box coming down', dumped: 'empty', fromYard: 'coming back', yardFull: 'the dump is full' };
   const big = (n) => n.toLocaleString('en-CA'), kilos = (n) => (n ? ` (${big(Math.round(n * KG))} kg)` : '');
-  const tell = () => { const t = truck; $('info').textContent = `Balls: ${big(balls.n)}, ${(2 * R * 100).toFixed(0)} cm across, ${KG < 10 ? KG.toFixed(1) : Math.round(KG)} kg each\nIn the pit: ${big(C.inPit)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}\nIn the truck: ${big(C.inT)}${kilos(C.inT)}\nTruck: ${SAYS[t.state] || t.state}${t.msgT > 0 && t.msg ? `\n${t.msg}` : ''}`; };
-  Object.assign(L, { C, balls, PIT, KG, R, zc: () => zc, step: (lv = {}) => stepRaw(lv).then(() => C), draw, reset, tell, see, work, frame, inSteel, pose: () => B0, lean: () => MT, sent: () => sent, tip: () => at(B0, tip[0], tip[1], 0), auto: () => auto, autoStep: () => stepRaw(autoLevers()).then(() => auto.ph), TP, overPit });
-  await reset(); see(true); frame(3.2, 0.9, zc - 2.2, 12.6, 5.4, zc + 8.4); draw(); tell(); L.ready = true;
+  const tell = () => { const t = truck; if (FIELD) { $('info').textContent = `Balls: ${big(balls.n)}, ${(2 * R * 100).toFixed(0)} cm across, ${Math.round(KG)} kg each\nAwake: ${big(C.awake)}\nAsleep: ${big(balls.n - C.awake)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}`; return; } $('info').textContent = `Balls: ${big(balls.n)}, ${(2 * R * 100).toFixed(0)} cm across, ${KG < 10 ? KG.toFixed(1) : Math.round(KG)} kg each\nIn the pit: ${big(C.inPit)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}\nIn the truck: ${big(C.inT)}${kilos(C.inT)}\nTruck: ${SAYS[t.state] || t.state}${t.msgT > 0 && t.msg ? `\n${t.msg}` : ''}`; };
+  const lit = (on) => { GL.lit.value = on ? 0.85 : 0; $('bLit').classList.toggle('on', on); };
+  Object.assign(L, { FIELD, FH, lit, inField: () => balls.n, C, balls, PIT, KG, R, zc: () => zc, step: (lv = {}) => stepRaw(lv).then(() => C), draw, reset, tell, see, work, frame, inSteel, pose: () => B0, lean: () => MT, sent: () => sent, tip: () => at(B0, tip[0], tip[1], 0), auto: () => auto, autoStep: () => stepRaw(autoLevers()).then(() => auto.ph), TP, overPit });
+  await reset(); see(true); if (!FIELD) $('bLit').style.display = 'none'; else $('bHonk').style.display = 'none'; if (FIELD) frame(3, 0.8, -1, 15, 8.5, 12); else frame(3.2, 0.9, zc - 2.2, 12.6, 5.4, zc + 8.4); draw(); tell(); L.ready = true;
   for (const b of document.querySelectorAll('[data-n]')) { b.classList.toggle('on', +b.dataset.n === N); b.onclick = () => { const u = new URL(location.href); u.searchParams.set('n', b.dataset.n); location.href = u; }; }
   if (Q.get('manual') === '1') { $('keys').style.display = $('bar').style.display = $('stages').style.display = 'none'; return; }
 
   // ---- played by hand: up to two steps on their way at once, the picture about a step and a half behind, gliding between two moments
   const ctl = new Controls(); let slowmo = false, last = performance.now(), acc = 0, busy = 0, seq = [], view = 0, gen = 0, filling = false;
   const again = async () => { if (filling) return; filling = true; gen++; auto = null; while (busy) await new Promise((r) => setTimeout(r, 4)); await reset(); seq = []; acc = 0; filling = false; };
-  const keys = () => { $('keys').innerHTML = ctl.drive ? '<b>Driving.</b> <b>W / S</b> forward / back &nbsp; <b>A / D</b> turn &nbsp; <b>T</b> fast or slow &nbsp; <b>Tab</b> back to digging' : '<b>W / S</b> arm out / in &nbsp; <b>A / D</b> swing &nbsp; <b>I / K</b> boom down / up &nbsp; <b>J / L</b> curl in / out &nbsp; <b>H</b> horn: call, stop or send the truck &nbsp; <b>Tab</b> drive &nbsp; <b>R</b> start over &nbsp; <b>Mouse</b> look around'; $('bDrive').classList.toggle('on', ctl.drive); }; keys();
-  $('bAuto').onclick = () => { if (auto && auto.ph !== 'done') auto = null; else work(); }; $('bHonk').onclick = () => truck.honk(); $('bReset').onclick = () => again(); $('bSlow').onclick = () => { slowmo = !slowmo; $('bSlow').classList.toggle('on', slowmo); }; $('bSee').onclick = () => see(!L.seeing); $('bDrive').onclick = () => ctl.toggleDrive();
+  const keys = () => { $('keys').innerHTML = ctl.drive ? '<b>Driving.</b> <b>W / S</b> forward / back &nbsp; <b>A / D</b> turn &nbsp; <b>T</b> fast or slow &nbsp; <b>Tab</b> back to digging' : '<b>W / S</b> arm out / in &nbsp; <b>A / D</b> swing &nbsp; <b>I / K</b> boom down / up &nbsp; <b>J / L</b> curl in / out ' + (FIELD ? '' : '&nbsp; <b>H</b> horn: call, stop or send the truck') + ' &nbsp; <b>Tab</b> drive &nbsp; <b>R</b> start over &nbsp; <b>Mouse</b> look around'; $('bDrive').classList.toggle('on', ctl.drive); }; keys();
+  $('bAuto').onclick = () => { if (auto && auto.ph !== 'done') auto = null; else work(); }; $('bHonk').onclick = () => truck.honk(); $('bReset').onclick = () => again(); $('bSlow').onclick = () => { slowmo = !slowmo; $('bSlow').classList.toggle('on', slowmo); }; $('bSee').onclick = () => see(!L.seeing); $('bLit').onclick = () => lit(!GL.lit.value); $('bDrive').onclick = () => ctl.toggleDrive();
   for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => b.blur());
   const loop = (now) => {
     requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; const lv = ctl.update(dt);
