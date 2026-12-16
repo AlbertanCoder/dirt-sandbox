@@ -1,7 +1,8 @@
 // The dozer: D6 size, on the same tracks as the excavator. It drives, its blade goes up and down and tilts. Its blade is real steel to the
 // lumps (ballgpu.js), built of the same shapes as the bucket, so what it cuts builds up, rolls ahead and spills off both ends by itself.
-// Plain shapes for now: the owner wants the push right first, then the detailed model.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { makeTracks } from './tracks.js?b=3e341a653a';
 const D = Math.PI / 180;
 // the blade's face from the side, its own frame: 0 is the cutting edge, x ahead, y up. 3.3 m wide, 1.4 m high, hollow by about 0.8 of its height
 export const BLADE = { line: [[0, 0], [-0.17, 0.2], [-0.28, 0.46], [-0.32, 0.74], [-0.28, 1.02], [-0.18, 1.26], [-0.1, 1.38]], tip: [0.03, -0.02], half: 1.65, plate: 0.06, tooth: [[-0.06, 0.01], [0.015, -0.015], [0.03, 0.02], [-0.04, 0.08]], teethZ: [-1.57, -0.5, 0.5, 1.57] };
@@ -37,18 +38,16 @@ export class Dozer {
   }
 }
 
-// drawn in plain shapes on the excavator's own tracks. under: the excavator's model (machinedraw.js), its house hidden
-export function drawDozer(under) {
-  const root = under.root, house = root.getObjectByName('EX_HousePivot'); house.visible = false; const M = (c, r = 0.55, m = 0.1) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }), paint = M(0xd9a31a), dark = M(0x2b2e31, 0.7), steel = M(0x6d6a66, 0.45, 0.8), glass = new THREE.MeshStandardMaterial({ color: 0x9fb4bf, roughness: 0.1, transparent: true, opacity: 0.35, depthWrite: false });
-  const add = (g, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = mat !== glass; m.receiveShadow = true; g.add(m); return m; }, box = (g, x0, x1, y0, y1, z0, z1, mat) => add(g, new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-  const body = new THREE.Group(); root.add(body); box(body, -1.75, 1.72, 0.62, 1.05, -0.8, 0.8, dark); box(body, 0.25, 1.75, 1.05, 1.95, -0.55, 0.55, paint); box(body, 1.75, 1.83, 0.8, 1.9, -0.5, 0.5, dark); box(body, -1.85, -0.95, 1.05, 1.75, -0.95, 0.95, paint);
-  for (const s of [-1, 1]) box(body, -1.5, 0.6, 1.0, 1.06, s > 0 ? 0.8 : -1.5, s > 0 ? 1.5 : -0.8, paint); box(body, -0.95, 0.25, 1.05, 1.6, -0.75, 0.75, paint); box(body, -0.92, 0.22, 1.6, 2.6, -0.72, 0.72, glass); box(body, -1.05, 0.35, 2.6, 2.72, -0.82, 0.82, paint); for (const x of [-0.93, 0.2]) for (const z of [-0.72, 0.72]) box(body, x - 0.04, x + 0.04, 1.6, 2.6, z - 0.04, z + 0.04, dark);
-  add(body, new THREE.CylinderGeometry(0.06, 0.06, 0.7, 16), dark, 1.25, 2.25, 0.25);
-  const arms = new THREE.Group(); arms.position.set(HUB[0], HUB[1], 0); root.add(arms); for (const s of [-1, 1]) { const a = add(arms, new THREE.BoxGeometry(2.5, 0.2, 0.1), paint, 1.25, -0.06, s * 1.57); a.rotation.z = -0.06; add(arms, new THREE.CylinderGeometry(0.14, 0.14, 0.14, 20).rotateX(Math.PI / 2), dark, 0, 0, s * 1.57); }
-  const blade = new THREE.Group(); arms.add(blade); blade.position.set(EDGE[0] - HUB[0], EDGE[1] - HUB[1], 0); { const { line, plate, half } = BLADE, s = new THREE.Shape(), back = line.map((p, i) => { const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [p[0] - (b[1] - a[1]) / l * plate, p[1] + (b[0] - a[0]) / l * plate]; });
-    [...line, ...back.reverse()].forEach((p, i) => (i ? s.lineTo(...p) : s.moveTo(...p))); add(blade, new THREE.ExtrudeGeometry(s, { depth: 2 * half, bevelEnabled: false }).translate(0, 0, -half), paint); const e = new THREE.Shape(); [[0.02, -0.01], [0.005, 0.03], [-0.15, 0.21], [-0.17, 0.19]].forEach((p, i) => (i ? e.lineTo(...p) : e.moveTo(...p))); add(blade, new THREE.ExtrudeGeometry(e, { depth: 2 * half + 0.02, bevelEnabled: false }).translate(0, 0, -half - 0.01), steel);
-    const w = new THREE.Shape(); line.forEach((p, i) => (i ? w.lineTo(...p) : w.moveTo(...p))); for (const z of [-half - 0.03, half]) add(blade, new THREE.ExtrudeGeometry(w, { depth: 0.03, bevelEnabled: false }).translate(0, 0, z), paint); box(blade, -0.46, -0.34, 0.35, 0.95, -half + 0.1, half - 0.1, dark); }
-  const rams = [-1, 1].map((s) => ({ s, a: add(root, new THREE.CylinderGeometry(0.065, 0.065, 1, 16), dark), b: add(root, new THREE.CylinderGeometry(0.035, 0.035, 1, 16), steel) })), p = new THREE.Vector3(), q = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const lay = (m, a, b) => { m.position.copy(a).add(b).multiplyScalar(0.5); const d = b.clone().sub(a), l = d.length(); m.scale.set(1, l, 1); m.quaternion.setFromUnitVectors(up, d.divideScalar(l)); };
-  return { root, pose(j, lean, at, run) { under.pose({ swing: 0, boom: 20, stick: 95, bucket: 95 }, lean, at, run); arms.rotation.z = angle(j.lift); blade.rotation.x = j.tilt * D; root.updateMatrixWorld(true); for (const r of rams) { p.set(1.5, 1.72, r.s * 0.62); q.set(-0.4, 0.62, r.s * 0.62); blade.localToWorld(q); root.worldToLocal(q); const m = p.clone().lerp(q, 0.55); lay(r.a, p, m); lay(r.b, m, q); } } };
+// the detailed model (blender/dozer.py, dozer_body.py): the same pins, edge and face as above, posed by them. rig: its file of pins and tracks
+export async function drawDozer(bytes, rig) {
+  const g = await new Promise((res, rej) => new GLTFLoader().parse(bytes, '', res, rej)), root = g.scene, N = (n) => root.getObjectByName(n), arms = N('DZ_ArmPivot'), blade = N('DZ_BladePivot'), v = new THREE.Vector3(), q = new THREE.Quaternion();
+  root.traverse((m) => { if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; if (/glass/i.test(m.material.name) && !/mirror/i.test(m.material.name)) { m.material = m.material.clone(); Object.assign(m.material, { transparent: true, opacity: 0.3, depthWrite: false }); m.castShadow = false; } });
+  // what turns to face its other pin: first the push arms, then the braces standing on them and the lift rams
+  const aim = (o, to) => { const q0 = N(o).quaternion.clone(); return { o: N(o), to: N(to), q0, x: new THREE.Vector3(1, 0, 0).applyQuaternion(q0) }; }, first = rig.links.map((l) => aim(l.link, l.aims_at)), then = rig.cylinders.flatMap((c) => [aim(c.barrel, c.pinB), aim(c.rod, c.pinA)]);
+  const face = (a) => { a.o.parent.worldToLocal(a.to.getWorldPosition(v)).sub(a.o.position).normalize(); a.o.quaternion.copy(q.setFromUnitVectors(a.x, v)).multiply(a.q0); };
+  const t = rig.track, tracks = makeTracks(THREE, root, { excavator: { track: t } }), wheels = []; root.traverse((o) => { const m = /^DZ_(Sprocket|Idler|Roller|Carrier)Pivot_([LR])/.exec(o.name); if (m && !o.isMesh) wheels.push([o, m[2] === 'L' ? 0 : 1, m[1] === 'Sprocket' ? 14 * t.pitch_m / (2 * Math.PI) : m[1] === 'Idler' ? 0.28 : 0.105]); });
+  return { root, pose(j, M, at, run) {
+    root.position.set(at.x, M[0], at.z); root.rotation.set(M[2], at.h, M[1], 'YZX'); if (run) { tracks.update(run); for (const [o, k, r] of wheels) o.rotation.z = -(run[k] / r) % (2 * Math.PI); }
+    arms.rotation.z = angle(j.lift); blade.rotation.x = j.tilt * D; root.updateMatrixWorld(true); first.forEach(face); root.updateMatrixWorld(true); then.forEach(face);
+  } };
 }
