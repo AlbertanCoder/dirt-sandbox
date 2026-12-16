@@ -2,8 +2,8 @@
 // top of every square of loose dirt the very lump that came to rest there, so there is no smooth skin over dug dirt and
 // nothing changes to the eye when a lump turns back into ground. Moving lumps and resting ones are drawn the same way.
 import * as THREE from 'three';
-import { loadSoils } from './dirtlook.js?b=76c65308f2';
-import { KINDS } from './ground.js?b=76c65308f2';
+import { loadSoils } from './dirtlook.js?b=9adc38d1b2';
+import { KINDS } from './ground.js?b=9adc38d1b2';
 
 // colours in the light (sRGB), soil by soil (soils.js): dug and loose, a fresh cut, the sun-dried top nobody has touched
 const C = { loose: [0x5b4f43, 0x83674a, 0xa39b8e, 0x3d3128, 0xb59a6c, 0xcfd6de], cut: [0x57493c, 0x8f7352, 0x9a9182, 0x40342a, 0xa88c5e, 0xc3ccd6], dry: [0x7b6f60, 0x9a8465, 0x958d80, 0x4c4034, 0xc2aa7e, 0xd6dce3] }, hue = (a) => a.map((c) => new THREE.Color(c));
@@ -102,7 +102,8 @@ export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = 
       tex.needsUpdate = tex2.needsUpdate = true; lie.count = lie.g.instanceCount = m; lie.sent(lie.a, 8 * m); lie.sent(lie.meta, 4 * m);
     },
     // which lumps there are, then their places at a moment (w: 'a' or 'b')
-    choose() { let m = 0; const q = move.meta.array; for (let i = 0; i < G.cap; i++) if (G.on[i]) { q[4 * m] = i; q[4 * m + 1] = G.kind[i]; const a = 8 * i, d = G.cover[G.at(G.f[a], G.f[a + 2])] - G.f[a + 1]; q[4 * m + 2] = d > 0 && d < 2 ? Math.max(0.4, 1 - d / (7 * R)) : 1; pick[m++] = i; } this.n = move.count = move.g.instanceCount = m; move.sent(move.meta, 4 * m); },
+    // (one deep inside a heap, under four lumps' worth of others here and on every side, can't be seen and isn't drawn)
+    choose() { let m = 0; const q = move.meta.array, c = G.cover, S = 2, deep = 4 * R; for (let i = 0; i < G.cap; i++) if (G.on[i]) { const a = 8 * i, o = G.at(G.f[a], G.f[a + 2]), y = G.f[a + 1] + deep; if (!this.all && y < c[o] && !G.edge(o) && y < c[o + S] && y < c[o - S] && y < c[o + S * n] && y < c[o - S * n] && y < c[o + 1] && y < c[o - 1] && y < c[o + n] && y < c[o - n]) continue; q[4 * m] = i; q[4 * m + 1] = G.kind[i]; const d = c[o] - G.f[a + 1]; q[4 * m + 2] = d > 0 && d < 2 ? Math.max(0.4, 1 - d / (7 * R)) : 1; pick[m++] = i; } this.n = move.count = move.g.instanceCount = m; move.sent(move.meta, 4 * m); },
     put(w, f) { const b = move[w].array; for (let k = 0, j = 0; k < this.n; k++, j += 8) { const i = 8 * pick[k]; for (let c = 0; c < 8; c++) b[j + c] = f[i + c]; } move.sent(move[w], 8 * this.n); },
   };
 }

@@ -7,7 +7,7 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS, soilsIn } from './soils.js?b=76c65308f2';
+import { SOILS, YARDS, soilsIn } from './soils.js?b=9adc38d1b2';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
 
@@ -74,7 +74,7 @@ export class Ground {
   // ---- lumps on the chip
   hash() { const { head, next, f } = this; head.fill(-1); this.cover.fill(-99); for (let i = 0; i < this.cap; i++) if (this.on[i]) this.link(i, head, next, f); }
   key(a, b, c) { return (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) & (this.HEAD - 1); }
-  link(i) { const f = this.f, s = 2 * this.R, x = f[8 * i], y = f[8 * i + 1], z = f[8 * i + 2], k = this.key(Math.floor(x / s), Math.floor(y / s), Math.floor(z / s)); this.next[i] = this.head[k]; this.head[k] = i; const c = this.at(x, z); if (y > this.cover[c] && y < this.h(c) + 0.6) this.cover[c] = y; }
+  link(i) { const f = this.f, s = 2 * this.R, x = f[8 * i], y = f[8 * i + 1], z = f[8 * i + 2], k = this.key(Math.floor(x / s), Math.floor(y / s), Math.floor(z / s)); this.next[i] = this.head[k]; this.head[k] = i; const c = this.at(x, z); if (y > this.cover[c] && y < this.h(c) + (this.heap || 0.6)) this.cover[c] = y; }
   clear(x, y, z, gap = 0.92) { const s = 2 * this.R, m = (s * gap) ** 2, a = Math.floor(x / s), b = Math.floor(y / s), c = Math.floor(z / s), f = this.f; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) for (let o = this.head[this.key(a + i, b + j, c + k)]; o >= 0; o = this.next[o]) { const p = 8 * o, X = f[p] - x, Y = f[p + 1] - y, Z = f[p + 2] - z; if (X * X + Y * Y + Z * Z < m) return false; } return true; }
   born1(x, y, z, k, q = null) {
     const i = this.free.pop(), a = 8 * i; if (!q) { q = [0, 0, 0, 0].map(() => this.rnd() * 2 - 1); const l = Math.hypot(...q) || 1; q = q.map((v) => v / l); if (q[3] < 0) q = q.map((v) => -v); }
@@ -105,7 +105,7 @@ export class Ground {
   }
   // the bucket where it is now (P, its x y z axes) and how its teeth move (v, m/s). shape: { zone: the hollow with the teeth, anticlockwise, open: which of its sides have no steel, tip, half: half its width, plate }
   bucket(B, v, S, dt) {
-    const { zone, open, tip, half, plate } = S, pts = []; for (const p of zone) for (const z of [-half, half]) pts.push([0, 2].map((k) => B.P[k] + p[0] * B.ex[k] + p[1] * B.ey[k] + z * B.ez[k])); this.toil = 0;
+    const { zone, open, tip, half, plate, wide } = S, pts = []; for (const p of zone) for (const z of [-half, half]) pts.push([0, 2].map((k) => B.P[k] + p[0] * B.ex[k] + p[1] * B.ey[k] + z * B.ez[k])); this.toil = 0;
     const T = [0, 1, 2].map((k) => B.P[k] + tip[0] * B.ex[k] + tip[1] * B.ey[k]), vh = Math.hypot(v[0], v[2]), ahead = 1.3; let x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0])), z0 = Math.min(...pts.map((p) => p[1])), z1 = Math.max(...pts.map((p) => p[1]));
     const a0 = this.ix(x0 - 0.05), a1 = this.ix(x1 + 0.05), b0 = this.ix(z0 - 0.05), b1 = this.ix(z1 + 0.05), m = zone.length;
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
@@ -116,12 +116,20 @@ export class Ground {
       if (out || t0 >= t1 || side < 0) continue; if (Math.abs(lz + 0.5 * (t0 + t1) * B.ez[1]) > half + 0.02) continue; const y = B.P[1] + t0; if (h <= y) continue;
       if (open[side]) this.take(i, y); else this.press(i, y - plate);
     }
+    // (a blade takes it in bites as thick as a lump, so there is room for the lumps where they were cut)
     // the ground fails ahead of the teeth, up a steep ragged slope to the top, as it does in front of a real bucket (clay steeply, gravel far back)
-    if (vh > 0.05 && T[1] < this.heightAt(T[0], T[2]) + 0.1) { const e = [v[0] / vh, v[2] / vh], fw = B.ex[0] * e[0] + B.ex[2] * e[1], [f0, f1] = this.S[this.kindAt(Math.min(-1e-6, T[1]))].fail; if (Math.abs(fw) > 0.1 || B.ex[1] < -0.7) { const w = Math.ceil(ahead / this.dx), c = this.at(T[0], T[2]), cx = c % this.n, cz = (c / this.n) | 0;
-      for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) { const gx = cx + a, gz = cz + b; if (gx < 2 || gz < 2 || gx > this.n - 3 || gz > this.n - 3) continue; const i = gz * this.n + gx, X = this.x0 + gx * this.dx - T[0], Z = this.x0 + gz * this.dx - T[2], s = X * e[0] + Z * e[1]; if (s < -0.02 || s > ahead) continue; if (Math.abs(X * B.ez[0] + Z * B.ez[2]) > half) continue; const y = T[1] + Math.max(0, s - 0.03) * (f0 + f1 * this.rag[i]); if (this.h(i) > y + 0.01) this.take(i, y); } } }
+    if (vh > 0.05 && T[1] < this.heightAt(T[0], T[2]) + 0.1) { const e = [v[0] / vh, v[2] / vh], fw = B.ex[0] * e[0] + B.ex[2] * e[1], [f0, f1] = this.S[this.kindAt(Math.min(-1e-6, T[1]))].fail; if (Math.abs(fw) > 0.1 || B.ex[1] < -0.7) { const w = Math.ceil((wide ? Math.hypot(ahead, half) : ahead) / this.dx), c = this.at(T[0], T[2]), cx = c % this.n, cz = (c / this.n) | 0;
+      for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) { const gx = cx + a, gz = cz + b; if (gx < 2 || gz < 2 || gx > this.n - 3 || gz > this.n - 3) continue; const i = gz * this.n + gx, X = this.x0 + gx * this.dx - T[0], Z = this.x0 + gz * this.dx - T[2], s = X * e[0] + Z * e[1]; if (s < -0.02 || s > ahead) continue; const l = X * B.ez[0] + Z * B.ez[2]; if (Math.abs(l) > half) continue; const y = T[1] + (wide ? l * B.ez[1] : 0) + Math.max(0, s - 0.03) * (f0 + f1 * this.rag[i]); if (this.h(i) > y + (wide ? 0.068 : 0.01)) this.take(i, y); } } }
     // how hard that was: what it takes to cut it (N), against the way the teeth go
-    const go = Math.hypot(...v), far = Math.max(0.004, go * dt), N = this.toil / far; this.toil = 0; return go > 1e-3 ? v.map((q) => -q / go * Math.min(1.3e5, N)) : [0, 0, 0];
+    const go = Math.hypot(...v), far = Math.max(0.004, go * dt), N = this.toil / far; this.toil = 0; return go > 1e-3 ? v.map((q) => -q / go * Math.min(wide ? 2.2e5 : 1.3e5, N)) : [0, 0, 0];
   }
+  // a blade going forward: what it cut and is still owed goes ahead of it, never out behind (nearly half the dirt came out on the lane it had just cleaned)
+  before(B, v, S) {
+    this.ahead = null; if (v[0] * B.ex[0] + v[2] * B.ex[2] < 0.02) return; const { half } = S, P = B.P; this.ahead = (j) => { const X = this.wx(j) - P[0], Z = this.wz(j) - P[2], a = X * B.ex[0] + Z * B.ex[2]; return (a > 0.04 && a < 0.5) || a < -0.8 || a > 2.5 || Math.abs(X * B.ez[0] + Z * B.ez[2]) > half + 0.05; };
+    for (const i of [...this.owed]) { const X = this.wx(i) - P[0], Z = this.wz(i) - P[2], a = X * B.ex[0] + Z * B.ex[2], c = X * B.ez[0] + Z * B.ez[2]; if (a > 0.06 || a < -0.8 || Math.abs(c) > half + 0.05) continue;
+      const g = 0.08 + 0.22 * this.rnd() - a, e = Math.max(-half + 0.1, Math.min(half - 0.1, c)) - c, j = this.at(this.wx(i) + g * B.ex[0] + e * B.ez[0], this.wz(i) + g * B.ex[2] + e * B.ez[2]); if (j !== i && !this.edge(j)) this.pass(i, j); }
+  }
+  pass(i, j) { this.up[j] = this.ow[j] > 1e-9 ? Math.max(this.up[j], this.h(j)) : this.h(j); this.ow[j] += this.ow[i]; this.ow[i] = 0; for (let k = 0; k < K; k++) { this.owk[j * K + k] += this.owk[i * K + k]; this.owk[i * K + k] = 0; } this.owed.delete(i); this.owed.add(j); }
   // steel pushed into the ground where it has no mouth: some packs down, the rest has to go somewhere
   press(i, y) { let d = this.h(i) - y; if (d < 0.035) return; y += 0.035; d -= 0.035; const c = this.squash(i, Math.min(d, 0.02)); if (d > c + 0.004) { const p = this.dent[i]; this.take(i, y); this.dent[i] = p; } }
   // loose dirt under a belt: the high spots are pushed into the low ones beside them, so a lane comes out flat
@@ -162,7 +170,7 @@ export class Ground {
     const o = i * K, w = this.owk; let r = this.rnd() * this.ow[i], k = 0; while (k < K - 1 && (r -= w[o + k]) > 0) k++; for (let t = 0; t < K && w[o + k] < this.vb; t++) k = (k + 1) % K;
     if (w[o + k] < this.vb) { k = 0; for (let q = 1; q < K; q++) if (w[o + q] > w[o + k]) k = q; } w[o + k] -= this.vb; this.ow[i] -= this.vb; return k;
   }
-  hand(i) { let b = NB[Math.floor(this.rnd() * 8)]; const c = NB[Math.floor(this.rnd() * 8)]; if (this.h(i + c[0] + c[1] * this.n) < this.h(i + b[0] + b[1] * this.n)) b = c; const j = i + b[0] + b[1] * this.n; if (this.edge(j)) return; this.up[j] = this.ow[j] > 1e-9 ? Math.max(this.up[j], this.h(j)) : this.h(j); this.ow[j] += this.ow[i]; this.ow[i] = 0; for (let k = 0; k < K; k++) { this.owk[j * K + k] += this.owk[i * K + k]; this.owk[i * K + k] = 0; } this.owed.delete(i); this.owed.add(j); }
+  hand(i) { let b = NB[Math.floor(this.rnd() * 8)]; const c = NB[Math.floor(this.rnd() * 8)]; if (this.h(i + c[0] + c[1] * this.n) < this.h(i + b[0] + b[1] * this.n)) b = c; const j = i + b[0] + b[1] * this.n; if (!this.edge(j) && (!this.ahead || this.ahead(j))) this.pass(i, j); }
 
   // is a square standing h high too steep to hold, and which way would it go (-1: it holds). t0: the steepest it holds (rise over run). Judged over
   // four squares, not one: a single lump is as tall as a square is wide, and one lump on the flat is not a cliff. ease under 1: stricter (a lump
@@ -241,7 +249,7 @@ export class Ground {
   // ---- lumps at rest become ground, the lowest first. keep(x, y, z): not these (in or on the machine)
   // crushed(x, y, z): pinched between the steel and the ground, with nowhere to go: squashed into the ground
   settle(keep, crushed) {
-    const f = this.f, L = [], flat = new Set(); for (let i = 0; i < this.cap; i++) { if (!this.on[i]) continue; if (crushed && f[8 * i + 1] < this.h(this.at(f[8 * i], f[8 * i + 2])) + 2.5 * this.R && crushed(f[8 * i], f[8 * i + 1], f[8 * i + 2])) { L.push(i); flat.add(i); continue; } if (f[8 * i + 3] >= 0) { this.rest[i] = 0; const a = 8 * i, q = 4 * i, A = this.anc; if (A[q + 3] < this.born[i] || (f[a] - A[q]) ** 2 + (f[a + 1] - A[q + 1]) ** 2 + (f[a + 2] - A[q + 2]) ** 2 > 2 * this.R * this.R) { A[q] = f[a]; A[q + 1] = f[a + 1]; A[q + 2] = f[a + 2]; A[q + 3] = this.k; } else if (this.k - A[q + 3] > (this.S[this.kind[i]].sets || 90)) { L.push(i); continue; }   // (jammed: going nowhere for a second and a half is at rest, sooner for what locks together, like snow)
+    const f = this.f, L = [], flat = new Set(); for (let i = 0; i < this.cap; i++) { if (!this.on[i]) continue; if (crushed && f[8 * i + 1] < this.h(this.at(f[8 * i], f[8 * i + 2])) + 2.5 * this.R && crushed(f[8 * i], f[8 * i + 1], f[8 * i + 2])) { L.push(i); flat.add(i); continue; } if (f[8 * i + 3] >= 0) { this.rest[i] = 0; const a = 8 * i, q = 4 * i, A = this.anc; if (A[q + 3] < this.born[i] || (f[a] - A[q]) ** 2 + (f[a + 1] - A[q + 1]) ** 2 + (f[a + 2] - A[q + 2]) ** 2 > 2 * this.R * this.R) { A[q] = f[a]; A[q + 1] = f[a + 1]; A[q + 2] = f[a + 2]; A[q + 3] = this.k; } else if (this.k - A[q + 3] > (this.sets || this.S[this.kind[i]].sets || 90)) { L.push(i); continue; }   // (jammed: going nowhere for a second and a half is at rest, sooner for what locks together, like snow)
       if (f[8 * i + 1] < BOTTOM - 1 || f[8 * i + 1] !== f[8 * i + 1]) L.push(i); continue; } if (++this.rest[i] > 18) L.push(i); } if (!L.length) return; L.sort((a, b) => f[8 * a + 1] - f[8 * b + 1]); let left = 260;
     for (const i of L) { const a = 8 * i, x = f[a], y = f[a + 1], z = f[a + 2], kd = this.kind[i]; if (left <= 0 || this.nr > this.cap - 800) break; let c = this.at(x, z); if (y > BOTTOM - 1 && !flat.has(i) && (keep(x, y, z) || y > this.h(c) + 2.6 * this.R)) {
         if (this.rest[i] > 45 && !keep(x, y, z)) { this.rows.set([x, y, z, i + 0.5 + kd / 16, f[a + 4], f[a + 5], f[a + 6], f[a + 7]], 8 * this.nr++); this.rest[i] = 0; f[a + 3] = 0; this.born[i] = this.k; left--; } continue; }   // (asleep on lumps that have since become ground: woken, so nothing is left hanging)
@@ -252,7 +260,7 @@ export class Ground {
   }
   // ---- one step: B, v the bucket now and its teeth's speed. Gives back the push of cutting (N). Then rows 0..nr go to the chip, and phys
   step(B, v, S, dt, hooks) {
-    this.k++; this.nr = 0; this.mach = hooks.mach || null; this.hash(); const F = this.bucket(B, v, S, dt); this.fill(hooks.solid); this.letgo(hooks.solid); this.settle(hooks.keep, hooks.crushed);
+    this.k++; this.nr = 0; this.mach = hooks.mach || null; this.hash(); const F = this.bucket(B, v, S, dt); if (S.wide) this.before(B, v, S); this.fill(hooks.solid); this.letgo(hooks.solid); this.settle(hooks.keep, hooks.crushed);
     const up = 0.22 * dt, P = this.phys, R = this.R; for (let i = 0; i < this.N; i++) { const L = this.loose[i], w = this.firm[i] + L - Math.min(L, 0.35 * R); P[i] = w > P[i] + up ? P[i] + up : w; }   // (the ground the lumps and the tracks feel rises gently, so nothing is thrown)
     return F;
   }
