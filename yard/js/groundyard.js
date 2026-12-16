@@ -7,20 +7,20 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=e23765007b';
-import { bucketProfile } from './dirt.js?b=e23765007b';
-import { armFeel } from './armfeel.js?b=e23765007b';
-import { Controls } from './controls.js?b=e23765007b';
-import { ballGpu } from './ballgpu.js?b=e23765007b';
-import { centreOfMass, MASS } from './footing.js?b=e23765007b';
-import { makeMachine } from './machinedraw.js?b=e23765007b';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=e23765007b';
-import { yardScene } from './yardscene.js?b=e23765007b';
+import { rigFromGltf, Excavator } from './excavator.js?b=bba80ef008';
+import { bucketProfile } from './dirt.js?b=bba80ef008';
+import { armFeel } from './armfeel.js?b=bba80ef008';
+import { Controls } from './controls.js?b=bba80ef008';
+import { ballGpu } from './ballgpu.js?b=bba80ef008';
+import { centreOfMass, MASS } from './footing.js?b=bba80ef008';
+import { makeMachine } from './machinedraw.js?b=bba80ef008';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=bba80ef008';
+import { yardScene } from './yardscene.js?b=bba80ef008';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=e23765007b';
-import { SOILS, YARDS, WET } from './soils.js?b=e23765007b';
-import { groundLook } from './groundlook.js?b=e23765007b';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=e23765007b';
+import { Ground } from './ground.js?b=bba80ef008';
+import { SOILS, YARDS, WET } from './soils.js?b=bba80ef008';
+import { groundLook } from './groundlook.js?b=bba80ef008';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=bba80ef008';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -131,7 +131,7 @@ async function main() {
     return { lv: { boom: k(ex.q.boom, q.boom, 0.12), stick: k(ex.q.stick, q.stick, 0.12), bucket: k(ex.q.bucket, q.bucket, 0.1), swing: k(ex.q.swing, sw, 0.035) }, far: Math.abs(q.boom - ex.q.boom) + Math.abs(q.stick - ex.q.stick) + Math.abs(q.bucket - ex.q.bucket) + Math.abs(sw - ex.q.swing), ok: q.inRange };
   };
   // (how far the bucket is curled when its mouth is level: any less and the load pours over the teeth all the way to the heap)
-  const LEVEL = num('level', Math.round(90 + Math.atan2(mu[1], mu[0]) / D2R)), D = 1 / HZ, work = (o = {}) => { auto = { ph: 'over', t: 0, loads: 0, want: DZ ? 3 : 4, deep: DZ ? 0.15 : 0.42, far: 10, side: 78, ...o }; };
+  const LEVEL = num('level', Math.round(90 + Math.atan2(mu[1], mu[0]) / D2R)), BACK = LEVEL + num('back', 8), D = 1 / HZ, work = (o = {}) => { auto = { ph: 'over', t: 0, loads: 0, want: DZ ? 3 : 4, deep: DZ ? 0.15 : 0.42, far: 10, side: 78, ...o }; };
   // (the dozer by itself: cut to a depth, push so far, lift, back up; the next pass in the same slot)
   const dozeLevers = () => {
     const a = auto, to = (n) => { a.ph = n; a.t = 0; }, e = ex.edgeY(), k = (y) => { const d = y - e; return Math.abs(d) < 0.012 ? 0 : Math.max(-1, Math.min(1, 6 * d)); }, far = (ex.pos[0] - a.x0) * Math.cos(ex.heading * D2R) - (ex.pos[2] - a.z0) * Math.sin(ex.heading * D2R); a.t += D;
@@ -150,9 +150,9 @@ async function main() {
     if (a.ph === 'curl') {   // (turned about its pin, curled shut inside the pile, then up through it; the pin stays high enough that the belly clears the hole's floor)
       const u = Math.min(1, a.t / 2.8), w = Math.max(0, (u - 0.2) / 0.8), c = 45 + (LEVEL - 45) * Math.min(1, u * 1.25), t = -(c + 90) * D2R; if ((B0.curl > LEVEL - 4 && u >= 1) || a.t > 7) to('lift');
       return reach(5.68 - 0.3 * u + 1.525 * Math.cos(t), -deep + 1.1 + 1.525 * Math.sin(t) + 0.5 * w * w, c, sw0).lv; }
-    if (a.ph === 'lift') { if (B0.P[1] > 2.2 || a.t > 5) { a.got = C.kg; to('swing'); } return { boom: 0.8, bucket: Math.max(0, Math.min(1, (LEVEL - B0.curl) * 0.15)) }; }
-    if (a.ph === 'swing') { const r = reach(Math.abs(ex.q.swing - a.side) > 22 ? 4.7 : 5.6, 2.6, LEVEL, a.side);   // (carried close in, reached out at the end)
-      r.lv.bucket = Math.max(-0.3, Math.min(1, (LEVEL - B0.curl) * 0.15)); if ((Math.abs(ex.q.swing - a.side) < 3 && a.t > 2) || a.t > 12) to('tip'); return r.lv; }
+    if (a.ph === 'lift') { if (B0.P[1] > 2.2 || a.t > 5) { a.got = C.kg; to('swing'); } return { boom: 0.8, bucket: Math.max(0, Math.min(1, (BACK - B0.curl) * 0.15)) }; }   // (carried curled back a little past level, as an operator does)
+    if (a.ph === 'swing') { const r = reach(Math.abs(ex.q.swing - a.side) > 22 ? 4.7 : 5.6, 2.6, BACK, a.side);   // (carried close in, reached out at the end)
+      r.lv.bucket = Math.max(-0.3, Math.min(1, (BACK - B0.curl) * 0.15)); if ((Math.abs(ex.q.swing - a.side) < 3 && a.t > 2) || a.t > 12) to('tip'); return r.lv; }
     if (a.ph === 'tip') { if ((B0.curl < -35 && a.t > 2.5) || a.t > 6) { a.loads++; to('back'); } return { bucket: B0.curl > -40 ? -0.8 : 0 }; }
     if (a.ph === 'back') { const r = reach(7.1, 1.2, 8, sw0); if (r.far < 8 || a.t > 12) to(a.loads >= a.want ? 'done' : 'over'); return r.lv; }
     return {};
