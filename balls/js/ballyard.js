@@ -4,21 +4,21 @@
 //   ?n=1 | 2 | 100 | 10000   ?manual=1 nothing moves until a check calls lab.step(levers)   ?nosteel=1 ?notruck=1 the balls don't feel the bucket / the truck (prove the checks)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=3eb04cf8c3';
-import { bucketProfile, SOIL } from './dirt.js?b=3eb04cf8c3';
-import { armFeel } from './armfeel.js?b=3eb04cf8c3';
-import { Controls } from './controls.js?b=3eb04cf8c3';
-import { ballGpu } from './ballgpu.js?b=3eb04cf8c3';
-import { centreOfMass, MASS } from './footing.js?b=3eb04cf8c3';
-import { makeMachine } from './machinedraw.js?b=3eb04cf8c3';
-import { makeTruck } from './truckdraw.js?b=3eb04cf8c3';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=3eb04cf8c3';
-import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=3eb04cf8c3';
+import { rigFromGltf, Excavator } from './excavator.js?b=103095f42b';
+import { bucketProfile, SOIL } from './dirt.js?b=103095f42b';
+import { armFeel } from './armfeel.js?b=103095f42b';
+import { Controls } from './controls.js?b=103095f42b';
+import { ballGpu } from './ballgpu.js?b=103095f42b';
+import { centreOfMass, MASS } from './footing.js?b=103095f42b';
+import { makeMachine } from './machinedraw.js?b=103095f42b';
+import { makeTruck } from './truckdraw.js?b=103095f42b';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=103095f42b';
+import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=103095f42b';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60, YARD = 250;
 const L = window.lab = { ready: false, error: null };
-// the stages: how many, and how big (the radius, m). The first two are big enough to watch; from 100 up they get small
-const STAGES = { 1: 0.25, 2: 0.25, 100: 0.1, 10000: 0.04 };
+// the stages: how many, and how big (the radius, m). The first two are big enough to watch, and two fit side by side in the bucket (0.91 m inside); from 100 up they get small
+const STAGES = { 1: 0.2, 2: 0.2, 100: 0.1, 10000: 0.04 };
 try { await main(); } catch (e) { L.error = String(e && e.stack || e); $('info').textContent = /no graphics/.test(L.error) ? 'This page needs a newer browser: use Chrome or Edge on a computer, or Safari on iOS 26.' : 'error: ' + L.error; }
 
 async function main() {
@@ -114,7 +114,7 @@ async function main() {
     else {
       const go = async (k) => { let r; for (let i = 0; i < k; i++) { r = G.step(sent, sent, i < k - 1 && i % 8 !== 7); if (r) r = await r; } return r; };
       if (own) pts.push(...own.map((p) => [p[0] - o[0], p[1], p[2] - o[2], p[3] || 0]));
-      else if (N <= 2) for (let i = 0; i < N; i++) pts.push([-0.35 + i * 0.75, PIT.y0 + R + 0.4, i ? -0.3 : 0.1]);
+      else if (N <= 2) for (let i = 0; i < N; i++) pts.push([-0.35 + i * 0.75, PIT.y0 + R + 0.4, N === 1 ? 0.1 : i ? -0.21 : 0.22]);
       else {
         const hx = (PIT.x1 - PIT.x0) / 2, hz = N === 100 ? 0.75 : PIT.zh, lx = N === 100 ? 0.9 : hx;
         for (let y = PIT.y0 + R; pts.length < N; y += st) for (let x = -lx + R * 1.1; x < lx - R * 1.05 && pts.length < N; x += st) for (let z = -hz + R * 1.1; z < hz - R * 1.05 && pts.length < N; z += st) pts.push([x + (rnd() - 0.5) * 0.1 * R, y, z + (rnd() - 0.5) * 0.1 * R]);
@@ -169,19 +169,19 @@ async function main() {
     const q = ex.ik(x, y - ex.rig.house[1], curl, undefined, sw), k = (a, b, g) => { const v = Math.max(-1, Math.min(1, (b - a) * g)); return Math.abs(v) < 0.02 ? 0 : v; };
     return { lv: { boom: k(ex.q.boom, q.boom, 0.12), stick: k(ex.q.stick, q.stick, 0.12), bucket: k(ex.q.bucket, q.bucket, 0.1), swing: k(ex.q.swing, sw, 0.035) }, far: Math.abs(q.boom - ex.q.boom) + Math.abs(q.stick - ex.q.stick) + Math.abs(q.bucket - ex.q.bucket) + Math.abs(sw - ex.q.swing), ok: q.inRange };
   };
-  // one or two balls: go for the first one still in the pit, the bucket a little to the side if that is where it lies
-  const prey = () => { for (let i = 0; i < balls.n; i++) { const p = balls.p.subarray(3 * i, 3 * i + 3); if (p[1] < 0.2 && overPit(p[0], p[2]) < 0) return p; } return null; }, aside = () => -Math.atan2(auto.side || 0, 5) / D2R;
+  // one or two balls: go for what is left in the pit, from behind the far one, the bucket a little to the side if that is where they lie
+  const prey = () => { let x = 0, z = 0, k = 0; for (let i = 0; i < balls.n; i++) { const p = balls.p.subarray(3 * i, 3 * i + 3); if (p[1] < 0.2 && overPit(p[0], p[2]) < 0) { x = Math.max(x, p[0]); z += p[2]; k++; } } return k ? [x, 0, z / k] : null; }, aside = () => -Math.atan2(auto.side || 0, 5) / D2R;
   const autoLevers = () => {
     const a = auto, T = truck, to = (n) => { a.ph = n; a.t = 0; }, tipW = at(B0, tip[0], tip[1], 0), tx = tipW[0] - ex.pos[0]; a.t += D;
     if (T.state === 'backing' && !T.pending && T.spotGap() < T.stopDistance() + 0.05) T.honk();
     if (a.ph === 'call') { if (T.state === 'waiting') T.honk(); if (T.state === 'loading' || a.noTruck) to('over'); return reach(START.x, START.y, START.curl, 0).lv; }
-    if (a.ph === 'over') { if (N <= 2) { const b = prey(); if (b) { a.x = Math.min(6.9, b[0] - ex.pos[0] + 1.3); a.side = Math.max(-0.25, Math.min(0.25, b[2] - zc)); } } const r = reach(a.x || 6.9, 0.35, -15, aside()); if ((r.far < 4 && a.t > 0.5) || a.t > 9) to('down'); return r.lv; }
+    if (a.ph === 'over') { if (N <= 2) { const b = prey(); if (b) { a.x = Math.min(6.9, b[0] - ex.pos[0] + 1.3); a.side = Math.max(-0.36, Math.min(0.36, b[2] - zc)); } } const r = reach(a.x || 6.9, 0.35, -15, aside()); if ((r.far < 4 && a.t > 0.5) || a.t > 9) to('down'); return r.lv; }
     if (a.ph === 'down') { if (tipW[1] < -a.deep + 0.04 || a.t > 4) to('drag'); return { boom: -0.45 }; }
     // one or two balls: the teeth flat along the floor, the ball pinned on the pit's near wall, then up the wall with it as the bucket curls
     if (N <= 2 && (a.ph === 'drag' || a.ph === 'curl')) {
-      const x1 = PIT.x0 - ex.pos[0] + (a.stop ?? 0.2), c1 = a.flat ?? 45, v = 1.1;
+      const x1 = PIT.x0 - ex.pos[0] + (a.stop ?? 0.08), c1 = a.flat ?? 45, v = 1.1;
       if (a.ph === 'drag') { if (a.t <= D) a.from = tx; const x = Math.max(x1, a.from - v * a.t), u = Math.min(1, (a.from - x) / Math.max(0.3, a.from - x1 - 0.6)), c = -8 + (c1 + 8) * u; if (a.t > (a.from - x1) / v + 0.7) to('curl'); return reach(x, PIT.y0 + (a.low ?? 0.03), c, aside()).lv; }
-      const u = Math.min(1, a.t / (a.up ?? 2.2)); if (B0.curl > 78 || a.t > 5) to('lift'); return reach(x1 + (a.off ?? 0) * u, PIT.y0 + 0.03 + 1.1 * u * u, c1 + (88 - c1) * Math.min(1, u * 1.3), aside()).lv;
+      const u = Math.min(1, a.t / (a.up ?? 2.2)); if (B0.curl > 78 || a.t > 5) to('lift'); return reach(x1 + (a.off ?? 0) * u, PIT.y0 + 0.03 + (a.rise ?? 0.8) * u * u, c1 + (88 - c1) * Math.min(1, u * (a.quick ?? 1.8)), aside()).lv;
     }
     if (a.ph === 'drag') { if (tx < PIT.x0 + (a.stop ?? 1.15) || a.t > 7) to('curl'); return { stick: 0.7, bucket: 0.12, boom: tipW[1] < -a.deep - 0.03 ? 0.45 : tipW[1] > -a.deep + 0.05 ? -0.3 : 0.06 }; }
     if (a.ph === 'curl') { if (B0.curl > 80 || a.t > 6) to('lift'); return { bucket: 0.8, stick: B0.curl < 35 ? 0.25 : 0, boom: B0.curl > 30 ? 0.22 : 0.05 }; }
@@ -192,7 +192,7 @@ async function main() {
       if ((Math.abs(ex.q.swing - sw) < 2 && Math.abs(ex.swingRate) < 2 && a.t > 2) || a.t > 14) to('tip'); return r.lv;
     }
     if (a.ph === 'tip') { if ((B0.curl < -35 && a.t > 2.5) || a.t > 6) { a.loads++; to('back'); } return { bucket: B0.curl > -40 ? -0.8 : 0 }; }
-    if (a.ph === 'back') { const up = Math.abs(ex.q.swing) > 25, r = reach(START.x, up ? 4.4 : START.y, up ? 0 : START.curl, 0); if (r.far < 5 || a.t > 14) { if (a.loads >= a.want) { if (T.state === 'loading' && !a.keep) T.honk(); to('done'); } else to('over'); } return r.lv; }
+    if (a.ph === 'back') { const up = Math.abs(ex.q.swing) > 25, r = reach(START.x, up ? 4.4 : START.y, up ? 0 : START.curl, 0); if (r.far < 5 || a.t > 14) { if (N <= 2 ? !prey() || a.loads > 3 : a.loads >= a.want) { if (T.state === 'loading' && !a.keep) T.honk(); to('done'); } else to('over'); } return r.lv; }
     return {};
   };
 
