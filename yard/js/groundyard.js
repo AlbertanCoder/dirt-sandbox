@@ -7,20 +7,21 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=8e6b21179c';
-import { bucketProfile } from './dirt.js?b=8e6b21179c';
-import { armFeel } from './armfeel.js?b=8e6b21179c';
-import { Controls } from './controls.js?b=8e6b21179c';
-import { ballGpu } from './ballgpu.js?b=8e6b21179c';
-import { centreOfMass, MASS } from './footing.js?b=8e6b21179c';
-import { makeMachine } from './machinedraw.js?b=8e6b21179c';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=8e6b21179c';
-import { yardScene } from './yardscene.js?b=8e6b21179c';
+import { rigFromGltf, Excavator } from './excavator.js?b=3111a9fb51';
+import { bucketProfile } from './dirt.js?b=3111a9fb51';
+import { armFeel } from './armfeel.js?b=3111a9fb51';
+import { Controls } from './controls.js?b=3111a9fb51';
+import { ballGpu } from './ballgpu.js?b=3111a9fb51';
+import { centreOfMass, MASS } from './footing.js?b=3111a9fb51';
+import { makeMachine } from './machinedraw.js?b=3111a9fb51';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=3111a9fb51';
+import { yardScene } from './yardscene.js?b=3111a9fb51';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=8e6b21179c';
-import { SOILS, YARDS, WET } from './soils.js?b=8e6b21179c';
-import { groundLook, smear } from './groundlook.js?b=8e6b21179c';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=8e6b21179c';
+import { Ground } from './ground.js?b=3111a9fb51';
+import { SOILS, YARDS, WET } from './soils.js?b=3111a9fb51';
+import { groundLook, smear, DRY } from './groundlook.js?b=3111a9fb51';
+import { groundDust } from './grounddust.js?b=3111a9fb51';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=3111a9fb51';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -54,8 +55,8 @@ async function main() {
   // the tracks: their outline from the side, how far out they reach, and the part that stands on the ground (x0 to x1)
   const FT = DZ ? { x0: rigJ.foot.x0, x1: rigJ.foot.x1, z0: rigJ.foot.y0, z1: rigJ.foot.y1 } : { x0: -1.8, x1: 1.8, z0: 0.895, z1: 1.495 }, MID = (FT.z0 + FT.z1) / 2, TRK = { hull: hull(DZ ? rigJ.track_hull : coll.shapes.find((q) => q.body === 'EX_TrackBelt_R').points.filter((q) => q[2] > 0).map((q) => [q[0], q[1] + 0.4])), z0: FT.z0, z1: FT.z1 }, BELLY = DZ ? { box: [[-1.9, 0.42], [1.6, 0.42], [1.6, 1.45], [-1.9, 1.45]], z: 0.5 } : { box: [[-1, 0.37], [1, 0.37], [1, 1.02], [-1, 1.02]], z: 0.9 };
 
-  const START = { x: 6.6, y: 1.2, curl: -10 }, AT = [DZ ? -6.5 : -3.6, 0, 0], NEAR = DZ ? 3.1 : 2.2; let ex, feel, MT = [0, 0, 0, 0], B0 = null, sent = null, G = null, newest = null, F = [0, 0, 0, 0], auto = null, tipWas = null, kept = null; const run = [0, 0], ring = []; let rk = 0, shake = 0, curlWas = 0, way = 0;
-  const C = { inB: 0, kg: 0, moving: 0, fast: 0, bursts: 0, push: 0, over: 0, short: 0, cut: 0, crossed: 0 }, yWas = new Float32Array(CAP), loc = new Float32Array(3 * CAP).fill(NaN);
+  const START = { x: 6.6, y: 1.2, curl: -10 }, AT = [DZ ? -6.5 : -3.6, 0, 0], NEAR = DZ ? 3.1 : 2.2; let ex, feel, MT = [0, 0, 0, 0], B0 = null, sent = null, G = null, newest = null, F = [0, 0, 0, 0], auto = null, tipWas = null, kept = null; const run = [0, 0], ring = []; let dust = null, rk = 0, shake = 0, curlWas = 0, way = 0;
+  const C = { inB: 0, kg: 0, moving: 0, fast: 0, bursts: 0, push: 0, over: 0, short: 0, cut: 0, crossed: 0 }, yWas = new Float32Array(CAP), vWas = new Float32Array(CAP), air = new Uint8Array(CAP), loc = new Float32Array(3 * CAP).fill(NaN);
   const axes = (P, a, yaw) => { const ca = Math.cos(a), sa = Math.sin(a), cy = Math.cos(yaw), sy = Math.sin(yaw); return { P, a, yaw, ex: [ca * cy, sa, -ca * sy], ey: [-sa * cy, ca, sa * sy], ez: [sy, 0, cy] }; };
   const heft = (S, P) => {
     const c = centreOfMass(ex, 0, [0, 0, 0]), hy = ex.rig.house[1], b = ex.rig.boom, sw = ex.q.swing * D2R, cs = Math.cos(sw), sn = Math.sin(sw); let Ix = 18e3, Iz = 23.4e3;
@@ -94,7 +95,7 @@ async function main() {
   const fresh = () => {
     if (L.yard) L.yard.fresh();
     if (DZ) ex = L.ex = new Dozer(); else { ex = L.ex = new Excavator(rigFromGltf(gltf, rigJ, data)); const q = ex.ik(START.x, START.y - ex.rig.house[1], START.curl); if (!q.inRange) throw new Error('start out of reach');
-    ex.q = { swing: 0, boom: q.boom, stick: q.stick, bucket: q.bucket }; ex.loadKg = () => C.kg; feel = armFeel(ex); } ex.pos[0] = AT[0]; ex.pos[2] = AT[2]; run.fill(0); MT = [0, 0, 0, 0]; F = [0, 0, 0, 0]; Object.assign(C, { inB: 0, kg: 0, moving: 0, fast: 0, bursts: 0, push: 0, over: 0, short: 0, cut: 0, crossed: 0 }); loc.fill(NaN); auto = null; sent = pose(); B0 = lean(sent, MT); tipWas = null; E.reset();
+    ex.q = { swing: 0, boom: q.boom, stick: q.stick, bucket: q.bucket }; ex.loadKg = () => C.kg; feel = armFeel(ex); } ex.pos[0] = AT[0]; ex.pos[2] = AT[2]; run.fill(0); MT = [0, 0, 0, 0]; F = [0, 0, 0, 0]; Object.assign(C, { inB: 0, kg: 0, moving: 0, fast: 0, bursts: 0, push: 0, over: 0, short: 0, cut: 0, crossed: 0 }); loc.fill(NaN); vWas.fill(0); air.fill(0); E.air = air; if (dust) dust.clear(); auto = null; sent = pose(); B0 = lean(sent, MT); tipWas = null; E.reset();
     others = kept && kept.machs || {}; if (kept && E.back(kept)) { const m = DZ ? others.dozer : others.digger || kept.mach; if (m) { Object.assign(ex.q, m.q); ex.pos[0] = m.x; ex.pos[2] = m.z; ex.heading = m.h; sent = pose(); B0 = lean(sent, MT); } } kept = null; L.books0 = E.books(); E.sets = DZ ? 15 : 0; E.heap = DZ ? 1.8 : 0.6;   // (a berm the blade has left lies still in a quarter of a second)
   };
   // what was dug stays dug: kept every few seconds and when you leave
@@ -113,9 +114,9 @@ async function main() {
   const seg = (ax, ay, bx, by, cx, cy, dx, dy) => { const o = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px); return o(ax, ay, bx, by, cx, cy) * o(ax, ay, bx, by, dx, dy) < 0 && o(cx, cy, dx, dy, ax, ay) * o(cx, cy, dx, dy, bx, by) < 0; };
   // (a lump that goes round the cutting edge, within 6 cm of it, has not gone through a plate)
   const middle = shell.filter((s) => s.kind === 'shell').map((s) => [[(s.q[0][0] + s.q[3][0]) / 2, (s.q[0][1] + s.q[3][1]) / 2], [(s.q[1][0] + s.q[2][0]) / 2, (s.q[1][1] + s.q[2][1]) / 2]]);
-  const read = () => { const f = E.f; let k = 0, kg = 0, mv = 0, fast = 0; for (let i = 0; i < CAP; i++) { const j = 3 * i; if (!E.on[i]) { loc[j] = NaN; continue; } const a = 8 * i, sp = f[a + 3]; if (sp >= 0) mv++; const was = E.born[i] >= E.k - 2 ? f[a + 1] : yWas[i]; if (f[a + 1] - was > 0.045 && Math.hypot(f[a] - B0.P[0], f[a + 1] - B0.P[1], f[a + 2] - B0.P[2]) > NEAR) C.bursts++; yWas[i] = f[a + 1]; if (sp > fast) fast = sp;
-      const q = inB(B0, f[a], f[a + 1], f[a + 2]); if (Math.hypot(q[0], q[1], q[2]) > NEAR) { loc[j] = NaN; continue; } if (held(...q)) { k++; kg += E.kgs[E.kind[i]]; } const ox = loc[j], oy = loc[j + 1], oz = loc[j + 2]; loc.set(q, j); if (ox === ox && E.born[i] < E.k - 2 && Math.abs(q[2]) < W2 && Math.abs(oz) < W2) for (const m of middle) if (seg(ox, oy, q[0], q[1], m[0][0], m[0][1], m[1][0], m[1][1])) { if (Math.hypot((ox + q[0]) / 2 - E2[0], (oy + q[1]) / 2 - E2[1]) < 0.06) break; C.crossed++; (C.where ||= []).push(`${auto && auto.ph} from ${ox.toFixed(2)},${oy.toFixed(2)},${oz.toFixed(2)} to ${q.map((v) => v.toFixed(2))} plate ${middle.indexOf(m)} of ${middle.length}, age ${E.k - E.born[i]}, speed ${sp.toFixed(1)}`); break; } }
-    C.inB = k; C.kg = kg; C.moving = mv; C.now = fast; C.fast = Math.max(C.fast, fast); };
+  const read = () => { const f = E.f; let k = 0, kg = 0, mv = 0, fast = 0; for (let i = 0; i < CAP; i++) { const j = 3 * i; if (!E.on[i]) { loc[j] = NaN; continue; } const a = 8 * i, sp = f[a + 3]; if (sp >= 0) mv++; const was = E.born[i] >= E.k - 2 ? f[a + 1] : yWas[i]; if (f[a + 1] - was > 0.045 && Math.hypot(f[a] - B0.P[0], f[a + 1] - B0.P[1], f[a + 2] - B0.P[2]) > NEAR) C.bursts++; yWas[i] = f[a + 1]; const vy = (f[a + 1] - was) * HZ, v0 = vWas[i], m = E.kgs[E.kind[i]], J = E.born[i] < E.k - 2 && v0 < -1 && vy > v0 + 0.3 ? 0.5 * m * (v0 * v0 - Math.min(0, vy) ** 2) : 0, lands = () => { if (J && dust) dust.land(f[a], f[a + 1], f[a + 2], E.kind[i], J, E.S[E.kind[i]].dust || 0); }; vWas[i] = E.born[i] < E.k - 2 ? vy : 0; air[i] = vWas[i] < -0.6 ? 1 : 0; if (sp > fast) fast = sp;
+      const q = inB(B0, f[a], f[a + 1], f[a + 2]); if (Math.hypot(q[0], q[1], q[2]) > NEAR) { lands(); loc[j] = NaN; continue; } if (held(...q)) { k++; kg += m; if (!DZ) air[i] = 1; } else lands(); const ox = loc[j], oy = loc[j + 1], oz = loc[j + 2]; loc.set(q, j); if (ox === ox && E.born[i] < E.k - 2 && Math.abs(q[2]) < W2 && Math.abs(oz) < W2) for (const m of middle) if (seg(ox, oy, q[0], q[1], m[0][0], m[0][1], m[1][0], m[1][1])) { if (Math.hypot((ox + q[0]) / 2 - E2[0], (oy + q[1]) / 2 - E2[1]) < 0.06) break; C.crossed++; (C.where ||= []).push(`${auto && auto.ph} from ${ox.toFixed(2)},${oy.toFixed(2)},${oz.toFixed(2)} to ${q.map((v) => v.toFixed(2))} plate ${middle.indexOf(m)} of ${middle.length}, age ${E.k - E.born[i]}, speed ${sp.toFixed(1)}`); break; } }
+    C.inB = E.load = k; C.kg = kg; C.moving = mv; C.now = fast; C.fast = Math.max(C.fast, fast); };
 
   // ---- one step of 1/60 s: the levers, the arm (slowed by what it pushes on), the ground, the lumps
   const stepRaw = async (lv) => {
@@ -124,7 +125,8 @@ async function main() {
     run[0] += ex.trackV[0] * dt; run[1] += ex.trackV[1] * dt; const A = sent, B = pose(); sent = B; B0 = lean(B, MT); const T = at(B0, tip[0], tip[1], 0), v = tipWas ? T.map((q, i) => (q - tipWas[i]) / dt) : [0, 0, 0]; tipWas = T;
     const c = Math.cos(B.at.h), s = Math.sin(B.at.h), ms = []; const hw = MID - FT.z0 - 0.02; for (let x = FT.x0; x <= FT.x1; x += 0.9 * E.dx) for (const e of [-MID, MID]) for (let z = e - hw; z <= e + hw; z += 0.9 * E.dx) ms.push([B.at.x + x * c + z * s, B.at.z - x * s + z * c, MT[0] + x * Math.sin(MT[1]) - z * Math.sin(MT[2]), ...((w) => [B.at.x + x * c + w * s, B.at.z - x * s + w * c])(e + (z > e ? hw + 0.14 : -hw - 0.14))]); E.tracks(ms, Math.abs(ex.trackV[0]) + Math.abs(ex.trackV[1]) > 0.05, B.at.h);
     const t0 = performance.now(), f = E.step(B0, v, SHAPE, dt, { solid, keep, crushed, under: (x, y, z) => under(x, y, z, 0.1), mach: [B.at.x, B.at.z] }); C.cut = Math.hypot(...f); B.cut = f; if (E.nr) G.edit(E.rows, E.nr); G.land(E.phys); C.cpu = (C.cpu || 0) * 0.95 + (performance.now() - t0) * 0.05; const k = E.k; L.steps = k;
-    const r = await G.step(A, B); E.merge(r, k); MT = r.M; C.over += r.full[0] + r.full[1]; C.short += r.short; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); read(); return newest = { f: snap(E.f), B, M: r.M };
+    const r = await G.step(A, B); E.merge(r, k); MT = r.M; C.over += r.full[0] + r.full[1]; C.short += r.short; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); read(); if (dust) { const ch = Math.cos(B.at.h), sh = Math.sin(B.at.h); for (const [q, z] of [[0, -MID], [1, MID]]) { const v = ex.trackV[q], x = v > 0 ? FT.x0 : FT.x1, X = B.at.x + x * ch + z * sh, Z = B.at.z - x * sh + z * ch, o = E.at(X, Z), k = E.loose[o] > 0.05 ? E.main(o) : E.kindAt(E.firm[o]); dust.track(q, dt, X, E.h(o), Z, Math.abs(v), k, E.S[k].dust || 0); } dust.step(dt); }
+    return newest = { f: snap(E.f), B, M: r.M };
   };
 
   // ---- it works by itself: dig, curl, lift, swing, tip out on a heap, back; each pass deeper
@@ -166,7 +168,7 @@ async function main() {
   scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x7a6a5a, 0.8)); const sun = new THREE.DirectionalLight(0xfff1dd, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005; scene.add(sun, sun.target);
   scene.environmentIntensity = 0.62; const yard = await yardScene(scene, ren, { half: E.half, sun: { x: 10, z: 13 }, fine: !/intel/i.test(chipName(ren)), snowy: E.yard === 'snow' });
   const mix = { value: 1 }, rigM = DZ ? await drawDozer(glb, rigJ) : await makeMachine(glb, rigJ, new Excavator(rigFromGltf(gltf, rigJ, data))); scene.add(rigM.root); let steel = null, mud = 0, mudK = 0; if (!DZ) rigM.root.traverse((n) => { if (n.name === 'EX_BucketPivot_mesh') steel = n; }); const paint = steel && smear(THREE, steel, { cen, W2 });
-  lap('models'); await reset(); lap('ground'); const slow = !/nvidia|amd|apple/i.test(G.name); E.most = slow ? 2500 : 6000; E.biting = num('bite', 1) > 0; const look = L.look = groundLook(THREE, scene, E, { fine: !slow, cap: CAP, mix, mouth: DZ || Q.get('fines') === '0' ? null : { E1, mu, out: nOut, ml, W2, inCav } }); if (slow) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); } await look.ready;
+  lap('models'); await reset(); lap('ground'); const slow = !/nvidia|amd|apple/i.test(G.name); E.most = slow ? 2500 : 6000; E.biting = num('bite', 1) > 0; const look = L.look = groundLook(THREE, scene, E, { fine: !slow, cap: CAP, mix, mouth: DZ || Q.get('fines') === '0' ? null : { E1, mu, out: nOut, ml, W2, inCav } }); dust = L.dust = Q.get('dust') === '0' ? null : groundDust(THREE, scene, ren, cam, { slow, hues: DRY }); if (slow) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); } await look.ready;
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (canvas._w !== w || canvas._h !== h) { canvas._w = w; canvas._h = h; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } };
   let seen = [0, 0]; const frame = (x, y, z, cx, cy, cz) => { orb.target.set(x, y, z); cam.position.set(cx, cy, cz); orb.update(); };
   const draw = (m0 = null, m1 = null, t = 1) => {

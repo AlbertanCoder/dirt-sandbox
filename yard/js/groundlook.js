@@ -2,9 +2,9 @@
 // top of every square of loose dirt the very lump that came to rest there, so there is no smooth skin over dug dirt and
 // nothing changes to the eye when a lump turns back into ground. Moving lumps and resting ones are drawn the same way.
 import * as THREE from 'three';
-import { loadSoils } from './dirtlook.js?b=8e6b21179c';
-import { KINDS } from './ground.js?b=8e6b21179c';
-import { GRASS } from './yardscene.js?b=8e6b21179c';
+import { loadSoils } from './dirtlook.js?b=3111a9fb51';
+import { KINDS } from './ground.js?b=3111a9fb51';
+import { GRASS } from './yardscene.js?b=3111a9fb51';
 
 // colours in the light (sRGB), soil by soil (soils.js): dug and loose, a fresh cut, the sun-dried top nobody has touched
 const C = { loose: [0x664d37, 0x83674a, 0xa39b8e, 0x3d3128, 0xb59a6c, 0xcfd6de], cut: [0x5c4632, 0x8f7352, 0x9a9182, 0x40342a, 0xa88c5e, 0xc3ccd6], dry: [0x857259, 0x9a8465, 0x958d80, 0x4c4034, 0xc2aa7e, 0xd6dce3] }, hue = (a) => a.map((c) => new THREE.Color(c));
@@ -60,6 +60,7 @@ class Lumps {
   sent(b, k) { b.clearUpdateRanges(); b.addUpdateRange(0, k); b.needsUpdate = true; }
 }
 
+export const DRY = C.dry;
 // dirt that stays on the bucket's inside once it has carried something sticky: patches of the soil over the steel, thickest in the corners and down the back.
 // Only drawn. Gives back a function: how much (0 to 1), which soil, how wet (-1 to 1)
 export function smear(THREE_, mesh, { cen, W2 }) {
@@ -128,11 +129,11 @@ export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = 
       for (const q of [pa, ca, oa]) q.needsUpdate = true; g.computeVertexNormals(); me.matrix.makeBasis(...ends.slice(0, 3).map((v) => new THREE.Vector3(...v))); me.matrix.setPosition(...ends[3]); me.matrixWorldNeedsUpdate = true;
     };
   }
-  const was = new Float32Array(8 * n * n), over = []; const cnt = new Uint16Array(n * n), kin = new Uint8Array(n * n), skin = () => {
+  const was = new Float32Array(8 * n * n), over = []; const cnt = new Uint16Array(n * n), kin = new Uint8Array(n * n), high = new Float32Array(n * n), skin = () => {   // (only dirt that lies on something counts: not what is falling, nor what the bucket holds, or a pillar of ground stands under a bucket being tipped)
     const had = over.length; for (const i of over) { const j = 4 * i; for (let c = 0; c < 4; c++) { data[j + c] = was[2 * j + c]; share[j + c] = was[2 * j + 4 + c]; } } over.length = 0; let a0 = n, a1 = 0, b0 = n, b1 = 0;
-    cnt.fill(0); for (let i = 0; i < G.cap; i++) if (G.on[i]) { const o = G.at(G.f[8 * i], G.f[8 * i + 2]), a = o % n, b = (o - a) / n; cnt[o]++; kin[o] = G.kind[i]; if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
+    cnt.fill(0); high.fill(-99); for (let i = 0; i < G.cap; i++) if (G.on[i] && !G.air[i]) { const o = G.at(G.f[8 * i], G.f[8 * i + 2]), a = o % n, b = (o - a) / n; cnt[o]++; high[o] = Math.max(high[o], G.f[8 * i + 1] + R); kin[o] = G.kind[i]; if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
     const V = 4 / 3 * Math.PI * R ** 3 * 1.72 / (G.dx * G.dx); for (let b = Math.max(2, b0); b <= Math.min(n - 3, b1); b++) for (let a = Math.max(2, a0); a <= Math.min(n - 3, a1); a++) {
-      const i = b * n + a; let lo = 1e9, full = 0, tall = 0, sum = 0; for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const q = i + x + y * n, h = G.firm[q] + G.loose[q], top = Math.max(h, G.cover[q]); lo = Math.min(lo, top); sum += top; full += cnt[q]; tall += top - h; }
+      const i = b * n + a; let lo = 1e9, full = 0, tall = 0, sum = 0; for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const q = i + x + y * n, h = G.firm[q] + G.loose[q], top = Math.max(h, high[q]); lo = Math.min(lo, top); sum += top; full += cnt[q]; tall += top - h; }
       const h = G.firm[i] + G.loose[i]; if (full < 5 || full * V < 0.5 * tall || lo < h + 0.4 * R) continue; const j = 4 * i; for (let c = 0; c < 4; c++) { was[2 * j + c] = data[j + c]; was[2 * j + 4 + c] = share[j + c]; share[j + c] = 0; } over.push(i); const up = LIFT[kin[i]]; data[j] = up === null ? lo + 0.45 * R : Math.min(lo + 2.4 * R, Math.max(lo + 0.45 * R, sum / 9 + up * R)); data[j + 1] = 0.5; data[j + 2] = data[j + 3] = 0; share[j + seat(kin[i])] = 1; }
     if (had || over.length) tex.needsUpdate = tex2.needsUpdate = true; };
   return {

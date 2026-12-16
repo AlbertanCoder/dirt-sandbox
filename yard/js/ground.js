@@ -7,7 +7,7 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS, soilsIn } from './soils.js?b=8e6b21179c';
+import { SOILS, YARDS, soilsIn } from './soils.js?b=3111a9fb51';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
 
@@ -32,7 +32,7 @@ export class Ground {
       for (let i = 0; i < N; i++) { let s = 0; for (let q = -p; q <= p; q++) s += w[(((i / n) | 0) + q + n) % n * n + i % n]; b[i] = s; } const a = b.slice().sort(), lo = a[Math.floor(N * 0.03)], hi = a[Math.floor(N * 0.97)]; for (let i = 0; i < N; i++) this.rag[i] = Math.max(0, Math.min(1, (b[i] - lo) / (hi - lo)));
     }
     for (let i = 0; i < this.cap; i++) { this.f[8 * i + 1] = -500; this.f[8 * i + 3] = -3; } this.free = []; for (let i = this.cap - 1; i >= 0; i--) this.free.push(i);
-    this.live = 0; this.liveK = SOILS.map(() => 0); this.queue = []; this.owed = new Set(); this.slabs = []; this.walls = new Map(); this.age = 0; this.old = -1; this.pileK = -1; this.lost.clear(); this.next1 = 0; this.k = 0; this.nr = 0; this.anc.fill(-1); this.ver = (this.ver || 0) + 1; this.toil = 0; this.stock = 0; this.went = 0; this.swell.fill(0); this.caved = 0; this.mach = null; this.hash();
+    this.live = 0; this.liveK = SOILS.map(() => 0); this.queue = []; this.owed = new Set(); this.slabs = []; this.walls = new Map(); this.age = 0; this.old = -1; this.pileK = -1; this.awake = this.load = 0; this.lost.clear(); this.next1 = 0; this.k = 0; this.nr = 0; this.anc.fill(-1); this.ver = (this.ver || 0) + 1; this.toil = 0; this.stock = 0; this.went = 0; this.swell.fill(0); this.caved = 0; this.mach = null; this.hash();
   }
   ix(x) { return Math.max(1, Math.min(this.n - 2, Math.round((x - this.x0) / this.dx))); }
   at(x, z) { return this.ix(z) * this.n + this.ix(x); }
@@ -278,7 +278,7 @@ export class Ground {
     for (let q = this.slabs.length - 1; q >= 0; q--) {
       const s = this.slabs[q], u = (this.k - s.born) / Math.max(1, s.t - s.born);
       if (u < 1) { if (u > 0.12 && this.k % 3 === 0) { const c = Math.min(1, (u - 0.12) / 0.6), back = s.cells[s.cells.length - 1][2] - 0.2; for (const [j, , v] of s.cells) if (v > back && this.crack[j] < c && this.loose[j] < 0.02) this.crack[j] = c; this.ver++; let b = null, bh = -1e9; for (let t = 0; t < 12; t++) { const c = s.cells[Math.floor(this.rnd() * s.cells.length)], g = this.h(c[0]) + 0.35 * Math.max(0, 0.45 - c[2]) + 0.09 * this.rag[c[0]]; if (c[2] < 0.45 * (0.5 + this.rag[c[0]]) && g > bh && this.h(c[0]) > c[1] + 0.1) { bh = g; b = c; } } if (b) this.take(b[0], this.h(b[0]) - 0.04); } continue; }   // (the edge wears round: the highest bit nearest the face goes first)
-      if (this.k < this.next1 || this.free.length < this.cap * 0.45 || this.live - (this.lie || 0) > 2500) { s.t = this.k + 15; s.born = this.k - 1000; continue; }   // (one slab at a time)
+      if (this.k < this.next1 || this.free.length < this.cap * 0.45 || this.awake - this.load > 2500) { s.t = this.k + 15; s.born = this.k - 1000; continue; }   // (one slab at a time; what lies asleep and what the bucket holds don't count, or a big heap or a full bucket would hold every wall up)
       this.slabs.splice(q, 1); let v = 0; const cols = []; for (const [j, y, u] of s.cells) { this.crack[j] = 0; const h = this.h(j); if (h > y + 0.02) { v += h - y; this.take(j, y); this.drop[j] = 60; cols.push([j, y, h, u]); } this.walls.delete(j); } this.breakUp(cols, solid);   // (it comes off in pieces as big as that soil breaks into)
       // it slides out as it breaks: broken dirt needs more room than the slab left, and the room is in the hole, in front of the wall
       const g = Math.ceil((s.thick + 0.06) / this.dx), dx = Math.round(s.ex * g), dz = Math.round(s.ez * g); if (v > 0) for (const [j] of s.cells) { const to = j + dx + dz * this.n; if (to > 0 && to < this.N && !this.edge(to) && this.h(to) < this.up[j] - 0.3) this.slide(j, to, 0.55); }
@@ -302,7 +302,7 @@ export class Ground {
   }
   // the squares with pieces lying on them, and one round them. When too many lumps lie about, the oldest quarter of them may turn to ground (old: born before this step)
   piled() {
-    const p = this.pile ||= new Uint8Array(this.N), n = this.n, f = this.f; if (this.k % 10 && this.pileK === this.k - this.k % 10) return p; this.pileK = this.k - this.k % 10; p.fill(0); let lie = 0, lo = 1e9, hi = 0;
+    const p = this.pile ||= new Uint8Array(this.N), n = this.n, f = this.f; if (this.k % 10 && this.pileK === this.k - this.k % 10) return p; this.pileK = this.k - this.k % 10; p.fill(0); let lie = 0, lo = 1e9, hi = 0; this.awake = 0; for (let i = 0; i < this.cap; i++) if (this.on[i] && f[8 * i + 3] >= 0) this.awake++;
     for (let i = 0; i < this.cap; i++) if (this.on[i] && this.tied[i]) { const c = this.at(f[8 * i], f[8 * i + 2]); for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) p[c + a + b * n] = 1; if (this.rest[i] > 0) { lie++; lo = Math.min(lo, this.born[i]); hi = Math.max(hi, this.born[i]); } } this.lie = lie;
     this.old = (this.free.length < this.cap * 0.64 || lie > (this.most || 6000)) && hi ? lo + 1 + (hi - lo) * 0.25 : -1; return p;
   }

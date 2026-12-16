@@ -12,23 +12,24 @@
 //   hard    how much harder to dig traffic makes it (times)
 //   mu, grip  rubbing between lumps, and how badly they roll        steel  rubbing on steel
 //   sets    steps of hardly moving before it locks in place (90 unless it says)
+//   dust    how readily it dusts when it lands or is driven on (none unless it says: damp and wet dirt raise none, snow flies as powder until it is wet)
 //   cling, stick  how hard a lump holds to the next one, and to steel, in its own weights
 //   glue    what it takes to pull two lumps of one clod apart, in a lump's own weights (0: it never comes in clods)
 //   bite    how it breaks ahead of the teeth: [how far they go between one piece letting go and the next, m, how far the top lifts first, m, how flat the pieces are] (none: it runs, a little at every step)
 //   clods   how firm ground comes apart: about how many lumps to a clod, and how much of it is fines
 export const SOILS = [
   { name: 'topsoil', swell: 1.3, loose: 1300, rest: [35, 42], hold: [[3.4, 0.8, 40], [3.4, 0.9, 25], [3.0, 0.5, 8]], warn: 8, slab: 1.0, crumb: 0.3, cut: 4.5e4, fail: [1.7, 1.5], pack: 0.2, give: 0.04, sink: 0.012, hard: 2.5, mu: 0.7, grip: 0.28, steel: 0.4, bite: [0.13, 0.05, 1.4], clods: [20, 0.25], glue: 32, cling: 1.2, stick: 0.6,
-    dry: { glue: 18, loose: 1200, rest: [33, 38], cling: 0.3, stick: 0, crumb: 0.5, grip: 0.24 }, wet: { glue: 12, loose: 1500, rest: [26, 33], cling: 2.2, stick: 2.5, mu: 0.5, grip: 0.1, cut: 3.6e4, sink: 0.05, squeeze: true } },
+    dry: { dust: 1, glue: 18, loose: 1200, rest: [33, 38], cling: 0.3, stick: 0, crumb: 0.5, grip: 0.24 }, wet: { glue: 12, loose: 1500, rest: [26, 33], cling: 2.2, stick: 2.5, mu: 0.5, grip: 0.1, cut: 3.6e4, sink: 0.05, squeeze: true } },
   { name: 'clay', swell: 1.3, loose: 1500, rest: [36, 43], hold: [[4.5, 1.3, 120], [4.0, 1.2, 60], [3.2, 0.8, 15]], warn: 12, slab: 1.5, crumb: 0.06, cut: 1.05e5, fail: [2.4, 1.2], pack: 0.18, give: 0.03, sink: 0.006, hard: 2.2, mu: 0.75, grip: 0.3, steel: 0.4, bite: [0.17, 0.062, 2.4], clods: [34, 0.1], glue: 28, cling: 1.6, stick: 2.4,
-    dry: { glue: 55, loose: 1400, rest: [35, 40], cling: 0.8, stick: 0.1, cut: 1.4e5, crumb: 0.12 }, wet: { glue: 15, loose: 1700, rest: [26, 33], cling: 2.2, stick: 4, mu: 0.45, grip: 0.1, cut: 7e4, sink: 0.05, squeeze: true } },
-  { name: 'gravel', swell: 1.12, loose: 1650, rest: [31, 35], hold: [null, null, null], warn: 0, slab: 0, crumb: 0, cut: 5e4, fail: [0.9, 0.5], pack: 0.08, give: 0.015, sink: 0.01, hard: 0.6, mu: 0.65, grip: 0.3, steel: 0.35, clods: [1, 1], glue: 0, cling: 0, stick: 0, dry: { loose: 1600 }, wet: { loose: 1800 } },
+    dry: { dust: 0.7, glue: 55, loose: 1400, rest: [35, 40], cling: 0.8, stick: 0.1, cut: 1.4e5, crumb: 0.12 }, wet: { glue: 15, loose: 1700, rest: [26, 33], cling: 2.2, stick: 4, mu: 0.45, grip: 0.1, cut: 7e4, sink: 0.05, squeeze: true } },
+  { name: 'gravel', swell: 1.12, loose: 1650, rest: [31, 35], hold: [null, null, null], warn: 0, slab: 0, crumb: 0, cut: 5e4, fail: [0.9, 0.5], pack: 0.08, give: 0.015, sink: 0.01, hard: 0.6, mu: 0.65, grip: 0.3, steel: 0.35, clods: [1, 1], glue: 0, cling: 0, stick: 0, dry: { dust: 0.35, loose: 1600 }, wet: { loose: 1800 } },
   { name: 'wet dirt', swell: 1.2, loose: 1850, rest: [18, 24], hold: [[1.5, 0.35, 2, 10], [1.5, 0.35, 2, 10], [1.5, 0.35, 2, 10]], warn: 2, slab: 1.1, crumb: 0.2, cut: 3.5e4, fail: [1.2, 0.8], pack: 0.1, give: 0.08, sink: 0.11, squeeze: true, hard: 0, mu: 0.35, grip: 0.06, steel: 0.5, bite: [0.1, 0.03, 1.2], clods: [16, 0.25], glue: 6, cling: 3, stick: 5 },
   // (sand: nothing holds it dry; damp, the water between the grains does, for a little while)
   { name: 'sand', swell: 1.12, loose: 1500, rest: [33, 38], hold: [null, [3.0, 0.3, 10], [2.7, 0.2, 3]], warn: 2, slab: 0.8, crumb: 0.5, cut: 2.4e4, fail: [1.0, 0.6], pack: 0.08, give: 0.03, sink: 0.018, hard: 0.6, mu: 0.6, grip: 0.3, steel: 0.35, clods: [10, 0.4], glue: 4, cling: 0.6, stick: 0.1,
-    dry: { glue: 0, loose: 1450, rest: [30, 35], cling: 0, stick: 0, grip: 0.26, crumb: 0 }, wet: { glue: 3, loose: 1800, rest: [26, 32], cling: 0.8, stick: 0.8, mu: 0.5, grip: 0.18, sink: 0.03, squeeze: true } },
+    dry: { dust: 1, glue: 0, loose: 1450, rest: [30, 35], cling: 0, stick: 0, grip: 0.26, crumb: 0 }, wet: { glue: 3, loose: 1800, rest: [26, 32], cling: 0.8, stick: 0.8, mu: 0.5, grip: 0.18, sink: 0.03, squeeze: true } },
   // (snow: a quarter of the weight; tracks and steel squash it to about half instead of pushing it aside)
-  { name: 'snow', swell: 1.08, loose: 350, rest: [38, 45], hold: [[2.2, 0.5, 2, 10], [3.2, 1.2, 120], [3.0, 0.8, 40]], warn: 6, slab: 1.2, crumb: 0.15, cut: 1.1e4, fail: [2.0, 1.0], pack: 0.5, give: 0.25, sink: 0.25, hard: 3, mu: 0.75, grip: 0.3, steel: 0.2, bite: [0.15, 0.04, 1.8], clods: [28, 0.15], glue: 20, cling: 0.5, sets: 20, stick: 0.5,
-    dry: { glue: 15, loose: 220, rest: [34, 40], cling: 0.3, stick: 0, crumb: 0.4, sink: 0.35 }, wet: { glue: 25, loose: 550, cling: 1.6, stick: 2, sink: 0.15, cut: 1.5e4 } },
+  { name: 'snow', swell: 1.08, loose: 350, rest: [38, 45], hold: [[2.2, 0.5, 2, 10], [3.2, 1.2, 120], [3.0, 0.8, 40]], warn: 6, slab: 1.2, crumb: 0.15, cut: 1.1e4, fail: [2.0, 1.0], pack: 0.5, give: 0.25, sink: 0.25, hard: 3, mu: 0.75, grip: 0.3, steel: 0.2, bite: [0.15, 0.04, 1.8], clods: [28, 0.15], glue: 20, cling: 0.5, sets: 20, stick: 0.5, dust: 2.5,
+    dry: { dust: 12, glue: 15, loose: 220, rest: [34, 40], cling: 0.3, stick: 0, crumb: 0.4, sink: 0.35 }, wet: { dust: 0, glue: 25, loose: 550, cling: 1.6, stick: 2, sink: 0.15, cut: 1.5e4 } },
 ];
 export const WET = ['dry', 'damp', 'wet'];
 // the soils as they are in dry (0), damp (1) or wet (2) ground, with each one's wall law worked out: limit(age) = hl + (hs - hl) exp(-age / tau)
