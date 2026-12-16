@@ -4,16 +4,16 @@
 //   ?n=1 | 2 | 100 | 10000   ?manual=1 nothing moves until a check calls lab.step(levers)   ?nosteel=1 ?notruck=1 the balls don't feel the bucket / the truck (prove the checks)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=103095f42b';
-import { bucketProfile, SOIL } from './dirt.js?b=103095f42b';
-import { armFeel } from './armfeel.js?b=103095f42b';
-import { Controls } from './controls.js?b=103095f42b';
-import { ballGpu } from './ballgpu.js?b=103095f42b';
-import { centreOfMass, MASS } from './footing.js?b=103095f42b';
-import { makeMachine } from './machinedraw.js?b=103095f42b';
-import { makeTruck } from './truckdraw.js?b=103095f42b';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=103095f42b';
-import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=103095f42b';
+import { rigFromGltf, Excavator } from './excavator.js?b=889233daf4';
+import { bucketProfile, SOIL } from './dirt.js?b=889233daf4';
+import { armFeel } from './armfeel.js?b=889233daf4';
+import { Controls } from './controls.js?b=889233daf4';
+import { ballGpu } from './ballgpu.js?b=889233daf4';
+import { centreOfMass, MASS } from './footing.js?b=889233daf4';
+import { makeMachine } from './machinedraw.js?b=889233daf4';
+import { makeTruck } from './truckdraw.js?b=889233daf4';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=889233daf4';
+import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=889233daf4';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60, YARD = 250;
 const L = window.lab = { ready: false, error: null };
@@ -102,7 +102,7 @@ async function main() {
   const arrays = (n) => { balls.n = n; balls.p = new Float32Array(3 * n); balls.q = new Float32Array(4 * n); balls.sp = new Float32Array(n); balls.loc = new Float32Array(3 * n).fill(NaN); };
   const engine = async () => {
     const teeth = shell.filter((q) => q.kind === 'tooth'), all = shell.flatMap((q) => q.q);
-    const g = await ballGpu({ cap: Math.max(Math.ceil(num('cap', 64)), N), R, kg: KG, HZ, SUB: 64, stiff: num('stiff', N <= 100 ? 0.15 : 1), mu: [0.45, 0.4, 0.52], bounce: num('e', 0.3), crush: 0, tracks: TRK, give: 1.65e7, floor: 1.5e6, yields: 6e4, roll: 0.3, shut: true,
+    const g = await ballGpu({ cap: Math.max(Math.ceil(num('cap', 64)), N), R, kg: KG, HZ, SUB: 64, stiff: num('stiff', N <= 2 ? 0.15 : 1), mu: [0.45, 0.4, 0.52], bounce: num('e', 0.3), crush: 0, tracks: TRK, give: 1.65e7, floor: 1.5e6, yields: 6e4, roll: 0.3, shut: true,
       parts: Q.get('notruck') === '1' ? null : TP.parts, pit: { hx: (PIT.x1 - PIT.x0) / 2, hz: PIT.zh, y0: PIT.y0 }, feelers, org: O().map((v) => -v),
       shape: { shell: shell.filter((q) => q.kind === 'shell').map((q) => q.q), hull: hull(line), tooth: teeth[0].q, teethZ: teeth.map((t) => [t.z0, t.z1]), zi: W2, zo: W2 + PLATE, cen: [cen[0], cen[1], 0], bound: Q.get('nosteel') === '1' ? -R : Math.max(...all.map((p) => Math.hypot(p[0] - cen[0], p[1] - cen[1], W2 + PLATE))) } });
     if (!g) throw new Error('no graphics chip for it'); return g;
@@ -169,16 +169,16 @@ async function main() {
     const q = ex.ik(x, y - ex.rig.house[1], curl, undefined, sw), k = (a, b, g) => { const v = Math.max(-1, Math.min(1, (b - a) * g)); return Math.abs(v) < 0.02 ? 0 : v; };
     return { lv: { boom: k(ex.q.boom, q.boom, 0.12), stick: k(ex.q.stick, q.stick, 0.12), bucket: k(ex.q.bucket, q.bucket, 0.1), swing: k(ex.q.swing, sw, 0.035) }, far: Math.abs(q.boom - ex.q.boom) + Math.abs(q.stick - ex.q.stick) + Math.abs(q.bucket - ex.q.bucket) + Math.abs(sw - ex.q.swing), ok: q.inRange };
   };
-  // one or two balls: go for what is left in the pit, from behind the far one, the bucket a little to the side if that is where they lie
-  const prey = () => { let x = 0, z = 0, k = 0; for (let i = 0; i < balls.n; i++) { const p = balls.p.subarray(3 * i, 3 * i + 3); if (p[1] < 0.2 && overPit(p[0], p[2]) < 0) { x = Math.max(x, p[0]); z += p[2]; k++; } } return k ? [x, 0, z / k] : null; }, aside = () => -Math.atan2(auto.side || 0, 5) / D2R;
+  // up to 100 balls: go for what is left in the pit, from behind the far one, down whichever strip of it has the most
+  const prey = () => { let x = 0, z = 0, k = 0; for (let i = 0; i < balls.n; i++) { const p = balls.p.subarray(3 * i, 3 * i + 3); if (p[1] < 0.2 && overPit(p[0], p[2]) < 0) { x = Math.max(x, p[0]); z += p[2]; k++; } } if (!k || N <= 2) return k ? [x, 0, z / k] : null; let best = 0, at = 0; for (const s of [0, -0.4, 0.4, -0.2, 0.2]) { let c = 0; for (let i = 0; i < balls.n; i++) { const p = balls.p.subarray(3 * i, 3 * i + 3); if (p[1] < 0.2 && overPit(p[0], p[2]) < 0 && Math.abs(p[2] - zc - s) < W2 - 0.5 * R) c++; } if (c > best) { best = c; at = s; } } return [x, 0, zc + at, k]; }, aside = () => -Math.atan2(auto.side || 0, 5) / D2R;
   const autoLevers = () => {
     const a = auto, T = truck, to = (n) => { a.ph = n; a.t = 0; }, tipW = at(B0, tip[0], tip[1], 0), tx = tipW[0] - ex.pos[0]; a.t += D;
     if (T.state === 'backing' && !T.pending && T.spotGap() < T.stopDistance() + 0.05) T.honk();
     if (a.ph === 'call') { if (T.state === 'waiting') T.honk(); if (T.state === 'loading' || a.noTruck) to('over'); return reach(START.x, START.y, START.curl, 0).lv; }
-    if (a.ph === 'over') { if (N <= 2) { const b = prey(); if (b) { a.x = Math.min(6.9, b[0] - ex.pos[0] + 1.3); a.side = Math.max(-0.36, Math.min(0.36, b[2] - zc)); } } const r = reach(a.x || 6.9, 0.35, -15, aside()); if ((r.far < 4 && a.t > 0.5) || a.t > 9) to('down'); return r.lv; }
+    if (a.ph === 'over') { if (N <= 100) { const b = prey(); if (b) { a.x = Math.min(6.9, b[0] - ex.pos[0] + 1.3); a.side = Math.max(-0.42, Math.min(0.42, b[2] - zc)); } } const r = reach(a.x || 6.9, 0.35, -15, aside()); if ((r.far < 4 && a.t > 0.5) || a.t > 9) to('down'); return r.lv; }
     if (a.ph === 'down') { if (tipW[1] < -a.deep + 0.04 || a.t > 4) to('drag'); return { boom: -0.45 }; }
-    // one or two balls: the teeth flat along the floor, the ball pinned on the pit's near wall, then up the wall with it as the bucket curls
-    if (N <= 2 && (a.ph === 'drag' || a.ph === 'curl')) {
+    // up to 100: the teeth flat along the floor, the ball pinned on the pit's near wall, then up the wall with it as the bucket curls
+    if (N <= 100 && (a.ph === 'drag' || a.ph === 'curl')) {
       const x1 = PIT.x0 - ex.pos[0] + (a.stop ?? 0.08), c1 = a.flat ?? 45, v = 1.1;
       if (a.ph === 'drag') { if (a.t <= D) a.from = tx; const x = Math.max(x1, a.from - v * a.t), u = Math.min(1, (a.from - x) / Math.max(0.3, a.from - x1 - 0.6)), c = -8 + (c1 + 8) * u; if (a.t > (a.from - x1) / v + 0.7) to('curl'); return reach(x, PIT.y0 + (a.low ?? 0.03), c, aside()).lv; }
       const u = Math.min(1, a.t / (a.up ?? 2.2)); if (B0.curl > 78 || a.t > 5) to('lift'); return reach(x1 + (a.off ?? 0) * u, PIT.y0 + 0.03 + (a.rise ?? 0.8) * u * u, c1 + (88 - c1) * Math.min(1, u * (a.quick ?? 1.8)), aside()).lv;
@@ -188,11 +188,11 @@ async function main() {
     if (a.ph === 'lift') { if (B0.P[1] > 2.3 || a.t > 6) { a.got = C.inB; if (a.got < (N > 100 ? 200 : 1) && ++a.tries < 6) to('empty'); else to('swing'); } return { boom: 0.8, bucket: B0.curl < 88 ? 0.4 : 0 }; }
     if (a.ph === 'empty') { if (a.t > 1.5) to('over'); return { bucket: -0.9 }; }
     if (a.ph === 'swing') {
-      const c = T.boxCenterWorld(), dx = c[0] - ex.pos[0], dz = c[2] - ex.pos[2], sw = Math.atan2(-dz, dx) / D2R - ex.heading, rad = Math.hypot(dx, dz), up = B0.P[1] > 4.1 || a.t > 4, r = reach(rad - 0.75, 4.7, 88, up ? sw : 0); r.lv.bucket = B0.curl < 88 ? 0.4 : 0;
+      const c = T.boxCenterWorld(), hb = T.hf - T.gamma, fw = a.fore ?? 0.5, dx = c[0] + fw * Math.cos(hb) - ex.pos[0], dz = c[2] - fw * Math.sin(hb) - ex.pos[2], sw = Math.atan2(-dz, dx) / D2R - ex.heading, rad = Math.hypot(dx, dz), up = B0.P[1] > 4.1 || a.t > 4, r = reach(rad - (a.near ?? 1.5), 4.7, 88, up ? sw : 0); r.lv.bucket = B0.curl < 88 ? 0.4 : 0;
       if ((Math.abs(ex.q.swing - sw) < 2 && Math.abs(ex.swingRate) < 2 && a.t > 2) || a.t > 14) to('tip'); return r.lv;
     }
     if (a.ph === 'tip') { if ((B0.curl < -35 && a.t > 2.5) || a.t > 6) { a.loads++; to('back'); } return { bucket: B0.curl > -40 ? -0.8 : 0 }; }
-    if (a.ph === 'back') { const up = Math.abs(ex.q.swing) > 25, r = reach(START.x, up ? 4.4 : START.y, up ? 0 : START.curl, 0); if (r.far < 5 || a.t > 14) { if (N <= 2 ? !prey() || a.loads > 3 : a.loads >= a.want) { if (T.state === 'loading' && !a.keep) T.honk(); to('done'); } else to('over'); } return r.lv; }
+    if (a.ph === 'back') { const up = Math.abs(ex.q.swing) > 25, r = reach(START.x, up ? 4.4 : START.y, up ? 0 : START.curl, 0); if (r.far < 5 || a.t > 14) { if (N <= 100 ? !prey() || a.loads >= (a.max ?? 6) || (N === 100 && prey()[3] < 15) : a.loads >= a.want) { if (T.state === 'loading' && !a.keep) T.honk(); to('done'); } else to('over'); } return r.lv; }
     return {};
   };
 
