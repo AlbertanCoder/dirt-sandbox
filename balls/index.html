@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ball Yard</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfdde8; font: 15px system-ui, sans-serif; color: #fff; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  #info, #keys { position: fixed; left: 10px; background: rgba(20,26,32,.8); padding: 9px 12px; border-radius: 8px; line-height: 1.5; pointer-events: none; }
+  #info { top: 10px; white-space: pre; font-variant-numeric: tabular-nums; } #keys { bottom: 10px; right: 10px; width: fit-content; }
+  #bar, #stages { position: fixed; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; } #stages { top: 10px; } #bar { top: 56px; }
+  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 8px; background: #23303b; color: #fff; cursor: pointer; } button.on { background: #b8651b; } button:focus-visible { outline: 3px solid #f2bd1d; }
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">Getting the yard ready...</div>
+<div id="stages"><button data-n="1">1 ball</button></div>
+<div id="bar"><button id="bAuto">Watch it work</button><button id="bHonk">Horn</button><button id="bDrive">Drive</button><button id="bSlow">Slow motion</button><button id="bSee">See-through bucket</button><button id="bReset">Start over</button></div>
+<div id="keys"></div>
+<script type="module" src="./js/ballyard.js?b=3eb04cf8c3"></script>
+</body>
+</html>
