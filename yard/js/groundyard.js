@@ -7,20 +7,20 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=bf0b57cd23';
-import { bucketProfile } from './dirt.js?b=bf0b57cd23';
-import { armFeel } from './armfeel.js?b=bf0b57cd23';
-import { Controls } from './controls.js?b=bf0b57cd23';
-import { ballGpu } from './ballgpu.js?b=bf0b57cd23';
-import { centreOfMass, MASS } from './footing.js?b=bf0b57cd23';
-import { makeMachine } from './machinedraw.js?b=bf0b57cd23';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=bf0b57cd23';
-import { yardScene } from './yardscene.js?b=bf0b57cd23';
+import { rigFromGltf, Excavator } from './excavator.js?b=6608fe99b0';
+import { bucketProfile } from './dirt.js?b=6608fe99b0';
+import { armFeel } from './armfeel.js?b=6608fe99b0';
+import { Controls } from './controls.js?b=6608fe99b0';
+import { ballGpu } from './ballgpu.js?b=6608fe99b0';
+import { centreOfMass, MASS } from './footing.js?b=6608fe99b0';
+import { makeMachine } from './machinedraw.js?b=6608fe99b0';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=6608fe99b0';
+import { yardScene } from './yardscene.js?b=6608fe99b0';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=bf0b57cd23';
-import { SOILS, YARDS, WET } from './soils.js?b=bf0b57cd23';
-import { groundLook } from './groundlook.js?b=bf0b57cd23';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=bf0b57cd23';
+import { Ground } from './ground.js?b=6608fe99b0';
+import { SOILS, YARDS, WET } from './soils.js?b=6608fe99b0';
+import { groundLook } from './groundlook.js?b=6608fe99b0';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=6608fe99b0';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -29,7 +29,7 @@ try { await main(); } catch (e) { L.error = String(e && e.stack || e); $('info')
 async function main() {
   const A = '../assets/', DZ = Q.get('mach') === 'dozer', J = async (f) => (await fetch(A + f)).json(), bytes = (f) => fetch(A + f).then((r) => r.arrayBuffer()), latest = DZ ? null : await J('LATEST.json'), own = 'files/dozer';
   const [rigJ, data, coll, glb] = await Promise.all(DZ ? [fetch(own + '_rig_v1.json').then((r) => r.json()), null, null, fetch(own + '_v1.glb').then((r) => r.arrayBuffer())] : [J(latest.rig), J(latest.data), J(latest.collision), bytes(latest.excavator)]); lap('files');
-  const gltf = DZ ? null : JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))), R = num('r', 0.032), CAP = num('cap', DZ ? 26000 : 16000), E = new Ground({ R, dx: 2 * R, n: 2 * Math.round(10.2 / (2 * R)), cap: CAP, yard: YARDS[Q.get('yard')] ? Q.get('yard') : 'dirt', wet: WET.includes(Q.get('wet')) ? WET.indexOf(Q.get('wet')) : 1 }), KG = E.kg;
+  const gltf = DZ ? null : JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))), R = num('r', 0.032), CAP = num('cap', 26000), E = new Ground({ R, dx: 2 * R, n: 2 * Math.round(10.2 / (2 * R)), cap: CAP, yard: YARDS[Q.get('yard')] ? Q.get('yard') : 'dirt', wet: WET.includes(Q.get('wet')) ? WET.indexOf(Q.get('wet')) : 1 }), KG = E.kg;
   // ---- the bucket's steel in its own frame: the curved shell as flat plates, two sides, the teeth
   const prof = DZ ? { inner: BLADE.line, outer: [], teeth: BLADE.tooth } : bucketProfile(data.bucket_interior), W2 = DZ ? BLADE.half : prof.width / 2, PLATE = DZ ? BLADE.plate : 0.04, inner = prof.inner, shell = [], line = [];
   { let last = null; for (let i = 0; i < inner.length; i++) { const p = inner[i]; if (!last || i === inner.length - 1 || Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.12) { line.push(p); last = p; } } }
@@ -121,7 +121,7 @@ async function main() {
     const dt = 1 / HZ, was = [ex.pos[0], ex.pos[2], ex.heading]; if (DZ) { const t = E.at(ex.pos[0], ex.pos[2]), P = B0.P; ex.lean = MT; ex.wet = E.wet; ex.soil = SOILS[E.loose[t] > 0.05 ? E.main(t) : E.kindAt(E.firm[t])].name; ex.floor = () => E.heightAt(P[0] + 0.1 * B0.ex[0], P[2] + 0.1 * B0.ex[2]); ex.step(dt, lv, F); } else ex.step(dt, lv, feel.slow(F)); if (Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > 7.2 && Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > Math.max(Math.abs(was[0]), Math.abs(was[1]))) { ex.pos[0] = was[0]; ex.pos[2] = was[1]; ex.heading = was[2]; ex.trackV[0] = ex.trackV[1] = 0; if (DZ) ex.go.fill(0); }
     run[0] += ex.trackV[0] * dt; run[1] += ex.trackV[1] * dt; const A = sent, B = pose(); sent = B; B0 = lean(B, MT); const T = at(B0, tip[0], tip[1], 0), v = tipWas ? T.map((q, i) => (q - tipWas[i]) / dt) : [0, 0, 0]; tipWas = T;
     const c = Math.cos(B.at.h), s = Math.sin(B.at.h), ms = []; const hw = MID - FT.z0 - 0.02; for (let x = FT.x0; x <= FT.x1; x += 0.9 * E.dx) for (const e of [-MID, MID]) for (let z = e - hw; z <= e + hw; z += 0.9 * E.dx) ms.push([B.at.x + x * c + z * s, B.at.z - x * s + z * c, MT[0] + x * Math.sin(MT[1]) - z * Math.sin(MT[2]), ...((w) => [B.at.x + x * c + w * s, B.at.z - x * s + w * c])(e + (z > e ? hw + 0.14 : -hw - 0.14))]); E.tracks(ms, Math.abs(ex.trackV[0]) + Math.abs(ex.trackV[1]) > 0.05, B.at.h);
-    const t0 = performance.now(), f = E.step(B0, v, SHAPE, dt, { solid, keep, crushed, mach: [B.at.x, B.at.z] }); C.cut = Math.hypot(...f); B.cut = f; if (E.nr) G.edit(E.rows, E.nr); G.land(E.phys); C.cpu = (C.cpu || 0) * 0.95 + (performance.now() - t0) * 0.05; const k = E.k; L.steps = k;
+    const t0 = performance.now(), f = E.step(B0, v, SHAPE, dt, { solid, keep, crushed, under: (x, y, z) => under(x, y, z, 0.1), mach: [B.at.x, B.at.z] }); C.cut = Math.hypot(...f); B.cut = f; if (E.nr) G.edit(E.rows, E.nr); G.land(E.phys); C.cpu = (C.cpu || 0) * 0.95 + (performance.now() - t0) * 0.05; const k = E.k; L.steps = k;
     const r = await G.step(A, B); E.merge(r, k); MT = r.M; C.over += r.full[0] + r.full[1]; C.short += r.short; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); read(); return newest = { f: snap(E.f), B, M: r.M };
   };
 
@@ -164,7 +164,7 @@ async function main() {
   scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x7a6a5a, 0.8)); const sun = new THREE.DirectionalLight(0xfff1dd, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005; scene.add(sun, sun.target);
   scene.environmentIntensity = 0.62; const yard = await yardScene(scene, ren, { half: E.half, sun: { x: 10, z: 13 }, fine: !/intel/i.test(chipName(ren)), snowy: E.yard === 'snow' });
   const mix = { value: 1 }, rigM = DZ ? await drawDozer(glb, rigJ) : await makeMachine(glb, rigJ, new Excavator(rigFromGltf(gltf, rigJ, data))); scene.add(rigM.root);
-  lap('models'); await reset(); lap('ground'); const slow = !/nvidia|amd|apple/i.test(G.name), look = L.look = groundLook(THREE, scene, E, { fine: !slow, cap: CAP, mix }); if (slow) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); } await look.ready;
+  lap('models'); await reset(); lap('ground'); const slow = !/nvidia|amd|apple/i.test(G.name); E.most = slow ? 2500 : 6000; const look = L.look = groundLook(THREE, scene, E, { fine: !slow, cap: CAP, mix }); if (slow) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); } await look.ready;
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (canvas._w !== w || canvas._h !== h) { canvas._w = w; canvas._h = h; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } };
   let seen = [0, 0]; const frame = (x, y, z, cx, cy, cz) => { orb.target.set(x, y, z); cam.position.set(cx, cy, cz); orb.update(); };
   const draw = (m0 = null, m1 = null, t = 1) => {
