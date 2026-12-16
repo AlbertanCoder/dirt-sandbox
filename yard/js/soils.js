@@ -24,8 +24,8 @@ export const SOILS = [
   { name: 'sand', swell: 1.12, loose: 1500, rest: [33, 38], hold: [null, [3.0, 0.3, 10], [2.7, 0.2, 3]], warn: 2, slab: 0.8, crumb: 0.5, cut: 2.4e4, fail: [1.0, 0.6], pack: 0.08, give: 0.03, sink: 0.018, hard: 0.6, mu: 0.6, grip: 0.3, steel: 0.35, cling: 0.6, stick: 0.1,
     dry: { loose: 1450, rest: [30, 35], cling: 0, stick: 0, grip: 0.26, crumb: 0 }, wet: { loose: 1800, rest: [26, 32], cling: 0.8, stick: 0.8, mu: 0.5, grip: 0.18, sink: 0.03, squeeze: true } },
   // (snow: a quarter of the weight; tracks and steel squash it to about half instead of pushing it aside)
-  { name: 'snow', swell: 1.08, loose: 350, rest: [38, 45], hold: [[2.2, 0.5, 2, 10], [3.2, 1.2, 120], [3.0, 0.8, 40]], warn: 6, slab: 1.2, crumb: 0.15, cut: 8e3, fail: [2.0, 1.0], pack: 0.5, give: 0.25, sink: 0.25, hard: 3, mu: 0.75, grip: 0.3, steel: 0.2, cling: 0.5, sets: 20, stick: 0.5,
-    dry: { loose: 220, rest: [34, 40], cling: 0.3, stick: 0, crumb: 0.4, sink: 0.35 }, wet: { loose: 550, cling: 1.6, stick: 2, sink: 0.15, cut: 1.2e4 } },
+  { name: 'snow', swell: 1.08, loose: 350, rest: [38, 45], hold: [[2.2, 0.5, 2, 10], [3.2, 1.2, 120], [3.0, 0.8, 40]], warn: 6, slab: 1.2, crumb: 0.15, cut: 1.1e4, fail: [2.0, 1.0], pack: 0.5, give: 0.25, sink: 0.25, hard: 3, mu: 0.75, grip: 0.3, steel: 0.2, cling: 0.5, sets: 20, stick: 0.5,
+    dry: { loose: 220, rest: [34, 40], cling: 0.3, stick: 0, crumb: 0.4, sink: 0.35 }, wet: { loose: 550, cling: 1.6, stick: 2, sink: 0.15, cut: 1.5e4 } },
 ];
 export const WET = ['dry', 'damp', 'wet'];
 // the soils as they are in dry (0), damp (1) or wet (2) ground, with each one's wall law worked out: limit(age) = hl + (hs - hl) exp(-age / tau)

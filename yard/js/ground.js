@@ -7,7 +7,7 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS, soilsIn } from './soils.js?b=aa0a9e2489';
+import { SOILS, YARDS, soilsIn } from './soils.js?b=76c65308f2';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
 
@@ -89,7 +89,7 @@ export class Ground {
   take(i, y) {
     y = Math.max(BOTTOM, y); const h = this.h(i); if (h <= y) return 0; let d = h - y; const { A, lk, hid } = this, o = i * K, L = this.loose[i], l = Math.min(d, L), hardness = this.firmness(i); this.up[i] = this.ow[i] > 1e-9 ? Math.max(this.up[i], h) : h;
     if (l > 0) {
-      const s = l / L; this.toil += l * A * (7e3 + hardness * 0.8 * this.S[this.main(i)].cut); for (let k = 0; k < K; k++) { const q = lk[o + k] * s; if (q > 0) { lk[o + k] = s >= 1 ? 0 : lk[o + k] - q; this.owe(i, k, q * A); } }
+      const s = l / L; const sm = this.S[this.main(i)]; this.toil += l * A * (7e3 * Math.min(1, sm.loose / 1200) + hardness * 1.2 * sm.cut); for (let k = 0; k < K; k++) { const q = lk[o + k] * s; if (q > 0) { lk[o + k] = s >= 1 ? 0 : lk[o + k] - q; this.owe(i, k, q * A); } }
       this.loose[i] = s >= 1 ? 0 : L - l; this.pack[i] *= 1 - s; d -= l; this.faceOn[i] = 0;
     }
     const deep = d > 1e-12; if (deep) { const F = this.firm[i], G = F - d; for (const [k, a, b] of this.layers) { const t = Math.min(F, -a) - Math.max(G, -b); if (t > 0) { this.owe(i, k, t * this.S[k].swell * A); this.toil += t * A * this.S[k].cut * (1 + hardness * this.S[k].hard); } } this.firm[i] = G; this.hard[i] *= Math.max(0, 1 - d / 0.35); this.dent[i] = 0; }
@@ -124,6 +124,11 @@ export class Ground {
   }
   // steel pushed into the ground where it has no mouth: some packs down, the rest has to go somewhere
   press(i, y) { let d = this.h(i) - y; if (d < 0.035) return; y += 0.035; d -= 0.035; const c = this.squash(i, Math.min(d, 0.02)); if (d > c + 0.004) { const p = this.dent[i]; this.take(i, y); this.dent[i] = p; } }
+  // loose dirt under a belt: the high spots are pushed into the low ones beside them, so a lane comes out flat
+  knead(i) {
+    if (this.edge(i)) return; let j = i; for (const d of [1, -1, this.n, -this.n]) if (this.h(i + d) < this.h(j)) j = i + d; const d = this.h(i) - this.h(j); if (j === i || d < 0.008 || d > 0.2) return;
+    const L = this.loose[i], t = Math.min(0.004, 0.35 * d, L), r = t / L; for (let k = 0; k < K; k++) { const q = this.lk[i * K + k] * r; this.lk[i * K + k] -= q; this.lk[j * K + k] += q; } this.loose[i] -= t; this.loose[j] += t; const c = this.pack[i] * r; for (let k = 0; k < K; k++) { const q = this.hid[i * K + k] * r; this.hid[i * K + k] -= q; this.hid[j * K + k] += q; } this.pack[i] -= c; this.pack[j] += c; this.faceOn[i] = this.faceOn[j] = 0; this.wake(i);
+  }
   // the tracks (points: where they bear on the ground, x, z, how high the belt is there, then a place just beside that edge of the belt).
   // Loose dirt under them packs, firm ground goes hard, soft ground is pushed down into a rut and out at the side; the shoes leave their marks
   tracks(pts, going, way) {
@@ -131,7 +136,7 @@ export class Ground {
       const i = this.at(p[0], p[1]); if (p[2] > this.h(i) + 0.06) continue; const L = this.loose[i], s = this.S[L > 0.01 ? this.main(i) : this.kindAt(this.firm[i])];
       if (going) { if (this.tread[i] < 1) { this.tread[i] = Math.min(1, this.tread[i] + 0.25); this.ver++; } this.way[i] = way; if (L < 0.01 && s.hard > 0) this.hard[i] = Math.min(1, this.hard[i] + 0.003); }
       if (L > 0.01) {
-        const k = this.main(i), j = this.at(p[3], p[4]), t = Math.min(0.0012, this.lk[i * K + k]); if (going && s.squeeze && L < 0.1 && t > 0 && j !== i && !this.edge(i) && !this.edge(j)) { this.loose[i] -= t; this.lk[i * K + k] -= t; this.lay(j, t, k); this.wake(i); } else this.squash(i, 0.0015); continue; }   // (wet: squeezed out at the side, not packed)
+        const k = this.main(i), j = this.at(p[3], p[4]), t = Math.min(0.0012, this.lk[i * K + k]); if (going && s.squeeze && L < 0.1 && t > 0 && j !== i && !this.edge(i) && !this.edge(j)) { this.loose[i] -= t; this.lk[i * K + k] -= t; this.lay(j, t, k); this.wake(i); } else { if (going) this.knead(i); this.squash(i, 0.0015); } continue; }   // (wet: squeezed out at the side, not packed)
       if (!going || s.sink <= this.dent[i] + 1e-4 || this.edge(i)) continue;
       const t = Math.min(0.0012, s.sink - this.dent[i]), k = this.kindAt(this.firm[i]), j = this.at(p[3], p[4]); if (this.kindAt(this.firm[i] - t) !== k || j === i || this.edge(j)) continue;
       this.firm[i] -= t; this.dent[i] += t; if (s.squeeze) this.lay(j, t * this.S[k].swell, k); else this.hid[i * K + k] += t; this.wake(i);
