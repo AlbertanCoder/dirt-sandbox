@@ -7,7 +7,7 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS, soilsIn } from './soils.js?b=ff15d38a19';
+import { SOILS, YARDS, soilsIn } from './soils.js?b=bf0b57cd23';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
 
@@ -20,7 +20,7 @@ export class Ground {
     this.lk = D(K); this.owk = D(K); this.hid = D(K);                     // the same soil by soil; hid: squeezed into the square by packing (m of firm ground)
     this.phys = F(); this.up = F(); this.cover = F(); this.pack = F(); this.dent = F(); this.hard = F(); this.tread = F(); this.way = F(); this.rag = F(); this.crack = F(); this.tk = SOILS.map(F); this.hot = new Uint8Array(N); this.soft = new Uint8Array(N); this.drop = new Uint8Array(N);
     this.face = new Float32Array(8 * N); this.faceOn = new Uint8Array(N);   // the last lump to settle on each square, drawn just as it lay: x, y under the top, z, number, turn
-    this.f = new Float32Array(8 * cap); this.on = new Uint8Array(cap); this.kind = new Uint8Array(cap); this.born = new Int32Array(cap); this.rest = new Uint16Array(cap); this.anc = new Float32Array(4 * cap); this.rows = new Float32Array(8 * cap); this.next = new Int32Array(cap); this.head = new Int32Array(this.HEAD); this.seed0 = seed; this.reset(yard);
+    this.f = new Float32Array(8 * cap); this.on = new Uint8Array(cap); this.kind = new Uint8Array(cap); this.born = new Int32Array(cap); this.clod = new Int32Array(cap); this.tied = new Uint8Array(cap); this.rest = new Uint16Array(cap); this.anc = new Float32Array(4 * cap); this.rows = new Float32Array(8 * cap); this.next = new Int32Array(cap); this.head = new Int32Array(this.HEAD); this.seed0 = seed; this.reset(yard);
   }
   rnd() { this.s = (this.s * 16807) % 2147483647; return this.s / 2147483647; }
   reset(yard = this.yard) {
@@ -76,13 +76,22 @@ export class Ground {
   key(a, b, c) { return (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) & (this.HEAD - 1); }
   link(i) { const f = this.f, s = 2 * this.R, x = f[8 * i], y = f[8 * i + 1], z = f[8 * i + 2], k = this.key(Math.floor(x / s), Math.floor(y / s), Math.floor(z / s)); this.next[i] = this.head[k]; this.head[k] = i; const c = this.at(x, z); if (y > this.cover[c] && y < this.h(c) + (this.heap || 0.6)) this.cover[c] = y; }
   clear(x, y, z, gap = 0.92) { const s = 2 * this.R, m = (s * gap) ** 2, a = Math.floor(x / s), b = Math.floor(y / s), c = Math.floor(z / s), f = this.f; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) for (let o = this.head[this.key(a + i, b + j, c + k)]; o >= 0; o = this.next[o]) { const p = 8 * o, X = f[p] - x, Y = f[p + 1] - y, Z = f[p + 2] - z; if (X * X + Y * Y + Z * Z < m) return false; } return true; }
-  born1(x, y, z, k, q = null) {
+  born1(x, y, z, k, q = null, clod = 0) {
     const i = this.free.pop(), a = 8 * i; if (!q) { q = [0, 0, 0, 0].map(() => this.rnd() * 2 - 1); const l = Math.hypot(...q) || 1; q = q.map((v) => v / l); if (q[3] < 0) q = q.map((v) => -v); }
-    this.f.set([x, y, z, 0, ...q], a); this.on[i] = 1; this.kind[i] = k; this.born[i] = this.k; this.rest[i] = 0; this.live++; this.liveK[k]++; this.rows.set([x, y, z, i + 0.5 + k / 16, ...q], 8 * this.nr++); this.link(i); return i;
+    this.f.set([x, y, z, 0, ...q], a); this.on[i] = 1; this.kind[i] = k; this.born[i] = this.k; this.rest[i] = 0; this.live++; this.liveK[k]++; this.clod[i] = clod; this.tied[i] = clod ? 1 : 0; this.rows.set([x, y, z, i + 0.5 + k / 16, ...(clod ? q.map((v) => v * (1 + clod)) : q)], 8 * this.nr++); this.link(i); return i;
   }
+  // the places of m lumps packed together as one clod about 0, 0, 0: flat (0 to 1) makes it a plate lying across up
+  clodShape(m, flat = 0, up = [0, 1, 0]) {
+    if (!this.pack3) { const L = this.pack3 = [], s = 1.94 * this.R; for (let a = -4; a < 5; a++) for (let b = -4; b < 5; b++) for (let c = -4; c < 5; c++) L.push([s * (a + 0.5 * ((b + c) & 1)), s * 0.8165 * c, s * (0.866 * b + 0.2887 * (c & 1))]); }
+    const q = [0, 0, 0, 0].map(() => this.rnd() * 2 - 1), l = Math.hypot(...q) || 1, [x, y, z, w] = q.map((v) => v / l), o = this.pack3[Math.floor(this.rnd() * this.pack3.length * 0.02) + Math.floor(this.pack3.length * 0.49)], e = [0, 0, 0].map(() => 1 + 0.5 * this.rnd());
+    const turn = ([a, b, c]) => { const X = 2 * (y * c - z * b), Y = 2 * (z * a - x * c), Z = 2 * (x * b - y * a); return [a + w * X + y * Z - z * Y, b + w * Y + z * X - x * Z, c + w * Z + x * Y - y * X]; };
+    return this.pack3.map((p) => { const v = turn([p[0] - o[0], p[1] - o[1], p[2] - o[2]]), h = v[0] * up[0] + v[1] * up[1] + v[2] * up[2]; return [v, Math.hypot(v[0] * e[0], v[1] * e[1], v[2] * e[2]) + 2.5 * flat * Math.abs(h)]; }).sort((a, b) => a[1] - b[1]).slice(0, m).map((p) => p[0]);
+  }
+  // a clod of up to m lumps of soil k round a place, where there is room: gives back their numbers. Who calls it pays for the dirt
+  clump(x, y, z, k, m, solid, flat = 0, up) { const id = this.clods = (this.clods || 0) % 60000 + 1, at = []; let q = [0, 0, 0, 0].map(() => this.rnd() * 2 - 1); { const l = Math.hypot(...q) || 1; q = q.map((v) => v / (q[3] < 0 ? -l : l)); } for (const p of this.clodShape(m, flat, up)) { const X = x + p[0], Y = y + p[1], Z = z + p[2]; if (this.free.length > 8 && this.clear(X, Y, Z) && !(solid && solid(X, Y, Z))) at.push(this.born1(X, Y, Z, k, q, this.S[k].glue > 0 ? id : 0)); } return at; }   // (all turned alike, so the way one is turned is the way the clod is)
   gone(i) { this.on[i] = 0; this.free.push(i); this.live--; this.liveK[this.kind[i]]--; this.rows.fill(0, 8 * this.nr, 8 * this.nr + 8); this.rows[8 * this.nr++ + 3] = i; this.f[8 * i + 1] = -500; this.f[8 * i + 3] = -3; }
   // what came back from the chip for a step: every lump that did anything
-  merge(r, step) { const f = this.f, d = r.d; for (let k = 0; k < r.n; k++) { const b = 8 * k, i = d[b + 7], a = 8 * i; if (!this.on[i] || this.born[i] > step) continue; f[a] = d[b]; f[a + 1] = d[b + 1]; f[a + 2] = d[b + 2]; f[a + 3] = d[b + 3]; f[a + 4] = d[b + 4]; f[a + 5] = d[b + 5]; f[a + 6] = d[b + 6]; f[a + 7] = Math.sqrt(Math.max(0, 1 - d[b + 4] ** 2 - d[b + 5] ** 2 - d[b + 6] ** 2)); } }
+  merge(r, step) { const f = this.f, d = r.d; for (let k = 0; k < r.n; k++) { const b = 8 * k, g = d[b + 7], i = g < 0 ? -1 - g : g, a = 8 * i; if (!this.on[i] || this.born[i] > step) continue; this.tied[i] = g < 0 ? 1 : 0; f[a] = d[b]; f[a + 1] = d[b + 1]; f[a + 2] = d[b + 2]; f[a + 3] = d[b + 3]; f[a + 4] = d[b + 4]; f[a + 5] = d[b + 5]; f[a + 6] = d[b + 6]; f[a + 7] = Math.sqrt(Math.max(0, 1 - d[b + 4] ** 2 - d[b + 5] ** 2 - d[b + 6] ** 2)); } }
 
   // ---- taking dirt off a square down to y: it is owed as loose m3, soil by soil, still to be turned into lumps
   owe(i, k, v) { this.ow[i] += v; this.owk[i * K + k] += v; }

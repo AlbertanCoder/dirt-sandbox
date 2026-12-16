@@ -7,20 +7,20 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=ff15d38a19';
-import { bucketProfile } from './dirt.js?b=ff15d38a19';
-import { armFeel } from './armfeel.js?b=ff15d38a19';
-import { Controls } from './controls.js?b=ff15d38a19';
-import { ballGpu } from './ballgpu.js?b=ff15d38a19';
-import { centreOfMass, MASS } from './footing.js?b=ff15d38a19';
-import { makeMachine } from './machinedraw.js?b=ff15d38a19';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=ff15d38a19';
-import { yardScene } from './yardscene.js?b=ff15d38a19';
+import { rigFromGltf, Excavator } from './excavator.js?b=bf0b57cd23';
+import { bucketProfile } from './dirt.js?b=bf0b57cd23';
+import { armFeel } from './armfeel.js?b=bf0b57cd23';
+import { Controls } from './controls.js?b=bf0b57cd23';
+import { ballGpu } from './ballgpu.js?b=bf0b57cd23';
+import { centreOfMass, MASS } from './footing.js?b=bf0b57cd23';
+import { makeMachine } from './machinedraw.js?b=bf0b57cd23';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=bf0b57cd23';
+import { yardScene } from './yardscene.js?b=bf0b57cd23';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=ff15d38a19';
-import { SOILS, YARDS, WET } from './soils.js?b=ff15d38a19';
-import { groundLook } from './groundlook.js?b=ff15d38a19';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=ff15d38a19';
+import { Ground } from './ground.js?b=bf0b57cd23';
+import { SOILS, YARDS, WET } from './soils.js?b=bf0b57cd23';
+import { groundLook } from './groundlook.js?b=bf0b57cd23';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=bf0b57cd23';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -101,7 +101,7 @@ async function main() {
   const KEEP = Q.get('manual') !== '1' || Q.get('save') === '1'; let keptVer = -1, others = {}; const store = async () => { if (!KEEP || !newest || keptVer === E.ver) return; keptVer = E.ver; await keepYard(E.yard, { ...E.keep(), machs: { ...others, [DZ ? 'dozer' : 'digger']: { q: { ...ex.q }, x: ex.pos[0], z: ex.pos[2], h: ex.heading } } }); };
   const engine = async () => {
     const teeth = shell.filter((q) => q.kind === 'tooth');   // (stiff and sub, the dozer: at 0.15 a load a metre high shivers itself flat, its front at 27 degrees; at 0.07 it stands at 30 to 40, as a real one does, in fewer small steps)
-    const g = await ballGpu({ cap: CAP, R, kg: KG, HZ, SUB: num('sub', DZ ? 20 : 24), every: num('every', DZ ? 10 : 8), stiff: num('stiff', DZ ? 0.07 : 0.15), mu: [0.7, 0.4, 0.75], bounce: 0.12, crush: num('crush', 1), grip: num('grip', 0.16), tracks: { ...TRK, belly: BELLY }, stand: DZ ? { x0: FT.x0, x1: FT.x1, z: MID } : null, low: Q.get('low') === '1', world: { near: 100, bucket: 100 }, nap: { wake: 0.16, push: 60, rest: num('rest', 0.09), after: 0.3 }, grid: [64, 16, 64], give: 1.65e7, floor: 1.2e6, yields: 2.2e4, roll: 0.5, shut: true, soil: E.S.map((q, k) => ({ mass: q.loose / 1600, mu: q.mu, grip: q.grip, steel: q.steel, cling: num('cling', q.cling) * E.kgs[k] * 9.81, stick: num('stick', q.stick) * E.kgs[k] * 9.81 })),
+    const g = await ballGpu({ cap: CAP, R, kg: KG, HZ, SUB: num('sub', DZ ? 20 : 24), every: num('every', DZ ? 10 : 8), stiff: num('stiff', DZ ? 0.07 : 0.15), mu: [0.7, 0.4, 0.75], bounce: 0.12, crush: num('crush', 1), grip: num('grip', 0.16), tracks: { ...TRK, belly: BELLY }, stand: DZ ? { x0: FT.x0, x1: FT.x1, z: MID } : null, low: Q.get('low') === '1', world: { near: 100, bucket: 100 }, nap: { wake: 0.16, push: 60, rest: num('rest', 0.09), after: 0.3 }, grid: [64, 16, 64], give: 1.65e7, floor: 1.2e6, yields: 2.2e4, roll: 0.5, shut: true, soil: E.S.map((q, k) => ({ mass: q.loose / 1600, mu: q.mu, grip: q.grip, steel: q.steel, glue: num('glue', q.glue) * E.kgs[k] * 9.81, cling: num('cling', q.cling) * E.kgs[k] * 9.81, stick: num('stick', q.stick) * E.kgs[k] * 9.81 })),
       pit: { hx: 1e3, hz: 1e3, y0: 0 }, land: { nx: E.n, nz: E.n, dx: E.dx, x0: E.x0, z0: E.x0 }, feelers, shape: { shell: shell.filter((q) => q.kind === 'shell').map((q) => q.q), hull: hull(line), tooth: teeth[0].q, teethZ: teeth.map((t) => [t.z0, t.z1]), zi: W2, zo: W2 + PLATE, cen: [cen[0], cen[1], 0], bound: BOUND } });
     if (!g) throw new Error('no graphics chip for it'); lap('engine'); return g;
   };
