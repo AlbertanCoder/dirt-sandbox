@@ -7,20 +7,20 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=3e341a653a';
-import { bucketProfile } from './dirt.js?b=3e341a653a';
-import { armFeel } from './armfeel.js?b=3e341a653a';
-import { Controls } from './controls.js?b=3e341a653a';
-import { ballGpu } from './ballgpu.js?b=3e341a653a';
-import { centreOfMass, MASS } from './footing.js?b=3e341a653a';
-import { makeMachine } from './machinedraw.js?b=3e341a653a';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=3e341a653a';
-import { yardScene } from './yardscene.js?b=3e341a653a';
+import { rigFromGltf, Excavator } from './excavator.js?b=ff15d38a19';
+import { bucketProfile } from './dirt.js?b=ff15d38a19';
+import { armFeel } from './armfeel.js?b=ff15d38a19';
+import { Controls } from './controls.js?b=ff15d38a19';
+import { ballGpu } from './ballgpu.js?b=ff15d38a19';
+import { centreOfMass, MASS } from './footing.js?b=ff15d38a19';
+import { makeMachine } from './machinedraw.js?b=ff15d38a19';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=ff15d38a19';
+import { yardScene } from './yardscene.js?b=ff15d38a19';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=3e341a653a';
-import { SOILS, YARDS, WET } from './soils.js?b=3e341a653a';
-import { groundLook } from './groundlook.js?b=3e341a653a';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=3e341a653a';
+import { Ground } from './ground.js?b=ff15d38a19';
+import { SOILS, YARDS, WET } from './soils.js?b=ff15d38a19';
+import { groundLook } from './groundlook.js?b=ff15d38a19';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=ff15d38a19';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -161,8 +161,8 @@ async function main() {
   // ---- drawing
   const canvas = $('c'), ren = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: Q.get('low') === '1' ? 'low-power' : 'high-performance', preserveDrawingBuffer: true }); let crisp = Math.min(1.5, devicePixelRatio || 1); ren.setPixelRatio(crisp); ren.shadowMap.enabled = true; ren.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene(); const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 500), orb = new OrbitControls(cam, canvas); orb.maxPolarAngle = 1.5; orb.maxDistance = 45; orb.minDistance = 1.5;
-  scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x7a6a5a, 1.0)); const sun = new THREE.DirectionalLight(0xfff1dd, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005; scene.add(sun, sun.target);
-  scene.environmentIntensity = 0.62; const yard = await yardScene(scene, ren, { half: E.half, sun: { x: -16, z: 13 }, fine: !/intel/i.test(chipName(ren)), snowy: E.yard === 'snow' });
+  scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x7a6a5a, 0.8)); const sun = new THREE.DirectionalLight(0xfff1dd, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005; scene.add(sun, sun.target);
+  scene.environmentIntensity = 0.62; const yard = await yardScene(scene, ren, { half: E.half, sun: { x: 10, z: 13 }, fine: !/intel/i.test(chipName(ren)), snowy: E.yard === 'snow' });
   const mix = { value: 1 }, rigM = DZ ? await drawDozer(glb, rigJ) : await makeMachine(glb, rigJ, new Excavator(rigFromGltf(gltf, rigJ, data))); scene.add(rigM.root);
   lap('models'); await reset(); lap('ground'); const slow = !/nvidia|amd|apple/i.test(G.name), look = L.look = groundLook(THREE, scene, E, { fine: !slow, cap: CAP, mix }); if (slow) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); } await look.ready;
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (canvas._w !== w || canvas._h !== h) { canvas._w = w; canvas._h = h; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } };
@@ -170,7 +170,7 @@ async function main() {
   const draw = (m0 = null, m1 = null, t = 1) => {
     size(); if (!m1) m0 = m1 = newest; look.ground(); look.choose(); look.put('a', m0.f); look.put('b', m1.f); mix.value = t; const a = m0.B, b = m1.B, lp = (x, y) => x.map((v, i) => v + (y[i] - v) * t), mx = (x, y) => { const r = {}; for (const k in y) r[k] = typeof y[k] === 'number' ? x[k] + (y[k] - x[k]) * t : y[k]; return r; };
     const MM = lp(m0.M, m1.M), j = mx(a.q, b.q), w = mx(a.at, b.at); j.boom += MM[3] / D2R; rigM.pose(j, MM, w, lp(a.run, b.run)); const dx = w.x - seen[0], dz = w.z - seen[1]; if (dx || dz) { for (const v of [orb.target, cam.position]) { v.x += dx; v.z += dz; } seen = [w.x, w.z]; }
-    const s = [w.x + 3.6 * Math.cos(w.h), w.z - 3.6 * Math.sin(w.h)]; yard.near((x, z) => { const o = E.at(x * 0.985, z * 0.985); return Math.max(E.loose[o], E.cover[o]); }, w, DZ ? [-3.4, 3.1, 1.75] : [-2.3, 2.3, 1.6]); sun.target.position.set(s[0], 0, s[1]); sun.position.set(s[0] - 16, 19, s[1] + 13); ren.render(scene, cam);
+    const s = [w.x + 3.6 * Math.cos(w.h), w.z - 3.6 * Math.sin(w.h)]; yard.near((x, z) => { const o = E.at(x * 0.985, z * 0.985); return Math.max(E.loose[o], E.cover[o]); }, w, DZ ? [-3.4, 3.1, 1.75] : [-2.3, 2.3, 1.6]); sun.target.position.set(s[0], 0, s[1]); sun.position.set(s[0] + 10, 17, s[1] + 13); ren.render(scene, cam);
   };
   const big = (n) => Math.round(n).toLocaleString('en-CA'), tell = () => { $('info').textContent = `${DZ ? 'In front of the blade' : 'In the bucket'}: ${big(C.kg)} kg\nDug out so far: ${E.dug().toFixed(2)} cubic metres\nLoose lumps moving: ${big(C.moving)}`; };
   Object.assign(L, { SOILS, E2, E1, held, line, ren, scene, sun, cam, E, C, KG, R, SHAPE, store, step: (lv = {}) => stepRaw(lv).then(() => C), draw, reset, tell, work, frame, pose: () => B0, lean: () => MT, tip: () => at(B0, tip[0], tip[1], 0), auto: () => auto, autoStep: () => stepRaw(autoLevers()).then(() => auto.ph), feel: () => feel, reach, rigM, yard, look: look });
