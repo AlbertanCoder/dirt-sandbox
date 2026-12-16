@@ -1,21 +1,22 @@
 // The small dirt yard (ground/index.html). the owner, 15 Dec: "just do a small little test yard ... just big enough just to test it out, look at
 // it, and then go from there"; "steer clear of the ball exercises ... the ground itself, physics". 20 m square: the excavator on ground it
 // can really dig (ground.js: a grid of heights at rest, real lumps wherever it moves), drawn by groundlook.js.
+//   ?wet=dry|damp|wet the ground (damp unless you say)
 //   What you dig is kept in the browser (yardsave.js) until you start over.   ?save=1 in a check too
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=696180a706';
-import { bucketProfile } from './dirt.js?b=696180a706';
-import { armFeel } from './armfeel.js?b=696180a706';
-import { Controls } from './controls.js?b=696180a706';
-import { ballGpu } from './ballgpu.js?b=696180a706';
-import { centreOfMass, MASS } from './footing.js?b=696180a706';
-import { makeMachine } from './machinedraw.js?b=696180a706';
-import { Ground } from './ground.js?b=696180a706';
-import { SOILS, YARDS } from './soils.js?b=696180a706';
-import { groundLook } from './groundlook.js?b=696180a706';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=696180a706';
+import { rigFromGltf, Excavator } from './excavator.js?b=3ccfa9acc7';
+import { bucketProfile } from './dirt.js?b=3ccfa9acc7';
+import { armFeel } from './armfeel.js?b=3ccfa9acc7';
+import { Controls } from './controls.js?b=3ccfa9acc7';
+import { ballGpu } from './ballgpu.js?b=3ccfa9acc7';
+import { centreOfMass, MASS } from './footing.js?b=3ccfa9acc7';
+import { makeMachine } from './machinedraw.js?b=3ccfa9acc7';
+import { Ground } from './ground.js?b=3ccfa9acc7';
+import { SOILS, YARDS, WET } from './soils.js?b=3ccfa9acc7';
+import { groundLook } from './groundlook.js?b=3ccfa9acc7';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=3ccfa9acc7';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -24,7 +25,7 @@ try { await main(); } catch (e) { L.error = String(e && e.stack || e); $('info')
 async function main() {
   const A = '../assets/', J = async (f) => (await fetch(A + f)).json(), latest = await J('LATEST.json'), bytes = (f) => fetch(A + f).then((r) => r.arrayBuffer());
   const [rigJ, data, coll, glb] = await Promise.all([J(latest.rig), J(latest.data), J(latest.collision), bytes(latest.excavator)]); lap('files');
-  const gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))), R = num('r', 0.032), CAP = num('cap', 16000), E = new Ground({ R, dx: 2 * R, n: 2 * Math.round(10.2 / (2 * R)), cap: CAP, yard: YARDS[Q.get('yard')] ? Q.get('yard') : 'dirt' }), KG = E.kg;
+  const gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))), R = num('r', 0.032), CAP = num('cap', 16000), E = new Ground({ R, dx: 2 * R, n: 2 * Math.round(10.2 / (2 * R)), cap: CAP, yard: YARDS[Q.get('yard')] ? Q.get('yard') : 'dirt', wet: WET.includes(Q.get('wet')) ? WET.indexOf(Q.get('wet')) : 1 }), KG = E.kg;
   // ---- the bucket's steel in its own frame: the curved shell as flat plates, two sides, the teeth
   const prof = bucketProfile(data.bucket_interior), W2 = prof.width / 2, PLATE = 0.04, inner = prof.inner, shell = [], line = [];
   { let last = null; for (let i = 0; i < inner.length; i++) { const p = inner[i]; if (!last || i === inner.length - 1 || Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.12) { line.push(p); last = p; } } }
@@ -93,12 +94,12 @@ async function main() {
   const KEEP = Q.get('manual') !== '1' || Q.get('save') === '1'; let keptVer = -1; const store = async () => { if (!KEEP || !newest || keptVer === E.ver) return; keptVer = E.ver; await keepYard(E.yard, { ...E.keep(), mach: { q: { ...ex.q }, x: ex.pos[0], z: ex.pos[2], h: ex.heading } }); };
   const engine = async () => {
     const teeth = shell.filter((q) => q.kind === 'tooth');
-    const g = await ballGpu({ cap: CAP, R, kg: KG, HZ, SUB: num('sub', 24), every: num('every', 8), stiff: num('stiff', 0.15), mu: [0.7, 0.4, 0.75], bounce: 0.12, crush: num('crush', 1), grip: num('grip', 0.16), tracks: { ...TRK, belly: { box: [[-1, 0.37], [1, 0.37], [1, 1.02], [-1, 1.02]], z: 0.9 } }, low: Q.get('low') === '1', world: { near: 100, bucket: 100 }, nap: { wake: 0.16, push: 60, rest: num('rest', 0.09), after: 0.3 }, grid: [64, 16, 64], give: 1.65e7, floor: 1.2e6, yields: 2.2e4, roll: 0.5, shut: true, soil: SOILS.map((q, k) => ({ mass: q.loose / 1600, mu: q.mu, grip: q.grip, steel: q.steel, cling: num('cling', q.cling) * E.kgs[k] * 9.81, stick: num('stick', q.stick) * E.kgs[k] * 9.81 })),
+    const g = await ballGpu({ cap: CAP, R, kg: KG, HZ, SUB: num('sub', 24), every: num('every', 8), stiff: num('stiff', 0.15), mu: [0.7, 0.4, 0.75], bounce: 0.12, crush: num('crush', 1), grip: num('grip', 0.16), tracks: { ...TRK, belly: { box: [[-1, 0.37], [1, 0.37], [1, 1.02], [-1, 1.02]], z: 0.9 } }, low: Q.get('low') === '1', world: { near: 100, bucket: 100 }, nap: { wake: 0.16, push: 60, rest: num('rest', 0.09), after: 0.3 }, grid: [64, 16, 64], give: 1.65e7, floor: 1.2e6, yields: 2.2e4, roll: 0.5, shut: true, soil: E.S.map((q, k) => ({ mass: q.loose / 1600, mu: q.mu, grip: q.grip, steel: q.steel, cling: num('cling', q.cling) * E.kgs[k] * 9.81, stick: num('stick', q.stick) * E.kgs[k] * 9.81 })),
       pit: { hx: 1e3, hz: 1e3, y0: 0 }, land: { nx: E.n, nz: E.n, dx: E.dx, x0: E.x0, z0: E.x0 }, feelers, shape: { shell: shell.filter((q) => q.kind === 'shell').map((q) => q.q), hull: hull(line), tooth: teeth[0].q, teethZ: teeth.map((t) => [t.z0, t.z1]), zi: W2, zo: W2 + PLATE, cen: [cen[0], cen[1], 0], bound: BOUND } });
     if (!g) throw new Error('no graphics chip for it'); lap('engine'); return g;
   };
   const snap = (f) => { const r = ring[rk++ & 7]; r.set(f); return r; };
-  const reset = async (again = false) => { if (KEEP && !again) kept = await getYard(E.yard); else if (KEEP) await dropYard(E.yard); fresh(); if (!G) { G = L.G = await engine(); for (let i = 0; i < 8; i++) ring.push(new Float32Array(8 * CAP)); } G.empty([0, 0, 0, 0]); G.land(E.phys); for (let i = 0; i < 30; i++) await stepRaw({}); newest = { f: snap(E.f), B: sent, M: MT, live: E.live }; keptVer = E.ver; };
+  const reset = async (again = false) => { if (KEEP && !again) kept = await getYard(E.yard); else if (KEEP) await dropYard(E.yard); fresh(); if (G && G.wet !== E.wet) { G.end(); G = null; } if (!G) { G = L.G = await engine(); G.wet = E.wet; ring.length = 0; for (let i = 0; i < 8; i++) ring.push(new Float32Array(8 * CAP)); } G.empty([0, 0, 0, 0]); G.land(E.phys); for (let i = 0; i < 30; i++) await stepRaw({}); newest = { f: snap(E.f), B: sent, M: MT, live: E.live }; keptVer = E.ver; };
 
   // ---- what is in the bucket; did a lump go through its steel; is anything thrown up into the air
   const seg = (ax, ay, bx, by, cx, cy, dx, dy) => { const o = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px); return o(ax, ay, bx, by, cx, cy) * o(ax, ay, bx, by, dx, dy) < 0 && o(cx, cy, dx, dy, ax, ay) * o(cx, cy, dx, dy, bx, by) < 0; };
@@ -143,7 +144,7 @@ async function main() {
   // ---- drawing
   const canvas = $('c'), ren = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: Q.get('low') === '1' ? 'low-power' : 'high-performance', preserveDrawingBuffer: true }); let crisp = Math.min(1.5, devicePixelRatio || 1); ren.setPixelRatio(crisp); ren.shadowMap.enabled = true; ren.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0xbfd3e4); scene.fog = new THREE.Fog(0xbfd3e4, 45, 210); const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 500), orb = new OrbitControls(cam, canvas); orb.maxPolarAngle = 1.5; orb.maxDistance = 45; orb.minDistance = 1.5;
-  scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x6b5d50, 0.6)); const sun = new THREE.DirectionalLight(0xfff1dd, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; scene.add(sun, sun.target);
+  scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x6b5d50, 0.6)); const sun = new THREE.DirectionalLight(0xfff1dd, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005; scene.add(sun, sun.target);
   {   // sky light: bare steel is black without something to mirror
     const sky = new THREE.Scene(), d = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 d; void main() { d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'varying vec3 d; void main() { vec3 c = d.y > 0.0 ? mix(vec3(0.95, 0.97, 1.0), vec3(0.42, 0.6, 0.88), pow(d.y, 0.6)) : vec3(0.42, 0.44, 0.42); gl_FragColor = vec4(c * 1.1, 1.0); }' })); sky.add(d);
@@ -163,7 +164,7 @@ async function main() {
   };
   const big = (n) => Math.round(n).toLocaleString('en-CA'), tell = () => { $('info').textContent = `In the bucket: ${big(C.kg)} kg\nDug out so far: ${E.dug().toFixed(2)} cubic metres\nLoose lumps moving: ${big(C.moving)}`; };
   Object.assign(L, { SOILS, E2, E1, held, line, ren, scene, sun, cam, E, C, KG, R, SHAPE, store, step: (lv = {}) => stepRaw(lv).then(() => C), draw, reset, tell, work, frame, pose: () => B0, lean: () => MT, tip: () => at(B0, tip[0], tip[1], 0), auto: () => auto, autoStep: () => stepRaw(autoLevers()).then(() => auto.ph), feel: () => feel, reach, rigM });
-  seen = [ex.pos[0], ex.pos[2]]; frame(1.4, 0.1, -0.6, 8.4, 4.6, 8.8); draw(); tell(); lap('first picture'); L.ready = true; if (Q.get('manual') === '1') { $('keys').style.display = $('bar').style.display = $('stages').style.display = 'none'; return; }
+  seen = [ex.pos[0], ex.pos[2]]; frame(1.4, 0.1, -0.6, 8.4, 4.6, 8.8); draw(); tell(); lap('first picture'); L.ready = true; if (Q.get('manual') === '1') { $('keys').style.display = $('bar').style.display = $('stages').style.display = $('wet').style.display = 'none'; return; }
 
   // ---- played by hand: up to two steps on their way at once, the picture about a step and a half behind, gliding between two moments
   const ctl = new Controls(); let slowmo = false, last = performance.now(), acc = 0, busy = 0, seq = [], view = 0, gen = 0, filling = false, drawn = 0, fine = { t: performance.now() + 1000, n: 0 };
@@ -172,6 +173,8 @@ async function main() {
   const keys = () => { $('keys').innerHTML = matchMedia('(pointer: coarse)').matches ? '<b>Watch it work</b> digs by itself. Drag to look around. Digging by hand needs a keyboard for now.' : ctl.drive ? '<b>Driving.</b> <b>W / S</b> forward / back &nbsp; <b>A / D</b> turn &nbsp; <b>T</b> fast or slow &nbsp; <b>Tab</b> back to digging' : '<b>W / S</b> arm out / in &nbsp; <b>A / D</b> swing &nbsp; <b>I / K</b> boom down / up &nbsp; <b>J / L</b> curl in / out &nbsp; <b>Tab</b> drive &nbsp; <b>R</b> start over &nbsp; <b>Mouse</b> look around'; $('bDrive').classList.toggle('on', ctl.drive); }; keys();
   $('bAuto').onclick = () => { if (auto && auto.ph !== 'done') auto = null; else work(); }; $('bReset').onclick = () => again(); $('bSlow').onclick = () => { slowmo = !slowmo; $('bSlow').classList.toggle('on', slowmo); }; $('bDrive').onclick = () => ctl.toggleDrive();
   const yards = Object.entries(YARDS).map(([k, y]) => { const b = document.createElement('button'); b.textContent = y.name; b.classList.toggle('on', E.yard === k); b.onclick = async () => { if (filling || E.yard === k) return; await store(); E.yard = k; for (const [q, o] of yards) o.classList.toggle('on', q === k); await again(false); }; $('stages').append(b); return [k, b]; });
+  // dry, damp or wet: the hole stays as it is, the ground in it changes
+  const wets = WET.map((w, k) => { const b = document.createElement('button'); b.textContent = w[0].toUpperCase() + w.slice(1); b.classList.toggle('on', E.wet === k); b.onclick = async () => { if (filling || E.wet === k) return; await store(); E.wet = k; for (const [q, o] of wets) o.classList.toggle('on', q === k); await again(false); }; $('wet').append(b); return [k, b]; });
   for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => b.blur());
   const loop = (now) => {
     requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; const lv = ctl.update(dt);

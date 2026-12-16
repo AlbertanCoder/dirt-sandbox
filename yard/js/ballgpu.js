@@ -277,7 +277,7 @@ export async function ballGpu({ cap, R, kg, shape, pit, HZ = 60, SUB = 64, every
       p.setBindGroup(0, bg[a][l], [0]); p.setPipeline(pipe.pack); p.dispatchWorkgroups(wg); p.end(); const rb = pool.pop() || buf(cap * 32 + 320, S.MAP_READ | S.COPY_DST); e.copyBufferToBuffer(su, 0, rb, 0, 64); e.copyBufferToBuffer(ri, 0, rb, 64, 256); e.copyBufferToBuffer(ou, 0, rb, 320, n * 32); dev.queue.submit([e.finish()]); const m = n;
       return rb.mapAsync(GPUMapMode.READ, 0, 320 + m * 32).then(() => { const d = rb.getMappedRange(0, 320 + m * 32), i = new Int32Array(d, 0, 8), f = ring[rk++ & 7]; const j = new Float32Array(d, 64, 44); f.set(new Float32Array(d, 320, 8 * m)); const r = { n: m, F: [j[32] / SUB, j[33] / SUB, j[34] / SUB, j[39] / SUB], floor: [j[40] / SUB, j[41] / SUB, j[42] / SUB], M: [j[0], j[1], j[2], j[3]], vM: [j[4], j[5], j[6]], full: [i[6], i[7]], f }; rb.unmap(); pool.push(rb); return r; });
     },
-    done: () => dev.queue.onSubmittedWorkDone(),
+    done: () => dev.queue.onSubmittedWorkDone(), end: () => dev.destroy(),
   };
   return E;
 }

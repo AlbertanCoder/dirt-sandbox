@@ -7,32 +7,32 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS } from './soils.js?b=696180a706';
+import { SOILS, YARDS, soilsIn } from './soils.js?b=3ccfa9acc7';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
 
 export class Ground {
-  constructor({ n = 256, dx = 0.08, R = 0.04, cap = 16000, seed = 11, yard = 'dirt' } = {}) {
+  constructor({ n = 256, dx = 0.08, R = 0.04, cap = 16000, seed = 11, yard = 'dirt', wet = 1 } = {}) {
     Object.assign(this, { n, dx, R, cap, A: dx * dx, x0: -(n - 1) * dx / 2, HEAD: 1 << 15 }); this.half = -this.x0 - 3 * dx;
-    this.vb = 4 / 3 * Math.PI * R ** 3 / 0.58; this.kg = this.vb * 1600; this.kgs = SOILS.map((s) => this.vb * s.loose);   // (the room one lump takes in a heap, m3; its weight at 1,600 kg a loose m3, and soil by soil)
+    this.vb = 4 / 3 * Math.PI * R ** 3 / 0.58; this.kg = this.vb * 1600; this.wet = wet; this.fast = 1;   // (the room one lump takes in a heap, m3; its weight at 1,600 kg a loose m3, and soil by soil)
     const N = this.N = n * n, F = () => new Float32Array(N), D = (k = 1) => new Float64Array(k * N);
     this.firm = D(); this.loose = D(); this.ow = D();                     // firm ground's height; loose dirt on it (m); owed: dug, still to become lumps (loose m3)
     this.lk = D(K); this.owk = D(K); this.hid = D(K);                     // the same soil by soil; hid: squeezed into the square by packing (m of firm ground)
-    this.phys = F(); this.up = F(); this.cover = F(); this.pack = F(); this.dent = F(); this.hard = F(); this.tread = F(); this.way = F(); this.rag = F(); this.crack = F(); this.tk = SOILS.map(F); this.hot = new Uint8Array(N); this.soft = new Uint8Array(N);
+    this.phys = F(); this.up = F(); this.cover = F(); this.pack = F(); this.dent = F(); this.hard = F(); this.tread = F(); this.way = F(); this.rag = F(); this.crack = F(); this.tk = SOILS.map(F); this.hot = new Uint8Array(N); this.soft = new Uint8Array(N); this.drop = new Uint8Array(N);
     this.face = new Float32Array(8 * N); this.faceOn = new Uint8Array(N);   // the last lump to settle on each square, drawn just as it lay: x, y under the top, z, number, turn
     this.f = new Float32Array(8 * cap); this.on = new Uint8Array(cap); this.kind = new Uint8Array(cap); this.born = new Int32Array(cap); this.rest = new Uint16Array(cap); this.anc = new Float32Array(4 * cap); this.rows = new Float32Array(8 * cap); this.next = new Int32Array(cap); this.head = new Int32Array(this.HEAD); this.seed0 = seed; this.reset(yard);
   }
   rnd() { this.s = (this.s * 16807) % 2147483647; return this.s / 2147483647; }
   reset(yard = this.yard) {
     this.yard = yard; let d = 0; this.layers = YARDS[yard].layers.map(([k, t]) => { const l = [k, d, d + t]; d += t; return l; });
-    const { n, N } = this; this.s = this.seed0; for (const a of [this.firm, this.loose, this.ow, this.lk, this.owk, this.hid, this.phys, this.up, this.pack, this.dent, this.hard, this.tread, this.crack, this.hot, this.soft, this.faceOn, this.on, this.f]) a.fill(0);
-    for (let i = 0; i < N; i++) { const u = this.rnd(); SOILS.forEach((s, k) => { this.tk[k][i] = Math.tan((s.rest[0] + (s.rest[1] - s.rest[0]) * u) * Math.PI / 180); }); this.rag[i] = this.rnd(); } this.cover.fill(-99);
+    const { n, N } = this; this.S = soilsIn(this.wet); this.kgs = this.S.map((s) => this.vb * s.loose); this.s = this.seed0; for (const a of [this.firm, this.loose, this.ow, this.lk, this.owk, this.hid, this.phys, this.up, this.pack, this.dent, this.hard, this.tread, this.crack, this.hot, this.soft, this.drop, this.faceOn, this.on, this.f]) a.fill(0);
+    for (let i = 0; i < N; i++) { const u = this.rnd(); this.S.forEach((s, k) => { this.tk[k][i] = Math.tan((s.rest[0] + (s.rest[1] - s.rest[0]) * u) * Math.PI / 180); }); this.rag[i] = this.rnd(); } this.cover.fill(-99);
     {   // how ragged each spot is, 0 to 1: patches of 20 to 30 cm, not single squares (those made saw teeth along every cut)
       const b = this.rag.slice(), w = new Float32Array(N), p = 2; for (let i = 0; i < N; i++) { let s = 0; for (let q = -p; q <= p; q++) s += b[((i / n) | 0) * n + (i % n + q + n) % n]; w[i] = s; }
       for (let i = 0; i < N; i++) { let s = 0; for (let q = -p; q <= p; q++) s += w[(((i / n) | 0) + q + n) % n * n + i % n]; b[i] = s; } const a = b.slice().sort(), lo = a[Math.floor(N * 0.03)], hi = a[Math.floor(N * 0.97)]; for (let i = 0; i < N; i++) this.rag[i] = Math.max(0, Math.min(1, (b[i] - lo) / (hi - lo)));
     }
     for (let i = 0; i < this.cap; i++) { this.f[8 * i + 1] = -500; this.f[8 * i + 3] = -3; } this.free = []; for (let i = this.cap - 1; i >= 0; i--) this.free.push(i);
-    this.live = 0; this.liveK = SOILS.map(() => 0); this.queue = []; this.owed = new Set(); this.slabs = []; this.next1 = 0; this.k = 0; this.nr = 0; this.anc.fill(-1); this.ver = (this.ver || 0) + 1; this.toil = 0; this.caved = 0; this.mach = null; this.hash();
+    this.live = 0; this.liveK = SOILS.map(() => 0); this.queue = []; this.owed = new Set(); this.slabs = []; this.walls = new Map(); this.age = 0; this.next1 = 0; this.k = 0; this.nr = 0; this.anc.fill(-1); this.ver = (this.ver || 0) + 1; this.toil = 0; this.caved = 0; this.mach = null; this.hash();
   }
   ix(x) { return Math.max(1, Math.min(this.n - 2, Math.round((x - this.x0) / this.dx))); }
   at(x, z) { return this.ix(z) * this.n + this.ix(x); }
@@ -46,14 +46,14 @@ export class Ground {
   kindAt(y) { for (const [k, , b] of this.layers) if (-y < b - 1e-9) return k; return this.layers[this.layers.length - 1][0]; }   // (the firm ground just under this height)
   main(i) { let b = 0, m = -1; for (let k = 0; k < K; k++) if (this.lk[i * K + k] > m) { m = this.lk[i * K + k]; b = k; } return b; }
   tanAt(i) { const L = this.loose[i]; if (L < 1e-6) return this.tk[this.kindAt(this.firm[i])][i]; let t = 0; for (let k = 0; k < K; k++) t += this.lk[i * K + k] * this.tk[k][i]; return t / L; }
-  firmness(i) { const L = this.loose[i]; return L < 1e-4 ? this.hard[i] : Math.min(1, this.pack[i] / (SOILS[this.main(i)].pack * (L + this.pack[i]))); }   // (how hard traffic has packed it, 0 to 1)
+  firmness(i) { const L = this.loose[i]; return L < 1e-4 ? this.hard[i] : Math.min(1, this.pack[i] / (this.S[this.main(i)].pack * (L + this.pack[i]))); }   // (how hard traffic has packed it, 0 to 1)
   // loose dirt put on a square (m thick, of one kind): for the checks, and what tracks squeeze out
   lay(i, t, k) { this.loose[i] += t; this.lk[i * K + k] += t; this.wake(i); }
   // all the dirt there is, as firm ground (m3), soil by soil: none of these may ever change
   books() {
     const v = SOILS.map(() => 0), { firm, lk, hid, owk } = this, L = this.layers;
-    for (let i = 0; i < this.N; i++) { const F = firm[i]; for (const [k, a, b] of L) v[k] += Math.max(Math.min(F, -a), -b); for (let k = 0; k < K; k++) { const o = i * K + k; v[k] += lk[o] / SOILS[k].swell + hid[o] + owk[o] / this.A / SOILS[k].swell; } }
-    return v.map((q, k) => q * this.A + this.liveK[k] * this.vb / SOILS[k].swell);
+    for (let i = 0; i < this.N; i++) { const F = firm[i]; for (const [k, a, b] of L) v[k] += Math.max(Math.min(F, -a), -b); for (let k = 0; k < K; k++) { const o = i * K + k; v[k] += lk[o] / this.S[k].swell + hid[o] + owk[o] / this.A / this.S[k].swell; } }
+    return v.map((q, k) => q * this.A + this.liveK[k] * this.vb / this.S[k].swell);
   }
   dug() { let v = 0; for (let i = 0; i < this.N; i++) if (this.firm[i] < 0) v -= this.firm[i]; return v * this.A; }
 
@@ -88,18 +88,18 @@ export class Ground {
   take(i, y) {
     y = Math.max(BOTTOM, y); const h = this.h(i); if (h <= y) return 0; let d = h - y; const { A, lk, hid } = this, o = i * K, L = this.loose[i], l = Math.min(d, L), hardness = this.firmness(i); this.up[i] = this.ow[i] > 1e-9 ? Math.max(this.up[i], h) : h;
     if (l > 0) {
-      const s = l / L; this.toil += l * A * (7e3 + hardness * 0.8 * SOILS[this.main(i)].cut); for (let k = 0; k < K; k++) { const q = lk[o + k] * s; if (q > 0) { lk[o + k] = s >= 1 ? 0 : lk[o + k] - q; this.owe(i, k, q * A); } }
+      const s = l / L; this.toil += l * A * (7e3 + hardness * 0.8 * this.S[this.main(i)].cut); for (let k = 0; k < K; k++) { const q = lk[o + k] * s; if (q > 0) { lk[o + k] = s >= 1 ? 0 : lk[o + k] - q; this.owe(i, k, q * A); } }
       this.loose[i] = s >= 1 ? 0 : L - l; this.pack[i] *= 1 - s; d -= l; this.faceOn[i] = 0;
     }
-    const deep = d > 1e-12; if (deep) { const F = this.firm[i], G = F - d; for (const [k, a, b] of this.layers) { const t = Math.min(F, -a) - Math.max(G, -b); if (t > 0) { this.owe(i, k, t * SOILS[k].swell * A); this.toil += t * A * SOILS[k].cut * (1 + hardness * SOILS[k].hard); } } this.firm[i] = G; this.hard[i] *= Math.max(0, 1 - d / 0.35); this.dent[i] = 0; }
-    const back = deep ? (L > 0 ? 1 : Math.min(1, d / 0.12)) : l / Math.max(L, 1e-9); for (let k = 0; k < K; k++) { const q = hid[o + k] * back; if (q > 0) { hid[o + k] = back >= 1 ? 0 : hid[o + k] - q; this.owe(i, k, q * SOILS[k].swell * A); } }   // (what packing had squeezed in comes out again)
+    const deep = d > 1e-12; if (deep) { const F = this.firm[i], G = F - d; for (const [k, a, b] of this.layers) { const t = Math.min(F, -a) - Math.max(G, -b); if (t > 0) { this.owe(i, k, t * this.S[k].swell * A); this.toil += t * A * this.S[k].cut * (1 + hardness * this.S[k].hard); } } this.firm[i] = G; this.hard[i] *= Math.max(0, 1 - d / 0.35); this.dent[i] = 0; }
+    const back = deep ? (L > 0 ? 1 : Math.min(1, d / 0.12)) : l / Math.max(L, 1e-9); for (let k = 0; k < K; k++) { const q = hid[o + k] * back; if (q > 0) { hid[o + k] = back >= 1 ? 0 : hid[o + k] - q; this.owe(i, k, q * this.S[k].swell * A); } }   // (what packing had squeezed in comes out again)
     this.crack[i] = 0; this.tread[i] = 0; this.owed.add(i); this.wake(i); return 1;
   }
   // squeezed down by up to c (m): loose dirt if there is any, else the firm ground. Gives back how far it went
   squash(i, c) {
     const o = i * K, L = this.loose[i]; let went = 0;
-    if (L > 1e-6) { const s = SOILS[this.main(i)]; went = Math.max(0, Math.min(c, L, s.pack * (L + this.pack[i]) - this.pack[i])); if (went > 0) { const r = went / L; for (let k = 0; k < K; k++) { const q = this.lk[o + k] * r; this.lk[o + k] -= q; this.hid[o + k] += q / SOILS[k].swell; } this.loose[i] -= went; this.pack[i] += went; } }
-    else { const k = this.kindAt(this.firm[i]), F = this.firm[i]; went = Math.max(0, Math.min(c, SOILS[k].give - this.dent[i])); for (const [q, a, b] of this.layers) if (q === k && F <= -a && F > -b) went = Math.min(went, F + b); if (went > 0) { this.firm[i] -= went; this.hid[o + k] += went; this.dent[i] += went; } }
+    if (L > 1e-6) { const s = this.S[this.main(i)]; went = Math.max(0, Math.min(c, L, s.pack * (L + this.pack[i]) - this.pack[i])); if (went > 0) { const r = went / L; for (let k = 0; k < K; k++) { const q = this.lk[o + k] * r; this.lk[o + k] -= q; this.hid[o + k] += q / this.S[k].swell; } this.loose[i] -= went; this.pack[i] += went; } }
+    else { const k = this.kindAt(this.firm[i]), F = this.firm[i]; went = Math.max(0, Math.min(c, this.S[k].give - this.dent[i])); for (const [q, a, b] of this.layers) if (q === k && F <= -a && F > -b) went = Math.min(went, F + b); if (went > 0) { this.firm[i] -= went; this.hid[o + k] += went; this.dent[i] += went; } }
     if (went > 0) { this.faceOn[i] = 0; this.wake(i); } return went;
   }
   // the bucket where it is now (P, its x y z axes) and how its teeth move (v, m/s). shape: { zone: the hollow with the teeth, anticlockwise, open: which of its sides have no steel, tip, half: half its width, plate }
@@ -116,7 +116,7 @@ export class Ground {
       if (open[side]) this.take(i, y); else this.press(i, y - plate);
     }
     // the ground fails ahead of the teeth, up a steep ragged slope to the top, as it does in front of a real bucket (clay steeply, gravel far back)
-    if (vh > 0.05 && T[1] < this.heightAt(T[0], T[2]) + 0.1) { const e = [v[0] / vh, v[2] / vh], fw = B.ex[0] * e[0] + B.ex[2] * e[1], [f0, f1] = SOILS[this.kindAt(Math.min(-1e-6, T[1]))].fail; if (Math.abs(fw) > 0.1 || B.ex[1] < -0.7) { const w = Math.ceil(ahead / this.dx), c = this.at(T[0], T[2]), cx = c % this.n, cz = (c / this.n) | 0;
+    if (vh > 0.05 && T[1] < this.heightAt(T[0], T[2]) + 0.1) { const e = [v[0] / vh, v[2] / vh], fw = B.ex[0] * e[0] + B.ex[2] * e[1], [f0, f1] = this.S[this.kindAt(Math.min(-1e-6, T[1]))].fail; if (Math.abs(fw) > 0.1 || B.ex[1] < -0.7) { const w = Math.ceil(ahead / this.dx), c = this.at(T[0], T[2]), cx = c % this.n, cz = (c / this.n) | 0;
       for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) { const gx = cx + a, gz = cz + b; if (gx < 2 || gz < 2 || gx > this.n - 3 || gz > this.n - 3) continue; const i = gz * this.n + gx, X = this.x0 + gx * this.dx - T[0], Z = this.x0 + gz * this.dx - T[2], s = X * e[0] + Z * e[1]; if (s < -0.02 || s > ahead) continue; if (Math.abs(X * B.ez[0] + Z * B.ez[2]) > half) continue; const y = T[1] + Math.max(0, s - 0.03) * (f0 + f1 * this.rag[i]); if (this.h(i) > y + 0.01) this.take(i, y); } } }
     // how hard that was: what it takes to cut it (N), against the way the teeth go
     const go = Math.hypot(...v), far = Math.max(0.004, go * dt), N = this.toil / far; this.toil = 0; return go > 1e-3 ? v.map((q) => -q / go * Math.min(1.3e5, N)) : [0, 0, 0];
@@ -127,23 +127,24 @@ export class Ground {
   // Loose dirt under them packs, firm ground goes hard, soft ground is pushed down into a rut and out at the side; the shoes leave their marks
   tracks(pts, going, way) {
     for (const p of pts) {
-      const i = this.at(p[0], p[1]); if (p[2] > this.h(i) + 0.06) continue; const L = this.loose[i], s = SOILS[L > 0.01 ? this.main(i) : this.kindAt(this.firm[i])];
+      const i = this.at(p[0], p[1]); if (p[2] > this.h(i) + 0.06) continue; const L = this.loose[i], s = this.S[L > 0.01 ? this.main(i) : this.kindAt(this.firm[i])];
       if (going) { if (this.tread[i] < 1) { this.tread[i] = Math.min(1, this.tread[i] + 0.25); this.ver++; } this.way[i] = way; if (L < 0.01 && s.hard > 0) this.hard[i] = Math.min(1, this.hard[i] + 0.003); }
       if (L > 0.01) {
         const k = this.main(i), j = this.at(p[3], p[4]), t = Math.min(0.0012, this.lk[i * K + k]); if (going && s.sink > 0.02 && L < 0.1 && t > 0 && j !== i && !this.edge(i) && !this.edge(j)) { this.loose[i] -= t; this.lk[i * K + k] -= t; this.lay(j, t, k); this.wake(i); } else this.squash(i, 0.0015); continue; }   // (wet: squeezed out at the side, not packed)
       if (!going || s.sink <= this.dent[i] + 1e-4 || this.edge(i)) continue;
       const t = Math.min(0.0012, s.sink - this.dent[i]), k = this.kindAt(this.firm[i]), j = this.at(p[3], p[4]); if (this.kindAt(this.firm[i] - t) !== k || j === i || this.edge(j)) continue;
-      this.firm[i] -= t; this.dent[i] += t; if (s.sink > 0.02) this.lay(j, t * SOILS[k].swell, k); else this.hid[i * K + k] += t; this.wake(i);
+      this.firm[i] -= t; this.dent[i] += t; if (s.sink > 0.02) this.lay(j, t * this.S[k].swell, k); else this.hid[i * K + k] += t; this.wake(i);
     }
   }
 
   // ---- what is still owed becomes lumps: in the room the cut left, else on top. solid(x, y, z): is there steel there
   fill(solid) {
     let left = this.owed.size > 250 ? 2200 : 700, most = 4000; for (const i of this.owed) { if (most-- <= 0) break;
-      if (this.ow[i] < this.vb) { if (this.ow[i] < 1e-12) this.owed.delete(i); else if (this.rnd() < 0.02) this.hand(i); continue; } if (left <= 0 || this.nr > this.cap - 800) break; const x = this.wx(i), z = this.wz(i), R = this.R, lo = this.h(i) + R; let tries = 3;
+      if (this.ow[i] < this.vb) { if (this.ow[i] < 1e-12) { this.owed.delete(i); this.drop[i] = 0; } else if (this.rnd() < 0.02) this.hand(i); continue; } if (left <= 0 || this.nr > this.cap - 800) break; const x = this.wx(i), z = this.wz(i), R = this.R, lo = this.h(i) + R; let tries = 3;
       while (this.ow[i] >= this.vb && tries > 0 && this.free.length > 8) {
         const X = x + (this.rnd() - 0.5) * this.dx, Z = z + (this.rnd() - 0.5) * this.dx, top = Math.max(this.up[i] + R, this.cover[i] + 2 * R, lo); let ok = false;
-        for (let y = lo + this.rnd() * 0.3 * R; y <= top + 0.5 * R; y += 0.45 * R) if (this.clear(X, y, Z) && !solid(X, y, Z)) { this.born1(X, y, Z, this.pay(i)); ok = true; left--; break; }
+        if (this.drop[i]) for (let q = 0; q < 8 && !ok; q++) { const y = lo + this.rnd() * Math.max(0, this.up[i] - lo); if (this.clear(X, y, Z) && !solid(X, y, Z)) { this.born1(X, y, Z, this.pay(i)); ok = true; left--; } }   // (a falling slab: its dirt starts where it was, top to bottom)
+        if (!ok && this.drop[i] > 1) { this.drop[i]--; break; } if (!ok) for (let y = lo + this.rnd() * 0.3 * R; y <= top + 0.5 * R; y += 0.45 * R) if (this.clear(X, y, Z) && !solid(X, y, Z)) { this.born1(X, y, Z, this.pay(i)); ok = true; left--; break; }
         if (!ok) tries--;
       }
       if (tries <= 0 && this.ow[i] >= this.vb) this.hand(i);   // (no room here: next door)
@@ -169,9 +170,7 @@ export class Ground {
   letgo(solid) {
     const Q = this.queue; this.queue = []; let left = 260; const n = this.n, R = this.R, again = (i) => { this.hot[i] = 1; this.queue.push(i); };
     for (const i of Q) {
-      this.hot[i] = 0; if (this.edge(i)) continue; const h = this.h(i), F = this.firm[i], bare = this.loose[i] < 0.01, s = SOILS[this.kindAt(F)]; let wall = 0;
-      // (how tall the face beside it is: one square out, or three where it is nearly upright)
-      for (let k = 0; k < 8; k++) { const q = NB[k][0] + NB[k][1] * n, j = i + q, g = Math.max(this.h(j), this.cover[j] - 0.5 * R); if (F - g > wall) wall = F - g; const j3 = i + 3 * q; if (F - g > 0.1 && j3 > 0 && j3 < this.N) { const g3 = Math.max(this.h(j3), this.cover[j3] - 0.5 * R); if (F - g3 > 6 * this.dx * NB[k][2] && F - g3 > wall) wall = F - g3; } }
+      this.hot[i] = 0; if (this.edge(i)) continue; const h = this.h(i), F = this.firm[i], bare = this.loose[i] < 0.01, s = this.S[this.kindAt(F)], wall = this.wallAt(i);
       const to = this.loose[i] * this.A >= 0.5 * this.vb ? this.steep(i, h, 1 + this.firmness(i)) : -1; if (to >= 0) {
         if (left-- <= 0 || this.free.length < 60 || this.nr > this.cap - 800) { again(i); continue; }
         const b = NB[to], j = i + b[0] + b[1] * n, o = i * K, L = this.loose[i], m = this.main(i), g = this.vb / this.A, x = this.wx(i) + 0.8 * b[0] * this.dx, z = this.wz(i) + 0.8 * b[1] * this.dx, y = Math.max(this.h(j) + R, h - 0.2 * R);
@@ -179,38 +178,60 @@ export class Ground {
           for (let k = 0; k < K; k++) { this.lk[j * K + k] += this.lk[o + k]; this.lk[o + k] = 0; } this.loose[j] += L; this.loose[i] = 0; this.pack[i] = 0; this.faceOn[i] = 0; this.wake(i);
         } else if (this.clear(x, y, z, 0.85) && !solid(x, y, z)) {
           const fa = 8 * i, q = this.faceOn[i] ? [...this.face.subarray(fa + 4, fa + 8)] : null, r = Math.min(1, g / L); this.lk[o + m] = Math.max(0, this.lk[o + m] - g); this.loose[i] = Math.max(0, L - g); this.pack[i] *= 1 - r;
-          if (this.loose[i] < 1e-9) { for (let k = 0; k < K; k++) if (this.hid[o + k] > 0) { this.owe(i, k, this.hid[o + k] * SOILS[k].swell * this.A); this.hid[o + k] = 0; this.owed.add(i); this.up[i] = this.h(i); } } this.faceOn[i] = this.loose[i] > 0.02 ? this.faceOn[i] : 0; this.born1(x, y, z, m, q); this.wake(i);
+          if (this.loose[i] < 1e-9) { for (let k = 0; k < K; k++) if (this.hid[o + k] > 0) { this.owe(i, k, this.hid[o + k] * this.S[k].swell * this.A); this.hid[o + k] = 0; this.owed.add(i); this.up[i] = this.h(i); } } this.faceOn[i] = this.loose[i] > 0.02 ? this.faceOn[i] : 0; this.born1(x, y, z, m, q); this.wake(i);
         } else again(i);
       }
-      if (!bare) { if (s.stand > 0 && wall > s.stand * 0.8) this.tall(i, wall); continue; }
+      if (wall > 0.45 && s.hs > 0 && !this.walls.has(i)) this.walls.set(i, this.age); if (!bare) continue;
       // a firm face: soil that can't stand runs; the rest crumbles a little at the lip when it is cut, and one taller than it can stand lets go after a while
-      if (s.stand <= 0) { if (wall > 0.07 && this.steep(i, h, 1.08) >= 0) { if (this.rnd() < 0.3 && left-- > 0 && this.free.length > 400) this.take(i, h - (0.35 + 0.65 * this.rnd()) * this.vb / this.A / s.swell); else again(i); } continue; }
+      if (s.hs <= 0) { if (wall > 0.07 && this.steep(i, h, 1.08) >= 0) { if (this.rnd() < 0.3 && left-- > 0 && this.free.length > 400) this.take(i, h - (0.35 + 0.65 * this.rnd()) * this.vb / this.A / s.swell); else again(i); } continue; }
       if (wall > 0.12 && !this.soft[i]) { this.soft[i] = 1; if (this.rag[i] < s.crumb) this.take(i, h - 0.04 - 0.1 * this.rag[i]); }
-      if (wall > s.stand * 0.8) this.tall(i, wall);
     }
-    this.crackAndFall();
+    this.ageing(); this.crackAndFall();
   }
-  // how tall a wall from F down to F - H stands: each soil in it by its share (m)
-  stands(F, H) { let s = 0; for (const [k, a, b] of this.layers) s += Math.max(0, Math.min(F, -a) - Math.max(F - H, -b)) * SOILS[k].stand; return s / H; }
-  // a wall that may be too tall: a machine standing near its edge pushes it over sooner. If it is, a slab is marked out, as long as the soil
-  // breaks and a fifth of the wall's height thick, and given its time
-  tall(i, wall) {
-    const x = this.wx(i), z = this.wz(i), m = this.mach, load = m ? Math.max(0, 1 - Math.max(0, Math.hypot(x - m[0], z - m[1]) - 2) / 1.5) : 0, over = wall / (this.stands(this.firm[i], wall) * (0.92 + 0.2 * this.rag[i]) * (1 - 0.3 * load)); if (over < 1 || this.slabs.length > 5) return; for (const s of this.slabs) if (Math.hypot(s.x - x, s.z - z) < 0.6 * s.len) return;
+  // how tall the firm face beside a square is: one square out, or three where it is nearly upright
+  wallAt(i) {
+    const n = this.n, R = this.R, F = this.firm[i]; let wall = 0; for (let k = 0; k < 8; k++) { const q = NB[k][0] + NB[k][1] * n, j = i + q, g = Math.max(this.h(j), this.cover[j] - 0.5 * R); if (F - g > wall) wall = F - g; const j3 = i + 3 * q; if (F - g > 0.1 && j3 > 0 && j3 < this.N) { const g3 = Math.max(this.h(j3), this.cover[j3] - 0.5 * R); if (F - g3 > 6 * this.dx * NB[k][2] && F - g3 > wall) wall = F - g3; } } return wall;
+  }
+  // how tall a wall from F down to F - H stands at an age (s): each soil in it by its share (m)
+  stands(F, H, age) { let s = 0; for (const [k, a, b] of this.layers) { const t = Math.max(0, Math.min(F, -a) - Math.max(F - H, -b)), q = this.S[k]; if (t > 0) s += t * (q.hl + (q.hs - q.hl) * Math.exp(-age / q.tau)); } return s / H; }
+  // ---- walls grow old: what one can stand sinks from the day it was cut (soils.js hold). Four times a second every wall is looked at; one that will be
+  // past its limit by the time its warning is over starts to crack now. Spoil piled behind the edge, or a machine beside it, takes off what it can stand
+  ageing() {
+    this.age += this.fast / 60; if (this.k % 15) return; const m = this.mach;
+    for (const [i, t0] of this.walls) {
+      const F = this.firm[i], wall = this.wallAt(i); if (wall < 0.4) { this.walls.delete(i); continue; } if (this.slabs.length > 5 || wall < 0.5) continue; const s = this.S[this.kindAt(F - 0.6 * wall)], x = this.wx(i), z = this.wz(i);
+      const hd = s.hold[this.wet], lead = Math.min(s.warn, !hd ? 0.4 : hd[3] ? hd[2] : 0.4 * Math.max(1, hd[2])), by = m ? Math.max(0, 1 - Math.max(0, Math.hypot(x - m[0], z - m[1]) - 2) / 1.5) : 0, can = this.stands(F, wall, this.age - t0 + lead) * (0.97 + 0.08 * this.rag[i]) - this.spoil(i, wall) - 0.9 * by;
+      if (wall >= can) this.tall(i, wall, lead / this.fast);
+    }
+  }
+  // what the dirt lying behind the edge takes off it, m: its mean height over a ring up to a wall's height back, twice its weight against the wall's own
+  spoil(i, wall) { let v = 0, c = 0; const gx = i % this.n, gz = (i / this.n) | 0; for (const r of [0.35, 0.65, 1]) for (const [a, b, l] of NB) { const d = Math.round(r * wall / this.dx / l), x = gx + a * d, z = gz + b * d; if (x < 0 || z < 0 || x >= this.n || z >= this.n) continue; const j = z * this.n + x; if (this.firm[j] < this.firm[i] - 0.3 * wall) continue; c++; v += this.loose[j]; } return c ? 1.5 * v / c : 0; }
+  // a wall past its limit: a slab is marked out, as long as the soil breaks and a fifth of the wall's height thick, and goes after its warning (s)
+  tall(i, wall, lead) {
+    const x = this.wx(i), z = this.wz(i); for (const s of this.slabs) if (Math.hypot(s.x - x, s.z - z) < 0.6 * s.len) return;
     const n = this.n, F = this.firm[i]; let ex = 0, ez = 0; for (let b = -4; b < 5; b++) for (let a = -4; a < 5; a++) { const j = i + a + b * n; if (j < 0 || j >= this.N) continue; const d = F - this.h(j), r = Math.hypot(a, b); if (r && d > 0.3 * wall) { ex += a / r; ez += b / r; } } const l = Math.hypot(ex, ez); if (l < 1) return; ex /= l; ez /= l;   // (which way is out of the wall)
-    const S = SOILS[this.kindAt(F - 0.6 * wall)], low = F - wall, len = Math.min(2.4, Math.max(0.7, wall * S.slab * (0.55 + 0.4 * this.rnd()))), thick = Math.min(0.5, Math.max(0.16, wall * (0.17 + 0.09 * this.rnd()))), cells = [], w = Math.ceil((len / 2 + 0.3) / this.dx), gx0 = i % n, gz0 = (i / n) | 0;
-    for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) { const gx = gx0 + a, gz = gz0 + b; if (gx < 2 || gz < 2 || gx > n - 3 || gz > n - 3) continue; const j = gz * n + gx, X = a * this.dx, Z = b * this.dx, d = -(X * ex + Z * ez), s = Math.abs(X * ez - Z * ex) / (len / 2); if (s > 1 || d < -0.4) continue; const u = d / (thick * (1 - 0.75 * s ** 3) * (0.85 + 0.3 * this.rag[j])); if (u > 1 || this.firm[j] < low + 0.35 * wall) continue; cells.push([j, low + wall * (u < 0 ? 0.08 : 0.08 + 0.45 * u * u), u]); }
+    const S = this.S[this.kindAt(F - 0.6 * wall)], low = F - wall, len = Math.min(2.4, Math.max(0.7, wall * S.slab * (0.55 + 0.4 * this.rnd()))), thick = Math.min(0.5, Math.max(0.16, wall * (0.17 + 0.09 * this.rnd()))), cells = [], w = Math.ceil((len / 2 + 0.3) / this.dx), gx0 = i % n, gz0 = (i / n) | 0;
+    // only dirt with the hole open in front of it can fall: past a corner of the pit there is solid ground, not air
+    const front = new Map(), open = (t) => { const c = Math.round(t / this.dx); if (!front.has(c)) { let o = false; for (let d = 0.02; d < 0.5 && !o; d += this.dx) { const X = x - ez * c * this.dx + ex * d, Z = z + ex * c * this.dx + ez * d; o = this.h(this.at(X, Z)) < F - 0.5 * wall; } front.set(c, o); } return front.get(c); };
+    const p1 = this.rnd() * 6.3, p2 = this.rnd() * 6.3, p3 = this.rnd() * 6.3, wander = (t) => 1 + 0.22 * Math.sin(5 * t + p1) + 0.16 * Math.sin(13 * t + p2) + 0.1 * Math.sin(29 * t + p3);   // (no crack runs straight)
+    for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) { const gx = gx0 + a, gz = gz0 + b; if (gx < 2 || gz < 2 || gx > n - 3 || gz > n - 3) continue; const j = gz * n + gx, X = a * this.dx, Z = b * this.dx, d = -(X * ex + Z * ez), s = Math.abs(X * ez - Z * ex) / (len / 2); if (s > 1 || d < -0.4 || !open(Z * ex - X * ez)) continue; const u = d / (thick * (1 - 0.75 * s ** 3) * wander(Z * ex - X * ez) * (0.9 + 0.2 * this.rag[j])); if (u > 1 || this.firm[j] < low + 0.35 * wall) continue; cells.push([j, low + wall * (u < 0 ? 0.08 : 0.08 + 0.45 * u * u), u]); }
     // (no more than about a cubic metre at a time: the chip has room for that many lumps. The thinnest parts stay up, and go next)
-    if (cells.length < 6) return; { let v = 0; cells.sort((p, q) => p[2] - q[2]); for (let q = 0; q < cells.length; q++) { v += Math.max(0, this.h(cells[q][0]) - cells[q][1]) * this.A; if (v > 1.05) { cells.length = q; break; } } } const T = (S.wait[0] + (S.wait[1] - S.wait[0]) * this.rnd()) / Math.max(0.7, Math.min(3, 0.7 + (over - 1) * 4)); this.slabs.push({ x, z, len, cells, wall, born: this.k, t: this.k + Math.round(60 * T) });
+    if (cells.length < 6) return; { let v = 0; cells.sort((p, q) => p[2] - q[2]); for (let q = 0; q < cells.length; q++) { v += Math.max(0, this.h(cells[q][0]) - cells[q][1]) * this.A; if (v > 1.05) { cells.length = q; break; } } } const T = lead * (0.85 + 0.3 * this.rnd()); this.slabs.push({ x, z, ex, ez, thick, len, cells, wall, born: this.k, t: this.k + Math.round(60 * T) });
   }
   // the marked slabs: a crack opens along the back of each and crumbs trickle, then the whole piece comes down
   crackAndFall() {
     for (let q = this.slabs.length - 1; q >= 0; q--) {
       const s = this.slabs[q], u = (this.k - s.born) / Math.max(1, s.t - s.born);
-      if (u < 1) { if (u > 0.25 && this.k % 6 === 0) { const c = Math.min(1, (u - 0.25) / 0.6), back = s.cells[s.cells.length - 1][2] - 0.2; for (const [j, , v] of s.cells) if (v > back && this.crack[j] < c && this.loose[j] < 0.02) this.crack[j] = c; this.ver++; const [j, y, v] = s.cells[Math.floor(this.rnd() * s.cells.length)]; if (v < 0.25 && this.h(j) > y + 0.1) this.take(j, this.h(j) - 0.05); } continue; }
+      if (u < 1) { if (u > 0.12 && this.k % 3 === 0) { const c = Math.min(1, (u - 0.12) / 0.6), back = s.cells[s.cells.length - 1][2] - 0.2; for (const [j, , v] of s.cells) if (v > back && this.crack[j] < c && this.loose[j] < 0.02) this.crack[j] = c; this.ver++; let b = null, bh = -1e9; for (let t = 0; t < 12; t++) { const c = s.cells[Math.floor(this.rnd() * s.cells.length)], g = this.h(c[0]) + 0.35 * Math.max(0, 0.45 - c[2]) + 0.09 * this.rag[c[0]]; if (c[2] < 0.45 * (0.5 + this.rag[c[0]]) && g > bh && this.h(c[0]) > c[1] + 0.1) { bh = g; b = c; } } if (b) this.take(b[0], this.h(b[0]) - 0.04); } continue; }   // (the edge wears round: the highest bit nearest the face goes first)
       if (this.k < this.next1 || this.free.length < this.cap * 0.62) { s.t = this.k + 15; s.born = this.k - 1000; continue; }   // (one slab at a time)
-      this.slabs.splice(q, 1); let v = 0; for (const [j, y] of s.cells) { this.crack[j] = 0; if (this.h(j) > y + 0.02) { v += this.h(j) - y; this.take(j, y); } } if (v * this.A > 0.02) { this.caved++; this.next1 = this.k + 45; } this.ver++;
+      this.slabs.splice(q, 1); let v = 0; for (const [j, y] of s.cells) { this.crack[j] = 0; if (this.h(j) > y + 0.02) { v += this.h(j) - y; this.take(j, y); this.drop[j] = 60; } this.walls.delete(j); }
+      // it slides out as it breaks: broken dirt needs more room than the slab left, and the room is in the hole, in front of the wall
+      const g = Math.ceil((s.thick + 0.06) / this.dx), dx = Math.round(s.ex * g), dz = Math.round(s.ez * g); if (v > 0) for (const [j] of s.cells) { const to = j + dx + dz * this.n; if (to > 0 && to < this.N && !this.edge(to) && this.h(to) < this.up[j] - 0.3) this.slide(j, to, 0.55); }
+      if (v * this.A > 0.02) { this.caved++; this.next1 = this.k + 45; } this.ver++;
     }
   }
+  // part of what a square owes, moved to another, still as high up as it was
+  slide(i, j, part) { const q = this.ow[i] * part; if (q < 1e-12) return; this.up[j] = this.ow[j] > 1e-9 ? Math.max(this.up[j], this.up[i]) : this.up[i]; this.drop[j] = 60; this.ow[i] -= q; this.ow[j] += q; for (let k = 0; k < K; k++) { const w = this.owk[i * K + k] * part; this.owk[i * K + k] -= w; this.owk[j * K + k] += w; } this.owed.add(j); }
   // ---- lumps at rest become ground, the lowest first. keep(x, y, z): not these (in or on the machine)
   // crushed(x, y, z): pinched between the steel and the ground, with nowhere to go: squashed into the ground
   settle(keep, crushed) {

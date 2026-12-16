@@ -10,8 +10,8 @@
   canvas { width: 100%; height: 100%; display: block; touch-action: none; }
   #info, #keys { position: fixed; left: 10px; background: rgba(20,26,32,.8); padding: 9px 12px; border-radius: 8px; line-height: 1.5; pointer-events: none; }
   #info { top: 10px; white-space: pre; font-variant-numeric: tabular-nums; } #keys { bottom: 10px; right: 10px; width: fit-content; }
-  #tools { position: fixed; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 10px; max-width: 60%; pointer-events: none; } #bar, #stages { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; } button { pointer-events: auto; }
-  @media (max-width: 820px) { #info { right: 10px; } #tools { top: 104px; left: 10px; max-width: none; } #bar, #stages { justify-content: flex-start; } }
+  #tools { position: fixed; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 10px; max-width: 60%; pointer-events: none; } #bar, #stages, #wet { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; } button { pointer-events: auto; }
+  @media (max-width: 820px) { #info { right: 10px; } #tools { top: 104px; left: 10px; max-width: none; } #bar, #stages, #wet { justify-content: flex-start; } }
   button { font: inherit; padding: 8px 12px; border: 0; border-radius: 8px; background: #23303b; color: #fff; cursor: pointer; } button.on { background: #b8651b; } button:focus-visible { outline: 3px solid #f2bd1d; }
 </style>
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
@@ -20,8 +20,8 @@
 <canvas id="c"></canvas>
 <div id="info">Getting the yard ready...</div>
 <div id="tools"><div id="bar"><button id="bAuto">Watch it work</button><button id="bDrive">Drive</button><button id="bSlow">Slow motion</button><button id="bReset">Start over</button></div>
-<div id="stages"></div></div>
+<div id="stages"></div><div id="wet"></div></div>
 <div id="keys"></div>
-<script type="module" src="./js/groundyard.js?b=696180a706"></script>
+<script type="module" src="./js/groundyard.js?b=3ccfa9acc7"></script>
 </body>
 </html>
