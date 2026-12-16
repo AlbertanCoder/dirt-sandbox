@@ -56,9 +56,10 @@ fn ground(x: vec2f) -> vec3f { let q = (x - vec2f(${land.x0.toFixed(4)}, ${land.
       let d = length(apart(A[j].p.xyz, p)); ${soil ? 'let you = u32(A[j].v.w + 0.5); let one = (me >> 4u) != 0u && (me >> 4u) == (you >> 4u); var' : 'let'} far = 2.0 * U.r * 1.03 + length(A[j].v.xyz - v) * U.trb * 1.2;${soil ? ' if (one) { far = max(far, 2.6 * U.r); }' : ''} if (d > far) { continue; }
       if (k >= ${K}u) { atomicAdd(&sum[7], 1); continue; }
       var e = vec4f(0.0, 0.0, 0.0, f32(j)); var e2 = vec4f(0.0); for (var o = 0u; o < ${K}u; o++) { let w = L0[b + 2u * o]; if (w.w < 0.0) { break; } if (w.w == e.w) { e = w; e2 = L0[b + 2u * o + 1u]; break; } }${soil ? `
-      // a clod: lumps born together in one are glued at the distance they were born at (e2.w). A bond one side has broken is broken for both
+      // a clod: lumps born together in one are glued at the distance they were born at (e2.w). A bond one side has broken is broken for both.
+      // Both sides must also remember the same stretch: one that slept while the other moved would push back too little, and the clod would drive itself through the air
       if (one && (me & you & 8u) != 0u && d < 2.35 * U.r) { e2 = vec4f(0.0, 0.0, 0.0, d); }
-      else if (e2.w > 0.0) { var both = false; if (one) { let B2 = j * ${2 * K}u; for (var o = 0u; o < ${K}u; o++) { let w = L0[B2 + 2u * o]; if (w.w < 0.0) { break; } if (w.w == f32(i)) { both = L0[B2 + 2u * o + 1u].w > 0.0; break; } } } if (!both) { e2 = vec4f(0.0); } }` : ''}
+      else if (e2.w > 0.0) { var both = false; if (one) { let B2 = j * ${2 * K}u; for (var o = 0u; o < ${K}u; o++) { let w = L0[B2 + 2u * o]; if (w.w < 0.0) { break; } if (w.w == f32(i)) { let w2 = L0[B2 + 2u * o + 1u]; both = w2.w > 0.0; if (both) { e = vec4f(0.5 * (e.xyz - w.xyz), e.w); e2 = vec4f(0.5 * (e2.xyz - w2.xyz), e2.w); } break; } } } if (!both) { e2 = vec4f(0.0); } }` : ''}
       L[b + 2u * k] = e; L[b + 2u * k + 1u] = e2; k++; } } } }
   if (k < ${K}u) { L[b + 2u * k] = vec4f(0.0, 0.0, 0.0, -1.0); }
 }
