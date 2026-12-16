@@ -2,7 +2,7 @@
 // lumps (ballgpu.js), built of the same shapes as the bucket, so what it cuts builds up, rolls ahead and spills off both ends by itself.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { makeTracks } from './tracks.js?b=3111a9fb51';
+import { makeTracks } from './tracks.js?b=7ccadde367';
 const D = Math.PI / 180;
 // the blade's face from the side, its own frame: 0 is the cutting edge, x ahead, y up. 3.3 m wide, 1.4 m high, hollow by about 0.8 of its height
 export const BLADE = { line: [[0, 0], [-0.17, 0.2], [-0.28, 0.46], [-0.32, 0.74], [-0.28, 1.02], [-0.18, 1.26], [-0.1, 1.38]], tip: [0.03, -0.02], half: 1.65, plate: 0.06, tooth: [[-0.06, 0.01], [0.015, -0.015], [0.03, 0.02], [-0.04, 0.08]], teethZ: [-1.57, -0.5, 0.5, 1.57] };

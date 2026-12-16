@@ -7,21 +7,21 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=3111a9fb51';
-import { bucketProfile } from './dirt.js?b=3111a9fb51';
-import { armFeel } from './armfeel.js?b=3111a9fb51';
-import { Controls } from './controls.js?b=3111a9fb51';
-import { ballGpu } from './ballgpu.js?b=3111a9fb51';
-import { centreOfMass, MASS } from './footing.js?b=3111a9fb51';
-import { makeMachine } from './machinedraw.js?b=3111a9fb51';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=3111a9fb51';
-import { yardScene } from './yardscene.js?b=3111a9fb51';
+import { rigFromGltf, Excavator } from './excavator.js?b=7ccadde367';
+import { bucketProfile } from './dirt.js?b=7ccadde367';
+import { armFeel } from './armfeel.js?b=7ccadde367';
+import { Controls } from './controls.js?b=7ccadde367';
+import { ballGpu } from './ballgpu.js?b=7ccadde367';
+import { centreOfMass, MASS } from './footing.js?b=7ccadde367';
+import { makeMachine } from './machinedraw.js?b=7ccadde367';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=7ccadde367';
+import { yardScene } from './yardscene.js?b=7ccadde367';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=3111a9fb51';
-import { SOILS, YARDS, WET } from './soils.js?b=3111a9fb51';
-import { groundLook, smear, DRY } from './groundlook.js?b=3111a9fb51';
-import { groundDust } from './grounddust.js?b=3111a9fb51';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=3111a9fb51';
+import { Ground } from './ground.js?b=7ccadde367';
+import { SOILS, YARDS, WET } from './soils.js?b=7ccadde367';
+import { groundLook, smear, DRY } from './groundlook.js?b=7ccadde367';
+import { groundDust } from './grounddust.js?b=7ccadde367';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=7ccadde367';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -80,7 +80,7 @@ async function main() {
   const at = (B, x, y, z) => [0, 1, 2].map((i) => B.P[i] + x * B.ex[i] + y * B.ey[i] + z * B.ez[i]);
 
   // ---- the hollow of the bucket with its teeth: what goes through the ground, and which of its sides are open (no steel behind them)
-  const zone = hull([...line, tip]), open = zone.map((p, k) => [p, zone[(k + 1) % zone.length]].some((q) => q[0] === tip[0] && q[1] === tip[1])), SHAPE = { zone, open, tip, half: W2, plate: PLATE, wide: DZ };
+  const zone = hull([...line, tip]), open = zone.map((p, k) => [p, zone[(k + 1) % zone.length]].some((q) => q[0] === tip[0] && q[1] === tip[1])), SHAPE = { zone, open, tip, half: W2, plate: PLATE, wide: DZ, teeth: DZ ? null : { z0: -W2 + 0.08, pitch: (2 * W2 - 0.16) / 3, half: 0.04 } };
   const quads = shell.map((s) => { let a = 0; s.q.forEach((p, i) => { const b = s.q[(i + 1) % s.q.length]; a += p[0] * b[1] - b[0] * p[1]; }); return { ...s, q: a > 0 ? s.q : s.q.slice().reverse() }; }), BOUND = Math.max(...quads.flatMap((s) => s.q.map((p) => Math.hypot(p[0] - cen[0], p[1] - cen[1], W2 + PLATE))));
   const off = (q, x, y) => { let sIn = -1e9, best = 1e9; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length], ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey), wx = x - a[0], wy = y - a[1]; sIn = Math.max(sIn, (wx * ey - wy * ex) / l); const t = Math.max(0, Math.min(1, (wx * ex + wy * ey) / (l * l))); best = Math.min(best, Math.hypot(wx - ex * t, wy - ey * t)); } return sIn <= 0 ? sIn : best; };
   const inB = (B, x, y, z) => { const a = x - B.P[0], b = y - B.P[1], c = z - B.P[2]; return [a * B.ex[0] + b * B.ex[1] + c * B.ex[2], a * B.ey[0] + b * B.ey[1] + c * B.ey[2], a * B.ez[0] + b * B.ez[1] + c * B.ez[2]]; };
@@ -168,7 +168,7 @@ async function main() {
   scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x7a6a5a, 0.8)); const sun = new THREE.DirectionalLight(0xfff1dd, 3.1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0005; scene.add(sun, sun.target);
   scene.environmentIntensity = 0.62; const yard = await yardScene(scene, ren, { half: E.half, sun: { x: 10, z: 13 }, fine: !/intel/i.test(chipName(ren)), snowy: E.yard === 'snow' });
   const mix = { value: 1 }, rigM = DZ ? await drawDozer(glb, rigJ) : await makeMachine(glb, rigJ, new Excavator(rigFromGltf(gltf, rigJ, data))); scene.add(rigM.root); let steel = null, mud = 0, mudK = 0; if (!DZ) rigM.root.traverse((n) => { if (n.name === 'EX_BucketPivot_mesh') steel = n; }); const paint = steel && smear(THREE, steel, { cen, W2 });
-  lap('models'); await reset(); lap('ground'); const slow = !/nvidia|amd|apple/i.test(G.name); E.most = slow ? 2500 : 6000; E.biting = num('bite', 1) > 0; const look = L.look = groundLook(THREE, scene, E, { fine: !slow, cap: CAP, mix, mouth: DZ || Q.get('fines') === '0' ? null : { E1, mu, out: nOut, ml, W2, inCav } }); dust = L.dust = Q.get('dust') === '0' ? null : groundDust(THREE, scene, ren, cam, { slow, hues: DRY }); if (slow) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); } await look.ready;
+  lap('models'); await reset(); lap('ground'); const slow = !/nvidia|amd|apple/i.test(G.name); E.most = slow ? 2500 : 6000; E.biting = num('bite', 1) > 0; const look = L.look = groundLook(THREE, scene, E, { fine: !slow, cap: CAP, mix, mouth: DZ || Q.get('fines') === '0' ? null : { E1, mu, out: nOut, ml, W2, inCav }, teeth: SHAPE.teeth }); dust = L.dust = Q.get('dust') === '0' ? null : groundDust(THREE, scene, ren, cam, { slow, hues: DRY }); if (slow) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); } await look.ready;
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (canvas._w !== w || canvas._h !== h) { canvas._w = w; canvas._h = h; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } };
   let seen = [0, 0]; const frame = (x, y, z, cx, cy, cz) => { orb.target.set(x, y, z); cam.position.set(cx, cy, cz); orb.update(); };
   const draw = (m0 = null, m1 = null, t = 1) => {

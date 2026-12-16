@@ -7,7 +7,7 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS, soilsIn } from './soils.js?b=3111a9fb51';
+import { SOILS, YARDS, soilsIn } from './soils.js?b=7ccadde367';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
 
@@ -18,14 +18,14 @@ export class Ground {
     const N = this.N = n * n, F = () => new Float32Array(N), D = (k = 1) => new Float64Array(k * N);
     this.firm = D(); this.loose = D(); this.ow = D();                     // firm ground's height; loose dirt on it (m); owed: dug, still to become lumps (loose m3)
     this.lk = D(K); this.owk = D(K); this.hid = D(K);                     // the same soil by soil; hid: squeezed into the square by packing (m of firm ground)
-    this.phys = F(); this.up = F(); this.cover = F(); this.pack = F(); this.dent = F(); this.hard = F(); this.tread = F(); this.way = F(); this.rag = F(); this.crack = F(); this.swell = F(); this.tk = SOILS.map(F); this.hot = new Uint8Array(N); this.soft = new Uint8Array(N); this.drop = new Uint8Array(N);
+    this.phys = F(); this.up = F(); this.cover = F(); this.pack = F(); this.dent = F(); this.hard = F(); this.tread = F(); this.way = F(); this.rag = F(); this.crack = F(); this.swell = F(); this.mark = F(); this.tk = SOILS.map(F); this.hot = new Uint8Array(N); this.soft = new Uint8Array(N); this.drop = new Uint8Array(N);
     this.face = new Float32Array(8 * N); this.faceOn = new Uint8Array(N);   // the last lump to settle on each square, drawn just as it lay: x, y under the top, z, number, turn
     this.f = new Float32Array(8 * cap); this.on = new Uint8Array(cap); this.kind = new Uint8Array(cap); this.born = new Int32Array(cap); this.clod = new Int32Array(cap); this.tied = new Uint8Array(cap); this.under = new Uint8Array(N); this.lost = new Set(); this.rest = new Uint16Array(cap); this.anc = new Float32Array(4 * cap); this.rows = new Float32Array(8 * cap); this.next = new Int32Array(cap); this.head = new Int32Array(this.HEAD); this.seed0 = seed; this.reset(yard);
   }
   rnd() { this.s = (this.s * 16807) % 2147483647; return this.s / 2147483647; }
   reset(yard = this.yard) {
     this.yard = yard; let d = 0; this.layers = YARDS[yard].layers.map(([k, t]) => { const l = [k, d, d + t]; d += t; return l; });
-    const { n, N } = this; this.S = soilsIn(this.wet); this.kgs = this.S.map((s) => this.vb * s.loose); this.s = this.seed0; for (const a of [this.firm, this.loose, this.ow, this.lk, this.owk, this.hid, this.phys, this.up, this.pack, this.dent, this.hard, this.tread, this.crack, this.hot, this.soft, this.drop, this.faceOn, this.on, this.f]) a.fill(0);
+    const { n, N } = this; this.S = soilsIn(this.wet); this.kgs = this.S.map((s) => this.vb * s.loose); this.s = this.seed0; for (const a of [this.firm, this.loose, this.ow, this.lk, this.owk, this.hid, this.phys, this.up, this.pack, this.dent, this.hard, this.tread, this.mark, this.crack, this.hot, this.soft, this.drop, this.faceOn, this.on, this.f]) a.fill(0);
     for (let i = 0; i < N; i++) { const u = this.rnd(); this.S.forEach((s, k) => { this.tk[k][i] = Math.tan((s.rest[0] + (s.rest[1] - s.rest[0]) * u) * Math.PI / 180); }); this.rag[i] = this.rnd(); } this.cover.fill(-99);
     {   // how ragged each spot is, 0 to 1: patches of 20 to 30 cm, not single squares (those made saw teeth along every cut)
       const b = this.rag.slice(), w = new Float32Array(N), p = 2; for (let i = 0; i < N; i++) { let s = 0; for (let q = -p; q <= p; q++) s += b[((i / n) | 0) * n + (i % n + q + n) % n]; w[i] = s; }
@@ -61,13 +61,13 @@ export class Ground {
   keep() {
     const { N, A, vb } = this, W = 8 + 2 * K + 8, more = new Map(), top = new Map(), add = (o, v) => more.set(o, (more.get(o) || 0) + v), set = new Set(); for (let i = 0; i < this.cap; i++) if (this.on[i]) { const c = this.at(this.f[8 * i], this.f[8 * i + 2]); add(c * K + this.kind[i], vb / A); set.add(c); if (!top.has(c) || this.f[8 * i + 1] > this.f[8 * top.get(c) + 1]) top.set(c, i); }
     for (const i of this.owed) { for (let k = 0; k < K; k++) if (this.owk[i * K + k]) add(i * K + k, this.owk[i * K + k] / A); set.add(i); } for (let i = 0; i < N; i++) { let u = this.firm[i] !== 0 || this.loose[i] > 0 || this.tread[i] > 0 || this.hard[i] > 0 || this.dent[i] > 0; for (let k = 0; k < K && !u; k++) u = this.hid[i * K + k] !== 0; if (u) set.add(i); }
-    const cells = new Uint32Array([...set].sort((a, b) => a - b)), v = new Float64Array(W * cells.length); cells.forEach((i, m) => { const o = m * W; v.set([this.firm[i], this.pack[i], this.dent[i], this.hard[i], this.tread[i], this.way[i], this.faceOn[i], 0], o); for (let k = 0; k < K; k++) { v[o + 8 + k] = this.lk[i * K + k] + (more.get(i * K + k) || 0); v[o + 8 + K + k] = this.hid[i * K + k]; } v.set(this.face.subarray(8 * i, 8 * i + 8), o + 8 + 2 * K);
+    const cells = new Uint32Array([...set].sort((a, b) => a - b)), v = new Float64Array(W * cells.length); cells.forEach((i, m) => { const o = m * W; v.set([this.firm[i], this.pack[i], this.dent[i], this.hard[i], this.tread[i], this.way[i], this.faceOn[i], this.mark[i]], o); for (let k = 0; k < K; k++) { v[o + 8 + k] = this.lk[i * K + k] + (more.get(i * K + k) || 0); v[o + 8 + K + k] = this.hid[i * K + k]; } v.set(this.face.subarray(8 * i, 8 * i + 8), o + 8 + 2 * K);
       if (top.has(i)) { const l = top.get(i), a = 8 * l, f = this.f; v[o + 6] = 1; v.set([f[a], -0.3 * this.R, f[a + 2], l + this.kind[l] / 16, f[a + 4], f[a + 5], f[a + 6], f[a + 7]], o + 8 + 2 * K); } });   // (drawn as that lump, not as bare ground)
     return { n: this.n, K, cells, v };
   }
   back(r) {
     if (!r || r.n !== this.n || r.K > K) return false; const O = r.K, W = 8 + 2 * O + 8;   // (kept when there were fewer soils: the same ones, in the same order)
-    r.cells.forEach((i, m) => { const v = r.v.subarray(m * W, m * W + W); this.firm[i] = v[0]; this.pack[i] = v[1]; this.dent[i] = v[2]; this.hard[i] = v[3]; this.tread[i] = v[4]; this.way[i] = v[5]; this.faceOn[i] = v[6]; let L = 0; for (let k = 0; k < O; k++) { L += this.lk[i * K + k] = v[8 + k]; this.hid[i * K + k] = v[8 + O + k]; } this.loose[i] = L; this.face.set(v.subarray(8 + 2 * O), 8 * i); if (L > 0.03 && !this.faceOn[i]) { const q = [0, 0, 0, 0].map(() => this.rnd() * 2 - 1), l = Math.hypot(...q) || 1; this.faceOn[i] = 1; this.face.set([this.wx(i), -0.3 * this.R, this.wz(i), (i % this.cap) + this.main(i) / 16, ...q.map((c) => c / l)], 8 * i); } const h = this.h(i); this.phys[i] = h - Math.min(L, 0.35 * this.R); if (L > 0.02 || this.firm[i] < -0.1) this.soft[i] = 1; });
+    r.cells.forEach((i, m) => { const v = r.v.subarray(m * W, m * W + W); this.firm[i] = v[0]; this.pack[i] = v[1]; this.dent[i] = v[2]; this.hard[i] = v[3]; this.tread[i] = v[4]; this.way[i] = v[5]; this.faceOn[i] = v[6]; this.mark[i] = v[7]; let L = 0; for (let k = 0; k < O; k++) { L += this.lk[i * K + k] = v[8 + k]; this.hid[i * K + k] = v[8 + O + k]; } this.loose[i] = L; this.face.set(v.subarray(8 + 2 * O), 8 * i); if (L > 0.03 && !this.faceOn[i]) { const q = [0, 0, 0, 0].map(() => this.rnd() * 2 - 1), l = Math.hypot(...q) || 1; this.faceOn[i] = 1; this.face.set([this.wx(i), -0.3 * this.R, this.wz(i), (i % this.cap) + this.main(i) / 16, ...q.map((c) => c / l)], 8 * i); } const h = this.h(i); this.phys[i] = h - Math.min(L, 0.35 * this.R); if (L > 0.02 || this.firm[i] < -0.1) this.soft[i] = 1; });
     for (const i of r.cells) if (!this.edge(i)) this.wake(i); this.ver++; return true;
   }
 
@@ -120,7 +120,7 @@ export class Ground {
     }
     const deep = d > 1e-12; if (deep) { const F = this.firm[i], G = F - d; for (const [k, a, b] of this.layers) { const t = Math.min(F, -a) - Math.max(G, -b); if (t > 0) { this.owe(i, k, t * this.S[k].swell * A); this.toil += t * A * this.S[k].cut * (1 + hardness * this.S[k].hard); } } this.firm[i] = G; this.hard[i] *= Math.max(0, 1 - d / 0.35); this.dent[i] = 0; }
     const back = deep ? (L > 0 ? 1 : Math.min(1, d / 0.12)) : l / Math.max(L, 1e-9); for (let k = 0; k < K; k++) { const q = hid[o + k] * back; if (q > 0) { hid[o + k] = back >= 1 ? 0 : hid[o + k] - q; this.owe(i, k, q * this.S[k].swell * A); } }   // (what packing had squeezed in comes out again)
-    this.crack[i] = 0; this.swell[i] = 0; this.tread[i] = 0; this.owed.add(i); this.under[i] = 1; this.sunk = true; this.wake(i); return 1;
+    this.crack[i] = 0; this.swell[i] = 0; this.tread[i] = 0; this.mark[i] = 0; this.owed.add(i); this.under[i] = 1; this.sunk = true; this.wake(i); return 1;
   }
   // firm ground ahead of the teeth lets go a piece at a time: between two breaks the top lifts and cracks, then everything from the teeth to a slope a bite further on comes off at once.
   // (What is loose on top runs down at every step, as it always has.) The lift is only drawn (swell, m): the dirt is counted the same
@@ -153,8 +153,9 @@ export class Ground {
       const lx = X * B.ex[0] + Z * B.ex[2], ly = X * B.ey[0] + Z * B.ey[2], lz = X * B.ez[0] + Z * B.ez[2]; let t0 = -9, t1 = 9, side = -1, out = false;
       for (let k = 0; k < m; k++) { const p = zone[k], q = zone[(k + 1) % m], ex = q[0] - p[0], ey = q[1] - p[1], num = ex * (ly - p[1]) - ey * (lx - p[0]), den = ex * B.ey[1] - ey * B.ex[1]; if (Math.abs(den) < 1e-9) { if (num < 0) { out = true; break; } continue; } const t = -num / den; if (den > 0) { if (t > t0) { t0 = t; side = k; } } else if (t < t1) t1 = t; }
       if (out || t0 >= t1 || side < 0) continue; if (Math.abs(lz + 0.5 * (t0 + t1) * B.ez[1]) > half + 0.02) continue; const y = B.P[1] + t0; if (h <= y) continue;
-      if (open[side]) this.take(i, y); else this.press(i, y - plate);
+      if (open[side]) this.take(i, y); else { if (h > y - plate && vh > 0.05) this.rub(i, v[0] / vh, v[2] / vh); this.press(i, y - plate); }
     }
+    if (vh > 0.05) this.score(T, v[0] / vh, v[2] / vh, B, S);
     // (a blade takes it in bites as thick as a lump, so there is room for the lumps where they were cut)
     // the ground fails ahead of the teeth, up a steep ragged slope to the top, as it does in front of a real bucket (clay steeply, gravel far back)
     if (vh > 0.05 && T[1] < this.heightAt(T[0], T[2]) + 0.1) { const e = [v[0] / vh, v[2] / vh], fw = B.ex[0] * e[0] + B.ex[2] * e[1], [f0, f1] = this.S[this.kindAt(Math.min(-1e-6, T[1]))].fail; if (Math.abs(fw) > 0.1 || B.ex[1] < -0.7) { const w = Math.ceil((wide ? Math.hypot(ahead, half) : ahead) / this.dx), c = this.at(T[0], T[2]), cx = c % this.n, cz = (c / this.n) | 0;
@@ -171,6 +172,18 @@ export class Ground {
       const g = 0.08 + 0.22 * this.rnd() - a, e = Math.max(-half + 0.1, Math.min(half - 0.1, c)) - c, j = this.at(this.wx(i) + g * B.ex[0] + e * B.ez[0], this.wz(i) + g * B.ex[2] + e * B.ez[2]); if (j !== i && !this.edge(j)) this.pass(i, j); }
   }
   pass(i, j) { this.up[j] = this.ow[j] > 1e-9 ? Math.max(this.up[j], this.h(j)) : this.h(j); this.ow[j] += this.ow[i]; this.ow[i] = 0; for (let k = 0; k < K; k++) { this.owk[j * K + k] += this.owk[i * K + k]; this.owk[i * K + k] = 0; } this.owed.delete(i); this.owed.add(j); }
+  // ---- tool marks, only drawn. One number a square: 0 none; 1 to 11520 tooth grooves, (way in whole degrees) x 64 + where across the way a tooth ran, in
+  // 64ths of the space between teeth; 20000 + way: rubbed smooth. What follows the point is how strong. They go when the square is dug or driven over; loose dirt on top only hides them
+  rub(i, ex, ez) { if (this.loose[i] > 0.02 || this.edge(i)) return; const s = (this.S[this.kindAt(this.firm[i] - 1e-4)].marks || [0, 0])[1]; if (!(s > 0)) return; const m = 20000 + (Math.round(Math.atan2(ez, ex) * 180 / Math.PI) + 360) % 180 + 0.9 * s; if (Math.abs(this.mark[i] - m) > 0.01) { this.mark[i] = m; this.ver++; } }
+  // the squares the teeth (or the blade's edge) have just run over, going along e
+  score(T, ex, ez, B, S) {
+    const { half, wide, teeth } = S, deg = (Math.round(Math.atan2(ez, ex) * 180 / Math.PI) + 360) % 180, a = deg * Math.PI / 180, px = -Math.sin(a), pz = Math.cos(a), al = px * B.ez[0] + pz * B.ez[2], w = Math.ceil((half + 0.1) / this.dx), c = this.at(T[0], T[2]), cx = c % this.n, cz = (c / this.n) | 0;
+    for (let b = -w; b <= w; b++) for (let q = -w; q <= w; q++) {
+      const gx = cx + q, gz = cz + b; if (gx < 2 || gz < 2 || gx > this.n - 3 || gz > this.n - 3) continue; const i = gz * this.n + gx, X = this.wx(i) - T[0], Z = this.wz(i) - T[2], s = X * ex + Z * ez, l = X * B.ez[0] + Z * B.ez[2]; if (s < -0.1 || s > 0.04 || Math.abs(l) > half || Math.abs(this.firm[i] - T[1] - l * B.ez[1]) > 0.06) continue;
+      if (wide) { this.rub(i, ex, ez); continue; } const k = (this.S[this.kindAt(this.firm[i] - 1e-4)].marks || [0, 0])[0]; if (!(k > 0) || !teeth || Math.abs(al) < 0.9) continue;
+      const u = ((T[0] + teeth.z0 * B.ez[0]) * px + (T[2] + teeth.z0 * B.ez[2]) * pz) / teeth.pitch, m = 1 + deg * 64 + Math.floor((u - Math.floor(u)) * 64) % 64 + 0.9 * k; if (Math.abs(this.mark[i] - m) > 0.01) { this.mark[i] = m; this.ver++; }
+    }
+  }
   // steel pushed into the ground where it has no mouth: some packs down, the rest has to go somewhere
   press(i, y) { let d = this.h(i) - y; if (d < 0.035) return; y += 0.035; d -= 0.035; const c = this.squash(i, Math.min(d, 0.02)); if (d > c + 0.004) { const p = this.dent[i]; this.take(i, y); this.dent[i] = p; } }
   // loose dirt under a belt: the high spots are pushed into the low ones beside them, so a lane comes out flat
@@ -183,7 +196,7 @@ export class Ground {
   tracks(pts, going, way) {
     for (const p of pts) {
       const i = this.at(p[0], p[1]); if (p[2] > this.h(i) + 0.06) continue; const L = this.loose[i], s = this.S[L > 0.01 ? this.main(i) : this.kindAt(this.firm[i])];
-      if (going) { if (this.tread[i] < 1) { this.tread[i] = Math.min(1, this.tread[i] + 0.25); this.ver++; } this.way[i] = way; if (L < 0.01 && s.hard > 0) this.hard[i] = Math.min(1, this.hard[i] + 0.003); }
+      if (going) { if (this.tread[i] < 1) { this.tread[i] = Math.min(1, this.tread[i] + 0.25); this.ver++; } this.way[i] = way; this.mark[i] = 0; if (L < 0.01 && s.hard > 0) this.hard[i] = Math.min(1, this.hard[i] + 0.003); }
       if (L > 0.01) {
         const k = this.main(i), j = this.at(p[3], p[4]), t = Math.min(0.0012, this.lk[i * K + k]); if (going && s.squeeze && L < 0.1 && t > 0 && j !== i && !this.edge(i) && !this.edge(j)) { this.loose[i] -= t; this.lk[i * K + k] -= t; this.lay(j, t, k); this.wake(i); } else { if (going) this.knead(i); this.squash(i, 0.0015); } continue; }   // (wet: squeezed out at the side, not packed)
       if (!going || s.sink <= this.dent[i] + 1e-4 || this.edge(i)) continue;
