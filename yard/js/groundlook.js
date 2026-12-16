@@ -2,9 +2,9 @@
 // top of every square of loose dirt the very lump that came to rest there, so there is no smooth skin over dug dirt and
 // nothing changes to the eye when a lump turns back into ground. Moving lumps and resting ones are drawn the same way.
 import * as THREE from 'three';
-import { loadSoils } from './dirtlook.js?b=3e6af9f221';
-import { KINDS } from './ground.js?b=3e6af9f221';
-import { GRASS } from './yardscene.js?b=3e6af9f221';
+import { loadSoils } from './dirtlook.js?b=e23765007b';
+import { KINDS } from './ground.js?b=e23765007b';
+import { GRASS } from './yardscene.js?b=e23765007b';
 
 // colours in the light (sRGB), soil by soil (soils.js): dug and loose, a fresh cut, the sun-dried top nobody has touched
 const C = { loose: [0x664d37, 0x83674a, 0xa39b8e, 0x3d3128, 0xb59a6c, 0xcfd6de], cut: [0x5c4632, 0x8f7352, 0x9a9182, 0x40342a, 0xa88c5e, 0xc3ccd6], dry: [0x857259, 0x9a8465, 0x958d80, 0x4c4034, 0xc2aa7e, 0xd6dce3] }, hue = (a) => a.map((c) => new THREE.Color(c));
@@ -60,7 +60,7 @@ class Lumps {
   sent(b, k) { b.clearUpdateRanges(); b.addUpdateRange(0, k); b.needsUpdate = true; }
 }
 
-export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = true, cap, mix }) {
+export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = true, cap, mix, mouth = null }) {
   const n = G.n, R = G.R, pic = () => { const d = new Float32Array(4 * n * n), t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return [d, t]; }, [data, tex] = pic(), [share, tex2] = pic(), lay = { value: [0, 1, 2, 3].map(() => new THREE.Vector2(0, 99)) };
   const soils = loadSoils(THREE, base, fine ? 8 : 4), U = { hT: { value: tex }, kT: { value: tex2 }, lay, pT: { value: null }, cT: { value: null }, sT: { value: stonePicture() }, wt: { value: 0 }, on: { value: 0 } }, cols = { cLoose: { value: hue(C.loose).slice(0, 4) }, cCut: { value: hue(C.cut).slice(0, 4) }, cDry: { value: hue(C.dry).slice(0, 4) } }; for (const k in KIND) cols['s_' + k] = { value: new THREE.Vector4() };
   // the picture of the ground has room for four soils at once: each yard gets its own four (slot: which one a soil has there, -1 none)
@@ -99,19 +99,37 @@ export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = 
   const move = new Lumps(scene, R, cap, mix, fine, false, U.wt), lie = new Lumps(scene, R, 24000, { value: 0 }, fine, true, U.wt); let ver = -1; const pick = new Int32Array(cap), ties = [];
   // under the moving lumps: the fines they travel in, as a rough skin about a lump deep, so a load is a mass of dirt with clods in it and not a heap
   // of separate pieces. Only where they fill the place down to the ground (a load in the air, or a thin scatter, has none)
+  // how high the fine dirt lies among the lumps, in lump radii from their tops: dug soil is mostly fines with clods in it, sand and snow nearly all fines, gravel none
+  const LIFT = G.S.map((s) => ({ topsoil: -0.3, clay: -0.3, 'wet dirt': -0.1, sand: 0.35, snow: 0.2 })[s.name] ?? null), load = mouth && bucketFines();
+  // the fines in the bucket: one rough skin across the load, seen through the mouth, in the bucket's own axes so it goes where the bucket goes
+  function bucketFines() {
+    const { E1, mu, out, ml, W2, inCav } = mouth, A = 26, Z = 26, t0 = -0.02, dt = (ml + 0.12) / (A - 1), dz = 2 * W2 / (Z - 1), N = A * Z, top = new Float32Array(N), deep = new Float32Array(N), kd = new Uint8Array(N), s1 = new Float32Array(N), pos = new Float32Array(3 * N), col = new Float32Array(3 * N), on = new Float32Array(N), id = [];
+    for (let b = 0; b < Z - 1; b++) for (let a = 0; a < A - 1; a++) { const i = b * A + a; id.push(i, i + A, i + 1, i + 1, i + A, i + A + 1); } const g = new THREE.BufferGeometry(), at = (k, d, s) => { const q = new THREE.BufferAttribute(d, s); q.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, q); return q; }, pa = at('position', pos, 3), ca = at('tone', col, 3), oa = at('on', on, 1); g.setIndex(id); at('normal', new Float32Array(3 * N), 3);
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.97, metalness: 0, side: THREE.DoubleSide }); m.onBeforeCompile = (s) => { s.vertexShader = 'attribute vec3 tone; attribute float on; varying vec3 vT, vL; varying float vO;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vT = tone; vL = position; vO = on;');
+      s.fragmentShader = 'varying vec3 vT, vL; varying float vO;\n' + NOISE + s.fragmentShader.replace('#include <color_fragment>', 'float gr = vn(vL * 60.0) * 0.5 + vn(vL * 170.0) * 0.5; if (vO < 0.35 + 0.3 * vn(vL * 45.0)) discard; diffuseColor.rgb = vT * (0.8 + 0.4 * gr);').replace('#include <normal_fragment_maps>', 'normal = knock(normal, vViewPosition, gr * 0.011 + vn(vL * 23.0) * 0.012);'); };
+    const me = new THREE.Mesh(g, m); me.frustumCulled = false; me.receiveShadow = true; me.matrixAutoUpdate = false; me.visible = false; scene.add(me); const HUE = hue(C.loose);
+    return (f, B, ends) => {   // f: where the lumps are, B: the bucket at that moment, ends: the bucket's axes as drawn [x, y, z, place]
+      top.fill(-9); deep.fill(0); let many = 0; for (let i = 0; i < G.cap; i++) if (G.on[i]) { const a = 8 * i, x = f[a] - B.P[0], y = f[a + 1] - B.P[1], z = f[a + 2] - B.P[2]; if (x * x + y * y + z * z > 4.5) continue; const lz = x * B.ez[0] + y * B.ez[1] + z * B.ez[2]; if (Math.abs(lz) > W2) continue; const lx = x * B.ex[0] + y * B.ex[1] + z * B.ex[2] - E1[0], ly = x * B.ey[0] + y * B.ey[1] + z * B.ey[2] - E1[1], s = lx * out[0] + ly * out[1], t = lx * mu[0] + ly * mu[1]; if (s > 0.6 || t < -0.02 || t > ml + 0.1 || (s < 0 && !inCav(lx + E1[0], ly + E1[1]))) continue;
+        many++; const ca1 = Math.round((t - t0) / dt), cb = Math.round((lz + W2) / dz); for (let b = cb - 1; b <= cb + 1; b++) for (let a1 = ca1 - 1; a1 <= ca1 + 1; a1++) { if (a1 < 0 || b < 0 || a1 >= A || b >= Z) continue; const q = b * A + a1; deep[q]++; if (s > top[q]) { top[q] = s; kd[q] = G.kind[i]; } } }
+      me.visible = many > 150; if (!me.visible) return;
+      for (let b = 0; b < Z; b++) for (let a = 0; a < A; a++) { const q = b * A + a; let v = 0, w = 0, d = 0; for (let y = -2; y < 3; y++) for (let x = -2; x < 3; x++) { const c = a + x, e = b + y; if (c < 0 || e < 0 || c >= A || e >= Z) continue; const o = e * A + c; if (top[o] < -8) continue; const k = 1 / (1 + x * x + y * y); v += k * top[o]; w += k; d += k * deep[o]; } s1[q] = w ? v / w : -9; on[q] = w > 4 && d / w > 4 && LIFT[kd[q]] !== null ? 1 : 0; }
+      const wt = G.wet - 1; for (let b = 0; b < Z; b++) for (let a = 0; a < A; a++) { const q = b * A + a, t = t0 + a * dt, s = s1[q] + (LIFT[kd[q]] || 0) * R, x = E1[0] + mu[0] * t + out[0] * s, y = E1[1] + mu[1] * t + out[1] * s; if (on[q] && s < -0.02 && !inCav(x, y)) on[q] = 0; pos[3 * q] = x; pos[3 * q + 1] = y; pos[3 * q + 2] = -W2 + b * dz; const tone = HUE[kd[q]]; const k = s < 0 ? Math.max(0.5, 1 + 0.9 * s) : 1, c = kd[q] === 5 ? 1 : wt > 0 ? 1 - 0.45 * wt : 1 - 0.14 * wt; col[3 * q] = tone.r * k * c; col[3 * q + 1] = tone.g * k * c; col[3 * q + 2] = tone.b * k * c; }
+      for (const q of [pa, ca, oa]) q.needsUpdate = true; g.computeVertexNormals(); me.matrix.makeBasis(...ends.slice(0, 3).map((v) => new THREE.Vector3(...v))); me.matrix.setPosition(...ends[3]); me.matrixWorldNeedsUpdate = true;
+    };
+  }
   const was = new Float32Array(8 * n * n), over = []; const cnt = new Uint16Array(n * n), kin = new Uint8Array(n * n), skin = () => {
     const had = over.length; for (const i of over) { const j = 4 * i; for (let c = 0; c < 4; c++) { data[j + c] = was[2 * j + c]; share[j + c] = was[2 * j + 4 + c]; } } over.length = 0; let a0 = n, a1 = 0, b0 = n, b1 = 0;
     cnt.fill(0); for (let i = 0; i < G.cap; i++) if (G.on[i]) { const o = G.at(G.f[8 * i], G.f[8 * i + 2]), a = o % n, b = (o - a) / n; cnt[o]++; kin[o] = G.kind[i]; if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
     const V = 4 / 3 * Math.PI * R ** 3 * 1.72 / (G.dx * G.dx); for (let b = Math.max(2, b0); b <= Math.min(n - 3, b1); b++) for (let a = Math.max(2, a0); a <= Math.min(n - 3, a1); a++) {
-      const i = b * n + a; let lo = 1e9, full = 0, tall = 0; for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const q = i + x + y * n, h = G.firm[q] + G.loose[q], top = Math.max(h, G.cover[q]); lo = Math.min(lo, top); full += cnt[q]; tall += top - h; }
-      const h = G.firm[i] + G.loose[i]; if (full < 5 || full * V < 0.5 * tall || lo < h + 0.4 * R) continue; const j = 4 * i; for (let c = 0; c < 4; c++) { was[2 * j + c] = data[j + c]; was[2 * j + 4 + c] = share[j + c]; share[j + c] = 0; } over.push(i); data[j] = lo + 0.45 * R; data[j + 1] = 0.5; data[j + 2] = data[j + 3] = 0; share[j + seat(kin[i])] = 1; }
+      const i = b * n + a; let lo = 1e9, full = 0, tall = 0, sum = 0; for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const q = i + x + y * n, h = G.firm[q] + G.loose[q], top = Math.max(h, G.cover[q]); lo = Math.min(lo, top); sum += top; full += cnt[q]; tall += top - h; }
+      const h = G.firm[i] + G.loose[i]; if (full < 5 || full * V < 0.5 * tall || lo < h + 0.4 * R) continue; const j = 4 * i; for (let c = 0; c < 4; c++) { was[2 * j + c] = data[j + c]; was[2 * j + 4 + c] = share[j + c]; share[j + c] = 0; } over.push(i); const up = LIFT[kin[i]]; data[j] = up === null ? lo + 0.45 * R : Math.min(lo + 2.4 * R, Math.max(lo + 0.45 * R, sum / 9 + up * R)); data[j + 1] = 0.5; data[j + 2] = data[j + 3] = 0; share[j + seat(kin[i])] = 1; }
     if (had || over.length) tex.needsUpdate = tex2.needsUpdate = true; };
   return {
-    ready: soils.ready, skin, over, data, move, lie, me, field, pick, n: 0,
+    load, ready: soils.ready, skin, over, data, move, lie, me, field, pick, n: 0,
     // the ground as it is now
     ground() {
       U.wt.value = G.wet - 1; if (ver === G.ver) return skin(); ver = G.ver; if (seated !== G.yard) { seated = G.yard; slot.fill(-1); for (const [k] of G.layers) seat(k); } const pow = G.S.map((_, k) => KIND.sand[k] > 0 || KIND.snow[k] > 0), some = KIND.sand.map((v) => (v ? 0.12 : 0.45)), bare = pow.map((p, k) => KIND.sand[k] > 0 && G.wet === 0), powdery = G.layers.some((l) => pow[l[0]]); lay.value.forEach((v, k) => { const l = G.layers[Math.min(k, G.layers.length - 1)]; v.set(slot[l[0]], k < G.layers.length ? l[2] : 99); }); const f = lie.a.array, q = lie.meta.array; let m = 0;
-      for (let i = 0; i < n * n; i++) { const L = G.loose[i], h = G.firm[i] + L, j = 4 * i; data[j] = h + G.swell[i] - Math.min(L, 0.75 * R); if (L > 0 && L < 2.5 * R && !G.edge(i)) { const by = (G.loose[i + 1] + G.loose[i - 1] + G.loose[i + n] + G.loose[i - n]) / 4; if (by < 0.8 * R) data[j] = G.firm[i] + (data[j] - G.firm[i]) * by / (0.8 * R); }   // (a crumb lying by itself sits on flat ground)
+      for (let i = 0; i < n * n; i++) { const L = G.loose[i], h = G.firm[i] + L, j = 4 * i; data[j] = h + G.swell[i] - Math.min(L, (L > 2 * R && LIFT[G.main(i)] !== null ? 0.25 : 0.75) * R); if (L > 0 && L < 2.5 * R && !G.edge(i)) { const by = (G.loose[i + 1] + G.loose[i - 1] + G.loose[i + n] + G.loose[i - n]) / 4; if (by < 0.8 * R) data[j] = G.firm[i] + (data[j] - G.firm[i]) * by / (0.8 * R); }   // (a crumb lying by itself sits on flat ground)
         data[j + 1] = L; data[j + 2] = G.crack[i] > 0 ? -G.crack[i] : G.firmness(i); if (L > 1e-6) { share[j] = share[j + 1] = share[j + 2] = share[j + 3] = 0; for (let k = 0; k < KINDS; k++) { const q = G.lk[i * KINDS + k]; if (q > 0) share[j + seat(k)] += q / L; } }
         let km = L > 0.01 ? G.main(i) : -1; const fine1 = km >= 0 && pow[km], toe = km < 0 && powdery && !G.edge(i) && [1, -1, n, -n].some((d) => G.loose[i + d] > 0.02 && Math.abs(G.firm[i + d] - G.firm[i]) < 0.06); if (fine1 || toe) { let v = 0, w = 0; if (!G.edge(i)) for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) { const q = i + a + b * n, d = G.h(q); if (Math.abs(d - h) < 0.3 && Math.abs(G.firm[q] - G.firm[i]) < 0.06 + 0.5 * Math.min(L, G.loose[q])) { const g = 1 / (1 + a * a + b * b); v += g * d; w += g; } } data[j] = w ? v / w : h; } data[j + 3] = G.tread[i] > 0 ? 1 + Math.floor((((G.way[i] % Math.PI) + Math.PI) % Math.PI) * 100) + G.tread[i] * 0.9 : 0;   // (sand lies as one smooth skin, not as lumps)
         if (G.faceOn[i] && L > 0.01 && m < lie.cap && !(fine1 && (bare[km] || G.rag[i] > some[km]))) { const a = 8 * i, b = 8 * m, c = 4 * m++; f.set(G.face.subarray(a, a + 8), b); f[b + 1] = h + (L < 1.2 * R ? Math.max(-0.15 * R, G.face[a + 1]) : G.face[a + 1]); q[c] = G.face[a + 3]; q[c + 1] = Math.round((G.face[a + 3] % 1) * 16); const hi = Math.max(0, (G.h(i + 1) + G.h(i - 1) + G.h(i + n) + G.h(i - n)) / 4 - h); q[c + 2] = Math.max(0.35, 1 - hi * 7) * (1 - 0.15 * G.tread[i]); } }
