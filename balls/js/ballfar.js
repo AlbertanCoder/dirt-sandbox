@@ -3,7 +3,7 @@
 // see); further off it is a photo of that same patch laid flat; and wherever the balls have been moved, they are drawn as they lie.
 // A small map with one dot per tile says which of these a tile is, so nothing is drawn twice and nothing is missing.
 import * as THREE from 'three';
-import { T, PER, LO, HI, SIDE, HALF, keyOf, tileOf, colourOf, turnOf } from './ballworld.js?b=6988b8e61a';
+import { PITS, T, PER, LO, HI, SIDE, HALF, keyOf, tileOf, colourOf, turnOf } from './ballworld.js?b=a90f2ae9c9';
 export const PAL = [0xe0352b, 0x2569d8, 0xf2bd1d, 0x2ba24c, 0xf07a1a].map((c) => new THREE.Color(c));
 // the photo is taken from straight above; from the side the same balls look this much darker (measured, dev/tune_far.mjs), least so with the sun behind you
 const GAIN = [0.71, 0.745, 0.62], SUNNY = 0.15;
@@ -16,13 +16,14 @@ const slant = (b, st, n, R, S, sx, sz, wrap, who, span = SPAN) => { const h = ne
       const dx = (p + 0.5) / g - x, dz = (q + 0.5) / g - z, B = -y + sx * dx + sz * dz, C = y * y + dx * dx + dz * dz - R * R, D = B * B - a * C; if (D <= 0) continue; const t = (-B + Math.sqrt(D)) / a, k = qq * S + pp; if (t > h[k]) { h[k] = t; if (id) id[k] = i; } } } return { h, id }; };
 export class Far {
   constructor(scene, ren, W, R, sunDir, lit) {
-    this.W = W; this.R = R; this.scene = scene; this.lit = lit; this.slope = [sunDir[0] / sunDir[1], sunDir[2] / sunDir[1]]; this.gain = { value: new THREE.Vector3(...GAIN) }; this.near = 24; this.reach = 85; this.band = 30; const bed = W.bed, n = bed.length / 3;
+    this.W = W; this.R = R; this.scene = scene; this.lit = lit; this.slope = [sunDir[0] / sunDir[1], sunDir[2] / sunDir[1]]; this.gain = { value: new THREE.Vector3(...GAIN) }; this.near = PITS ? 11 : 24; this.reach = PITS ? 60 : 85; this.band = PITS ? 1 : 30;  const bed = W.bed, n = bed.length / 3;
     // which balls of the patch can be seen at all: from above and from eight sides
     const seen = new Uint16Array(n), k1 = new Uint16Array(n); for (let d = -1; d < 8; d++) { const k = d < 0 ? 0 : 2.4, { id } = slant(bed, 3, n, R, 512, k * Math.cos(d * Math.PI / 4), k * Math.sin(d * Math.PI / 4), true, true); k1.fill(0); for (const i of id) if (i >= 0) k1[i]++; for (let i = 0; i < n; i++) seen[i] = Math.max(seen[i], k1[i]); }   // (how much of each, in dots: a whole ball is about 42)
     this.ball = [[12, 8, 1], [8, 6, 1.03], [5, 4, 1.07]].map(([a, b, s]) => new THREE.SphereGeometry(R * s, a, b)); this.top = [];
     this.geo = [3, 11].map((least, l) => { const top = []; for (let i = 0; i < n; i++) if (seen[i] >= least) top.push(i); this.top.push(top.length);
     const at = new Float32Array(3 * top.length), q = new Float32Array(4 * top.length), hue = new Uint8Array(top.length), tl = new Uint8Array(2 * top.length); top.forEach((i, j) => { at.set(bed.subarray(3 * i, 3 * i + 3), 3 * j); q.set(turnOf(i), 4 * j); hue[j] = colourOf(i); tl[2 * j] = Math.min(PER - 1, Math.floor(bed[3 * i] / T)); tl[2 * j + 1] = Math.min(PER - 1, Math.floor(bed[3 * i + 2] / T)); });
       return this.cloud(this.ball[l + 1], at, q, hue, tl); });
+    W.deep = Uint8Array.from(seen, (v) => (v < 5 ? 1 : 0));   // (the live ones nobody can see needn't be drawn either)
     // the map: one dot a tile. Red: hidden here (the live balls or the moved ones are drawn instead); green: drawn ball by ball
     this.dots = new Uint8Array(4 * SIDE * SIDE); this.map = new THREE.DataTexture(this.dots, SIDE, SIDE); this.map.magFilter = this.map.minFilter = THREE.NearestFilter; this.map.needsUpdate = true;
     const sun = this.sun = this.sunTex(bed, 3, n, 1024, 1.02, true); this.mat = this.paint(sun, 1.02, true); this.flat(ren, sun);
@@ -58,9 +59,11 @@ export class Far {
   catchUp(upTo) { for (const c of this.W.changes.splice(0)) { if (c[1]) this.late.push(c); else { this.late = this.late.filter((l) => l[0] !== c[0]); this.set(c[0], false); } } while (this.late.length && this.late[0][2] <= upTo) this.set(this.late.shift()[0], true); }
   set(t, live) { if (live) this.hid.add(t); else this.hid.delete(t); const k = this.W.kept.has(t); this.dot(t, live || k); if (k) this.dirty.add(this.chunkOf(t)); }
   // the moved balls of one chunk of ground (8 x 8 tiles), as they lie
-  build(id) { const a = Math.round(id / 1000), b = id - 1000 * a, old = this.chunks.get(id); if (old) { this.drop(old); this.chunks.delete(id); } const own = [], all = []; let n = 0;
-    for (let x = a * CH; x < (a + 1) * CH; x++) for (let z = b * CH; z < (b + 1) * CH; z++) { if (x < LO || z < LO || x > HI || z > HI) continue; const t = (x - LO) * SIDE + z - LO, k = this.W.kept.get(t), f = k || this.W.fresh(x, z), dx = (x - a * CH) * T, dz = (z - b * CH) * T, show = k && !this.hid.has(t); if (show) n += f.length / 8; for (let j = 0; j < f.length; j += 8) { all.push(f[j] + dx, f[j + 1], f[j + 2] + dz); if (show) own.push(f, j, dx, dz); } }
-    if (!n) return; const at = new Float32Array(3 * n), q = new Float32Array(4 * n), hue = new Uint8Array(n); for (let i = 0; i < n; i++) { const f = own[4 * i], j = own[4 * i + 1]; at[3 * i] = f[j] + own[4 * i + 2]; at[3 * i + 1] = f[j + 1]; at[3 * i + 2] = f[j + 2] + own[4 * i + 3]; q.set(f.subarray(j + 4, j + 8), 4 * i); hue[i] = f[j + 3]; }
+  build(id) { const a = Math.round(id / 1000), b = id - 1000 * a, old = this.chunks.get(id); if (old) { this.drop(old); this.chunks.delete(id); } let own = [], n = 0; const all = [];
+    for (let x = a * CH; x < (a + 1) * CH; x++) for (let z = b * CH; z < (b + 1) * CH; z++) { if (x < LO || z < LO || x > HI || z > HI) continue; const t = (x - LO) * SIDE + z - LO, k = this.W.kept.get(t), f = k || this.W.fresh(x, z), dx = (x - a * CH) * T, dz = (z - b * CH) * T, show = k && !this.hid.has(t); for (let j = 0; j < f.length; j += 8) { if (show) own.push([f, j, dx, dz, all.length / 3]); all.push(f[j] + dx, f[j + 1], f[j + 2] + dz); } } n = own.length;
+    if (!n) return; if (PITS) { const A = new Float32Array(all.length), see = new Uint16Array(all.length / 3); A.set(all); for (const [sx, sz] of [[0, 0], this.slope, [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) for (const i of slant(A, 3, see.length, this.R, 160, sx, sz, false, true, CSPAN).id) if (i >= 0) see[i]++;   // (only those anyone can see; at the edge of the square nothing stands in front, so those stay too)
+      const keep = own.filter((o) => see[o[4]] > 1); own = keep; n = own.length; if (!n) return; }
+    const at = new Float32Array(3 * n), q = new Float32Array(4 * n), hue = new Uint8Array(n); for (let i = 0; i < n; i++) { const [f, j, dx, dz] = own[i]; at[3 * i] = f[j] + dx; at[3 * i + 1] = f[j + 1]; at[3 * i + 2] = f[j + 2] + dz; q.set(f.subarray(j + 4, j + 8), 4 * i); hue[i] = f[j + 3]; }
     const sun = this.sunTex(all, 3, all.length / 3, 256, 3.06, false, CSPAN), mt = this.paint(sun, 3.06, false), m = new THREE.Mesh(this.cloud(this.ball[1], at, q, hue, new Uint8Array(2 * n), CSPAN), mt); mt.userData.sun = sun; m.position.set(a * CSPAN, 0, b * CSPAN); m.receiveShadow = true; this.group.add(m); this.chunks.set(id, m); }
   // each picture: which patches are drawn ball by ball from here, and which are the flat photo
   look(cam, upTo) { this.catchUp(upTo); let k = 0; for (const id of this.dirty) { const t = performance.now(); this.dirty.delete(id); this.build(id); this.took = Math.max(this.took || 0, performance.now() - t); k++; }

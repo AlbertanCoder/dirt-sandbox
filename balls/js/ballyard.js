@@ -4,31 +4,31 @@
 //   ?n=1 | 2 | 100 | 10000   ?manual=1 nothing moves until a check calls lab.step(levers)   ?nosteel=1 ?notruck=1 the balls don't feel the bucket / the truck (prove the checks)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=6988b8e61a';
-import { bucketProfile, SOIL } from './dirt.js?b=6988b8e61a';
-import { armFeel } from './armfeel.js?b=6988b8e61a';
-import { Controls } from './controls.js?b=6988b8e61a';
-import { ballGpu } from './ballgpu.js?b=6988b8e61a';
-import { centreOfMass, MASS } from './footing.js?b=6988b8e61a';
-import { makeMachine } from './machinedraw.js?b=6988b8e61a';
-import { makeTruck } from './truckdraw.js?b=6988b8e61a';
-import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=6988b8e61a';
-import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=6988b8e61a';
-import { World, HALF } from './ballworld.js?b=6988b8e61a';
-import { Far, PAL } from './ballfar.js?b=6988b8e61a';
+import { rigFromGltf, Excavator } from './excavator.js?b=a90f2ae9c9';
+import { bucketProfile, SOIL } from './dirt.js?b=a90f2ae9c9';
+import { armFeel } from './armfeel.js?b=a90f2ae9c9';
+import { Controls } from './controls.js?b=a90f2ae9c9';
+import { ballGpu } from './ballgpu.js?b=a90f2ae9c9';
+import { centreOfMass, MASS } from './footing.js?b=a90f2ae9c9';
+import { makeMachine } from './machinedraw.js?b=a90f2ae9c9';
+import { makeTruck } from './truckdraw.js?b=a90f2ae9c9';
+import { Truck, TIPMASS, TRUCKHOOK } from './truck.js?b=a90f2ae9c9';
+import { truckParts, truckNow, partPoses, inTruck } from './solids.js?b=a90f2ae9c9';
+import { World, HALF, PITS } from './ballworld.js?b=a90f2ae9c9';
+import { Far, PAL } from './ballfar.js?b=a90f2ae9c9';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60, YARD = 250;
-const L = window.lab = { ready: false, error: null };
+const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };   // (how long each part of opening took, ms from the start)
 // the stages: how many, and how big (the radius, m). The first two are big enough to watch, and two fit side by side in the bucket (0.91 m inside); from 100 up they get small
 const STAGES = { 1: 0.2, 2: 0.2, 100: 0.1, 10000: 0.04, 40000: 0.1 };   // (40000: no pit, a fenced field 22 m square, knee-deep in balls that sleep until something touches them)
 try { await main(); } catch (e) { L.error = String(e && e.stack || e); $('info').textContent = /no graphics/.test(L.error) ? 'This page needs a newer browser: use Chrome or Edge on a computer, or Safari on iOS 26.' : 'error: ' + L.error; }
 
 async function main() {
   const A = '../assets/', J = async (f) => (await fetch(A + f)).json(), latest = await J('LATEST.json'), bytes = (f) => fetch(A + f).then((r) => r.arrayBuffer());
-  const [rigJ, data, coll, glb, glbT] = await Promise.all([J(latest.rig), J(latest.data), J(latest.collision), bytes(latest.excavator), bytes(latest.rocktruck)]);
-  const head = (b) => JSON.parse(new TextDecoder().decode(new Uint8Array(b, 20, new DataView(b).getUint32(12, true)))), gltf = head(glb), gltfT = head(glbT);
+  const [rigJ, data, coll, glb, glbT] = await Promise.all([J(latest.rig), J(latest.data), J(latest.collision), bytes(latest.excavator), PITS ? null : bytes(latest.rocktruck)]);   // (no truck in the pit: a third less to fetch)
+  lap('files'); const head = (b) => JSON.parse(new TextDecoder().decode(new Uint8Array(b, 20, new DataView(b).getUint32(12, true)))), gltf = head(glb), gltfT = glbT && head(glbT);
   // ?n=yard: the whole half kilometre full, 21 million balls; the 40,000 places on the graphics chip hold the ones round the machine (ballworld.js)
-  const WORLD = Q.get('n') === 'yard', N = L.N = WORLD ? 40000 : STAGES[num('n', 1)] ? num('n', 1) : 1, R = STAGES[N], FIELD = N === 40000, FH = WORLD ? HALF + R : 11, FENCE = WORLD ? 1.4 : 1, NEAR = 5.5, BUCKET = 4.5, KG = 2600 * 4 / 3 * Math.PI * R ** 3;   // (as heavy as stone its size)
+  const WORLD = PITS || Q.get('n') === 'yard', N = L.N = WORLD ? 40000 : STAGES[num('n', 1)] ? num('n', 1) : 1, R = STAGES[N], FIELD = N === 40000, FH = WORLD ? HALF + R : 11, FENCE = WORLD ? 1.4 : 1, NEAR = num('near', PITS ? 4.5 : 5.5), BUCKET = num('nearb', PITS ? 3.5 : 4.5), EDGE = PITS ? 1.8 : 2.5, KG = 2600 * 4 / 3 * Math.PI * R ** 3;   // (as heavy as stone its size)
 
   // ---- the bucket's steel in its own frame: the curved shell as flat plates, two sides, the teeth
   const prof = bucketProfile(data.bucket_interior), W2 = prof.width / 2, PLATE = 0.04, inner = prof.inner, shell = [], line = [];
@@ -56,7 +56,7 @@ async function main() {
   const PIT = { x0: 3.7, x1: 7.5, y0: FIELD ? 0 : -0.65, zh: 1.0 }, START = { x: 7.0, y: FIELD ? 1.6 : 0.9, curl: -20 };
   let ex, feel, truck, zc = 0, MT = [0, 0, 0, 0], B0 = null, sent = null, G = null, newest = null, K0 = null, F = [0, 0, 0, 0], auto = null;
   let W = null, far = null, stepNo = 0, rk = 0; const ring = []; const run = [0, 0], O = () => (WORLD ? (W ? [W.o[0], 0, W.o[1]] : [0, 0, 0]) : FIELD ? [0, 0, 0] : [(PIT.x0 + PIT.x1) / 2, 0, zc]);
-  const TP = truckParts(coll.shapes, gltfT), posesOf = (T) => partPoses(T, TP.pivot, TP.hinge, O());
+  const TP = gltfT ? truckParts(coll.shapes, gltfT) : { parts: [], pivot: [0, 0, 0], hinge: [0, 0, 0] }, posesOf = (T) => partPoses(T, TP.pivot, TP.hinge, O());
   const balls = { n: 0, p: null, q: null, sp: null, loc: null }, C = { crossed: 0, inB: 0, inT: 0, inPit: 0, awake: 0, fast: 0, now: 0, over: 0, push: 0, lift: [0, 0], raw: [0, 0, 0, 0] };
 
   // ---- where things are. The arm is worked out as the machine sees it (heading 0, standing at 0), then turned and moved to where it stands
@@ -105,17 +105,17 @@ async function main() {
   const arrays = (n) => { balls.n = n; balls.p = new Float32Array(3 * n); balls.q = new Float32Array(4 * n); balls.sp = new Float32Array(n); balls.loc = new Float32Array(3 * n).fill(NaN); };
   const engine = async () => {
     const teeth = shell.filter((q) => q.kind === 'tooth'), all = shell.flatMap((q) => q.q);
-    const g = await ballGpu({ cap: Math.max(Math.ceil(num('cap', 64)), N), R, kg: KG, HZ, SUB: 64, stiff: num('stiff', N <= 2 ? 0.15 : 1), mu: [0.45, 0.4, 0.52], bounce: num('e', 0.3), crush: num('crush', FIELD ? 0.6 : 0), tracks: FIELD ? { ...TRK, belly: { box: [[-1, 0.37], [1, 0.37], [1, 1.02], [-1, 1.02]], z: 0.9 } } : TRK, world: WORLD ? { near: NEAR, bucket: BUCKET } : null, nap: FIELD && Q.get('nap') !== '0' ? { wake: num('wake', 0.06), push: num('push', 30), rest: num('rest', 0.05), after: 0.4 } : null, fence: FIELD ? FENCE : 0, grid: FIELD ? [128, 16, 128] : undefined, give: 1.65e7, floor: 1.5e6, yields: 6e4, roll: 0.3, shut: true,
+    const g = await ballGpu({ cap: PITS ? num('cap', 24000) : Math.max(Math.ceil(num('cap', 64)), N), R, kg: KG, HZ, SUB: num('sub', PITS ? 20 : 64), every: num('every', PITS ? 10 : 8), stiff: num('stiff', PITS ? 0.1 : N <= 2 ? 0.15 : 1), mu: [0.45, 0.4, 0.52], bounce: num('e', 0.3), crush: num('crush', FIELD ? 0.6 : 0), tracks: FIELD ? { ...TRK, belly: { box: [[-1, 0.37], [1, 0.37], [1, 1.02], [-1, 1.02]], z: 0.9 } } : TRK, world: WORLD ? { near: NEAR, bucket: BUCKET } : null, nap: FIELD && Q.get('nap') !== '0' ? { wake: num('wake', 0.06), push: num('push', 30), rest: num('rest', 0.05), after: 0.4 } : null, fence: FIELD ? FENCE : 0, grid: PITS ? [128, 8, 128] : FIELD ? [128, 16, 128] : undefined, give: 1.65e7, floor: 1.5e6, yields: 6e4, roll: 0.3, shut: true,
       parts: FIELD || Q.get('notruck') === '1' ? null : TP.parts, pit: FIELD ? { hx: FH, hz: FH, y0: 0 } : { hx: (PIT.x1 - PIT.x0) / 2, hz: PIT.zh, y0: PIT.y0 }, feelers, org: O().map((v) => -v),
       shape: { shell: shell.filter((q) => q.kind === 'shell').map((q) => q.q), hull: hull(line), tooth: teeth[0].q, teethZ: teeth.map((t) => [t.z0, t.z1]), zi: W2, zo: W2 + PLATE, cen: [cen[0], cen[1], 0], bound: Q.get('nosteel') === '1' ? -R : Math.max(...all.map((p) => Math.hypot(p[0] - cen[0], p[1] - cen[1], W2 + PLATE))) } });
-    if (!g) throw new Error('no graphics chip for it'); return g;
+    if (!g) throw new Error('no graphics chip for it'); lap('engine'); return g;
   };
   // the big yard: the machine starts set down on the balls; what is round it is loaded first. A start over brings the start back, holes and heaps gone
-  const spots = () => { const p = at(B0, 0, -0.5, 0); return [[ex.pos[0], ex.pos[2], NEAR + 2.5], [p[0], p[2], BUCKET + 2.5]]; };
+  const spots = () => { const p = at(B0, 0, -0.5, 0); return [[ex.pos[0], ex.pos[2], NEAR + EDGE], [p[0], p[2], BUCKET + EDGE]]; };
   const resetWorld = async () => {
     const first = !W; if (first) { W = L.W = new World(Float32Array.from(await (await fetch('bed.json')).json(), (v) => v / 1e4), G.cap, G); if (balls.n !== G.cap) arrays(G.cap); for (let i = 0; i < 8; i++) ring.push(new Float32Array(8 * G.cap)); }
     const M0 = K0 ? K0.M.slice() : [0.85, 0, 0, 0]; W.clear(M0); if (far) far.clear(); stepNo = 0; balls.loc.fill(NaN); sent = pose(); MT = M0; B0 = lean(sent, MT); W.roam(spots(), 1);
-    if (first) { for (let i = 0; i < 420; i++) { await stepRaw({}); if (i > 150 && C.away === 0) break; } W.begin(); K0 = { M: MT.slice() }; for (const t of W.moved) if (!W.first.some((f) => f[0] === t)) W.moved.delete(t); } else read(W.f);
+    if (first) { for (let i = 0; i < 420; i++) { await stepRaw({}); if (i > (PITS ? 100 : 150) && C.away === 0) break; } W.begin(); K0 = { M: MT.slice() }; for (const t of W.moved) if (!W.first.some((f) => f[0] === t)) W.moved.delete(t); } else read(W.f);
     newest = { f: snap(), B: sent, M: MT, o: W.o, ver: W.ver }; Object.assign(C, { fast: 0, crossed: 0, over: 0, short: 0 }); B0 = lean(sent, MT); mesh();
   };
   const snap = () => { const f = ring[rk++ & 7]; f.set(W.f); return f; };
@@ -175,7 +175,7 @@ async function main() {
     const on = sent.T.on; if (!FIELD) roll(); if (WORLD) {
       const k = L.steps = ++stepNo, d = W.follow(ex.pos[0], ex.pos[2]); if (d) sent = { ...sent, o: O(), at: { ...sent.at, x: sent.at.x + d[0], z: sent.at.z + d[1] } }; const A = sent, B = arm(lv); sent = B; W.roam(spots(), k); const o0 = W.o, r = await G.step(A, B); W.merge(r, k, o0); MT = r.M; C.short += r.short; C.over += r.full[0] + r.full[1]; if (W.full) C.over++; B0 = lean(sent, MT); read(W.f);
       const m = newest = { f: snap(), B, M: r.M, o: W.o, ver: W.ver }; C.raw = r.F; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); return m; }
-    const A = sent, B = arm(lv); if (on !== B.T.on) A.truck = B.truck; sent = B; const r = await G.step(A, B), m = { f: r.f, B, M: r.M }; MT = r.M; newest = m;
+    L.steps = ++stepNo; const A = sent, B = arm(lv); if (on !== B.T.on) A.truck = B.truck; sent = B; const r = await G.step(A, B), m = { f: r.f, B, M: r.M }; MT = r.M; newest = m;
     if (r.full[0] || r.full[1]) C.over += r.full[0] + r.full[1]; if (B === sent) B0 = lean(B, MT); read(r.f); C.raw = r.F; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); C.lift = [1, -1].map((e) => Math.max(0, MT[0] + Math.sin(MT[1]) * (e > 0 ? 1.707 : -1.731))); return m;
   };
 
@@ -215,9 +215,10 @@ async function main() {
   };
 
   // ---- drawing
-  const canvas = $('c'), ren = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); ren.shadowMap.enabled = true; ren.toneMapping = THREE.ACESFilmicToneMapping;
+  lap('setup');
+  const canvas = $('c'), ren = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true }); let crisp = Math.min(PITS ? 1.5 : 2, devicePixelRatio || 1); ren.setPixelRatio(crisp); ren.shadowMap.enabled = true; ren.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0xcfdde8); scene.fog = new THREE.Fog(0xcfdde8, 120, 420); const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 700), orb = new OrbitControls(cam, canvas); orb.maxPolarAngle = 1.52; orb.maxDistance = 120;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f96, 0.35)); const sun = new THREE.DirectionalLight(0xffffff, 2.3); sun.castShadow = true; sun.shadow.mapSize.set(3072, 3072); Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; scene.add(sun, sun.target);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f96, 0.35)); const sun = new THREE.DirectionalLight(0xffffff, 2.3); sun.castShadow = true; sun.shadow.mapSize.set(PITS ? 2048 : 3072, PITS ? 2048 : 3072); Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60 }); sun.shadow.normalBias = 0.03; scene.add(sun, sun.target);
   {   // sky light: bare steel is black without something to mirror
     const sky = new THREE.Scene(), d = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 d; void main() { d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'varying vec3 d; void main() { vec3 c = d.y > 0.0 ? mix(vec3(0.95, 0.97, 1.0), vec3(0.42, 0.6, 0.88), pow(d.y, 0.6)) : vec3(0.42, 0.44, 0.42); gl_FragColor = vec4(c * 1.1, 1.0); }' })); sky.add(d);
@@ -226,7 +227,7 @@ async function main() {
   const steel = new THREE.MeshStandardMaterial({ color: 0xd9a12b, roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide }), glass = new THREE.MeshStandardMaterial({ color: 0xd9a12b, roughness: 0.4, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }), dark = new THREE.MeshStandardMaterial({ color: 0x3a4148, roughness: 0.7 });
   const bucketG = new THREE.Group(), sideP = []; bucketG.matrixAutoUpdate = false; scene.add(bucketG);
   for (const s of shell) { const g = new THREE.ExtrudeGeometry(new THREE.Shape(s.q.map((p) => new THREE.Vector2(p[0], p[1]))), { depth: s.z1 - s.z0, bevelEnabled: false }); g.translate(0, 0, s.z0); const m = new THREE.Mesh(g, s.kind === 'tooth' ? dark : steel); m.castShadow = m.receiveShadow = true; if (s.kind === 'near' || s.kind === 'far') sideP.push(m); bucketG.add(m); }
-  const rigM = await makeMachine(glb, rigJ, new Excavator(rigFromGltf(gltf, rigJ, data))), truckM = await makeTruck(glbT, rigJ); scene.add(rigM.root, truckM.root);
+  const rigM = await makeMachine(glb, rigJ, new Excavator(rigFromGltf(gltf, rigJ, data))), truckM = glbT ? await makeTruck(glbT, rigJ) : { pose() {} }; scene.add(rigM.root); if (glbT) scene.add(truckM.root);
   const see = (on) => { for (const m of sideP) { m.material = on ? glass : steel; m.castShadow = !on; } bucketG.visible = on; rigM.bucketMesh.visible = !on; $('bSee').classList.toggle('on', on); L.seeing = on; };
   // the yard: one flat slab half a kilometre each way, a line every 5 m and a bold one every 50, with the pit cut into it
   const yardG = new THREE.Group(); scene.add(yardG);
@@ -235,7 +236,7 @@ async function main() {
     m.onBeforeCompile = (s) => {
       s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz;');
       s.fragmentShader = 'varying vec3 vW; float ln(vec2 p, float st, float w) { vec2 d = abs(fract(p / st + 0.5) - 0.5) * st, a = fwidth(p) * 0.8 + 1e-4; vec2 k = (1.0 - smoothstep(vec2(w) - a, vec2(w) + a, d)) * clamp(w / a, 0.0, 1.0); return max(k.x, k.y); }\n'
-        + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.18, 0.19), 0.55 * ln(vW.xz + 2.5, 5.0, 0.02)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.6, 0.08), 0.9 * ln(vW.xz + 25.0, 50.0, 0.12));' + (WORLD ? ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.12, 0.09), smoothstep(16.0, 30.0, distance(cameraPosition, vW)));' : ''));   // (far off, a sliver of bare slab between the balls must not shine)
+        + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.18, 0.19), 0.55 * ln(vW.xz + 2.5, 5.0, 0.02)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.6, 0.08), 0.9 * ln(vW.xz + 25.0, 50.0, 0.12));' + (WORLD && !PITS ? ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.12, 0.09), smoothstep(16.0, 30.0, distance(cameraPosition, vW)));' : ''));   // (far off, a sliver of bare slab between the balls must not shine)
     }; return m;
   };
   const buildYard = () => {
@@ -246,16 +247,17 @@ async function main() {
     if (WORLD) { } else if (FIELD) for (const s of [-1, 1]) { bx(-FH - 0.12, FH + 0.12, 0, 1, s > 0 ? FH : -FH - 0.12, s > 0 ? FH + 0.12 : -FH, yel); bx(s > 0 ? FH : -FH - 0.12, s > 0 ? FH + 0.12 : -FH, 0, 1, -FH, FH, yel); }
     else { bx(PIT.x0 - e, PIT.x1 + e, PIT.y0 - e, PIT.y0, z0 - e, z1 + e, wall); bx(PIT.x0 - e, PIT.x0, PIT.y0, -0.004, z0 - e, z1 + e, wall); bx(PIT.x1, PIT.x1 + e, PIT.y0, -0.004, z0 - e, z1 + e, wall); bx(PIT.x0, PIT.x1, PIT.y0, -0.004, z0 - e, z0, wall); bx(PIT.x0, PIT.x1, PIT.y0, -0.004, z1, z1 + e, wall);
     for (const r of [[PIT.x0 - 0.12, PIT.x0, z0 - 0.12, z1 + 0.12], [PIT.x1, PIT.x1 + 0.12, z0 - 0.12, z1 + 0.12], [PIT.x0, PIT.x1, z0 - 0.12, z0], [PIT.x0, PIT.x1, z1, z1 + 0.12]]) bx(r[0], r[1], -0.002, 0.004, r[2], r[3], yel); }
-    if (WORLD) for (const s of [-1, 1]) { const a = s > 0 ? FH : -FH - 0.12, b = a + 0.12; bx(-FH - 0.12, FH + 0.12, 0, FENCE, a, b, red); bx(a, b, 0, FENCE, -FH, FH, red); }   // (the balls nearest the edge just touch it)
+    if (PITS) for (const s of [-1, 1]) { bx(-YARD, YARD, 0, 1, s * YARD - 0.2, s * YARD + 0.2, red); bx(s * YARD - 0.2, s * YARD + 0.2, 0, 1, -YARD, YARD, red); }
+    if (WORLD) for (const s of [-1, 1]) { const a = s > 0 ? FH : -FH - 0.12, b = a + 0.12; bx(-FH - 0.12, FH + 0.12, 0, FENCE, a, b, PITS ? yel : red); bx(a, b, 0, FENCE, -FH, FH, PITS ? yel : red); }   // (the balls nearest the edge just touch it)
     else for (const s of [-1, 1]) { bx(-YARD, YARD, 0, 1, s * YARD - 0.2, s * YARD + 0.2, red); bx(s * YARD - 0.2, s * YARD + 0.2, 0, 1, -YARD, YARD, red); }
   };
   // the balls off the graphics chip's own lists, two moments of them with the picture a share of the way between
   const GL = { mix: { value: 1 }, lit: { value: 0 }, a: null, b: null }, shown = { a: null, b: null }; let bm = null;
   function mesh() {
     if (!yardG.children.length) buildYard(); if (bm) { scene.remove(bm); bm.free(); } if (WORLD && !far) { far = L.far = new Far(scene, ren, W, R, [-8, 24, 14], GL.lit); far.clear(); far.warm(ren, cam); }
-    const n = balls.n, g = new THREE.InstancedBufferGeometry(), s = new THREE.SphereGeometry(WORLD ? R * 1.015 : R, WORLD ? 10 : N > 100 ? 12 : 36, WORLD ? 7 : N > 100 ? 8 : 24); g.index = s.index; g.attributes.position = s.attributes.position; g.attributes.normal = s.attributes.normal; g.instanceCount = n;
+    const n = balls.n, g = new THREE.InstancedBufferGeometry(), s = new THREE.SphereGeometry(PITS ? R * 1.03 : WORLD ? R * 1.015 : R, PITS ? 8 : WORLD ? 10 : N > 100 ? 12 : 36, PITS ? 6 : WORLD ? 7 : N > 100 ? 8 : 24); g.index = s.index; g.attributes.position = s.attributes.position; g.attributes.normal = s.attributes.normal; g.instanceCount = n;
     for (const w of ['a', 'b']) { const ib = GL[w] = new THREE.InstancedInterleavedBuffer(new Float32Array(8 * n), 8); ib.setUsage(THREE.DynamicDrawUsage); g.setAttribute(w + 'P', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute(w + 'Q', new THREE.InterleavedBufferAttribute(ib, 4, 4)); }
-    const hue = WORLD ? W.col : new Uint8Array(n); if (!WORLD) { let sd = 5; for (let i = 0; i < n; i++) { sd = (sd * 16807) % 2147483647; hue[i] = n <= 2 ? i : sd % 5; } } g.setAttribute('hue', GL.hue = new THREE.InstancedBufferAttribute(hue, 1));
+    const hue = new Uint8Array(n); if (!WORLD) { let sd = 5; for (let i = 0; i < n; i++) { sd = (sd * 16807) % 2147483647; hue[i] = n <= 2 ? i : sd % 5; } } g.setAttribute('hue', GL.hue = new THREE.InstancedBufferAttribute(hue, 1));
     const hd = 'attribute vec4 aP, aQ, bP, bQ; attribute float hue; uniform vec3 pal[5]; uniform float mixAB, lit; varying vec3 vTint, vIn; vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }\n', qq = `vec4 qAB = normalize(mix(aQ, dot(aQ, bQ) < 0.0 ? -bQ : bQ, mixAB)); vec3 tint = pal[int(hue + 0.5)]; vTint = (mixAB > 0.5 ? bP.w : aP.w) < 0.0 ? mix(tint, vec3(0.30, 0.33, 0.36), lit) : tint; vIn = position / ${R.toFixed(4)};\n`;
     const patch = (m, depth) => {
       m.onBeforeCompile = (sh) => {
@@ -263,10 +265,13 @@ async function main() {
         if (!depth) sh.fragmentShader = 'varying vec3 vTint, vIn;\n' + sh.fragmentShader.replace('#include <color_fragment>', '{ float s = vIn.y + 0.35 * sin(3.0 * vIn.x + 2.0 * vIn.z); diffuseColor.rgb = mix(vTint, vec3(0.93), 0.75 * (1.0 - smoothstep(0.10, 0.16, abs(s)))); }');
       }; return m;
     };
-    const mt = patch(new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0 })), me = bm = new THREE.Mesh(g, mt); me.customDepthMaterial = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), true); me.position.set(...O()); me.free = () => { g.dispose(); mt.dispose(); me.customDepthMaterial.dispose(); }; me.frustumCulled = false; me.castShadow = me.receiveShadow = true; scene.add(me); shown.a = shown.b = null;
+    const mt = patch(new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0 })), me = bm = new THREE.Mesh(g, mt); me.customDepthMaterial = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), true); me.position.set(...O()); me.free = () => { g.dispose(); mt.dispose(); me.customDepthMaterial.dispose(); }; if (PITS) { const lo = new THREE.SphereGeometry(R * 1.05, 5, 4), g2 = new THREE.InstancedBufferGeometry(); g2.index = lo.index; for (const k of ['position', 'normal']) g2.setAttribute(k, lo.attributes[k]); for (const k of ['aP', 'aQ', 'bP', 'bQ', 'hue']) g2.setAttribute(k, g.attributes[k]); const sh = GL.shade = new THREE.Mesh(g2, mt); sh.customDepthMaterial = me.customDepthMaterial; sh.castShadow = true; sh.frustumCulled = false; sh.onBeforeShadow = () => { g2.instanceCount = GL.count; }; sh.onAfterShadow = () => { g2.instanceCount = 0; }; sh.onBeforeRender = () => { g2.instanceCount = 0; }; me.add(sh); }   // (the shadows are thrown by rougher balls, drawn into the shadow only)
+    me.frustumCulled = false; me.castShadow = me.receiveShadow = true; scene.add(me); shown.a = shown.b = null;
   }
-  let drawO = null, hueV = -1;
-  const load = (m0, m1) => { if (WORLD) { if (drawO !== m1.o) { drawO = m1.o; shown.a = shown.b = null; bm.position.set(drawO[0], 0, drawO[1]); } if (hueV !== m1.ver) { hueV = m1.ver; GL.hue.needsUpdate = true; } } const has = (m) => (shown.a === m ? 'a' : shown.b === m ? 'b' : null), put = (w, m) => { const b = GL[w].array; b.set(m.f.subarray(0, 8 * balls.n)); if (m.o && m.o !== drawO) { const dx = m.o[0] - drawO[0], dz = m.o[1] - drawO[1]; for (let i = 0; i < b.length; i += 8) { b[i] += dx; b[i + 2] += dz; } } GL[w].needsUpdate = true; shown[w] = m; }; let w0 = has(m0); if (!w0) { w0 = has(m1) === 'a' ? 'b' : 'a'; put(w0, m0); } if (m1 !== m0 && !has(m1)) put(w0 === 'a' ? 'b' : 'a', m1); return w0; };
+  let drawO = null, hueV = -1, pick = new Int32Array(0), picked = 0;
+  // the big yard: only the balls anyone can see go to the picture, the same ones in both moments
+  const choose = () => { const on = W.on, hid = W.hid, h = GL.hue.array; if (pick.length !== W.cap) pick = new Int32Array(W.cap); picked = 0; for (let i = 0; i < W.cap; i++) if (on[i] && !hid[i]) { h[picked] = W.col[i]; pick[picked++] = i; } GL.count = bm.geometry.instanceCount = picked; GL.hue.needsUpdate = true; shown.a = shown.b = null; };
+  const load = (m0, m1) => { if (WORLD) { if (drawO !== m1.o) { drawO = m1.o; shown.a = shown.b = null; bm.position.set(drawO[0], 0, drawO[1]); } if (W.bare() || hueV !== W.ver || GL.count === undefined || GL.mesh !== bm) { hueV = W.ver; GL.mesh = bm; choose(); } } const has = (m) => (shown.a === m ? 'a' : shown.b === m ? 'b' : null), put = (w, m) => { const b = GL[w].array, f = m.f; if (WORLD) { const dx = m.o[0] - drawO[0], dz = m.o[1] - drawO[1]; for (let k = 0, j = 0; k < picked; k++, j += 8) { const i = 8 * pick[k]; b[j] = f[i] + dx; b[j + 1] = f[i + 1]; b[j + 2] = f[i + 2] + dz; b[j + 3] = f[i + 3]; b[j + 4] = f[i + 4]; b[j + 5] = f[i + 5]; b[j + 6] = f[i + 6]; b[j + 7] = f[i + 7]; } GL[w].clearUpdateRanges(); GL[w].addUpdateRange(0, 8 * picked); } else b.set(f.subarray(0, 8 * balls.n)); GL[w].needsUpdate = true; shown[w] = m; }; let w0 = has(m0); if (!w0) { w0 = has(m1) === 'a' ? 'b' : 'a'; put(w0, m0); } if (m1 !== m0 && !has(m1)) put(w0 === 'a' ? 'b' : 'a', m1); return w0; };
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (canvas._w !== w || canvas._h !== h) { canvas._w = w; canvas._h = h; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } };
   // the view goes along with the machine as it drives
   let seen = [0, 0]; const frame = (x, y, z, cx, cy, cz) => { orb.target.set(x, y, z); cam.position.set(cx, cy, cz); orb.update(); };
@@ -281,15 +286,16 @@ async function main() {
   };
   const SAYS = { waiting: 'waiting down the road. H calls it in', coming: 'on its way', backing: 'backing up. H stops it', stopping: 'stopping', loading: 'ready to load. H sends it off', toYard: 'taking the load to the dump', backIn: 'backing in to dump', tipping: 'tipping out', lowering: 'box coming down', dumped: 'empty', fromYard: 'coming back', yardFull: 'the dump is full' };
   const big = (n) => n.toLocaleString('en-CA'), kilos = (n) => (n ? ` (${big(Math.round(n * KG))} kg)` : '');
-  const tell = () => { const t = truck; if (WORLD) { $('info').textContent = `Balls in the yard: ${big(W.whole)}\nAwake: ${big(C.awake)}\nAsleep: ${big(W.whole - C.awake)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}`; return; } if (FIELD) { $('info').textContent = `Balls: ${big(balls.n)}, ${(2 * R * 100).toFixed(0)} cm across, ${Math.round(KG)} kg each\nAwake: ${big(C.awake)}\nAsleep: ${big(balls.n - C.awake)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}`; return; } $('info').textContent = `Balls: ${big(balls.n)}, ${(2 * R * 100).toFixed(0)} cm across, ${KG < 10 ? KG.toFixed(1) : Math.round(KG)} kg each\nIn the pit: ${big(C.inPit)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}\nIn the truck: ${big(C.inT)}${kilos(C.inT)}\nTruck: ${SAYS[t.state] || t.state}${t.msgT > 0 && t.msg ? `\n${t.msg}` : ''}`; };
+  const tell = () => { const t = truck; if (WORLD) { $('info').textContent = `Balls in the ${PITS ? 'pit' : 'yard'}: ${big(W.whole)}\nAwake: ${big(C.awake)}\nAsleep: ${big(W.whole - C.awake)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}`; return; } if (FIELD) { $('info').textContent = `Balls: ${big(balls.n)}, ${(2 * R * 100).toFixed(0)} cm across, ${Math.round(KG)} kg each\nAwake: ${big(C.awake)}\nAsleep: ${big(balls.n - C.awake)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}`; return; } $('info').textContent = `Balls: ${big(balls.n)}, ${(2 * R * 100).toFixed(0)} cm across, ${KG < 10 ? KG.toFixed(1) : Math.round(KG)} kg each\nIn the pit: ${big(C.inPit)}\nIn the bucket: ${big(C.inB)}${kilos(C.inB)}\nIn the truck: ${big(C.inT)}${kilos(C.inT)}\nTruck: ${SAYS[t.state] || t.state}${t.msgT > 0 && t.msg ? `\n${t.msg}` : ''}`; };
   const lit = (on) => { GL.lit.value = on ? 0.85 : 0; $('bLit').classList.toggle('on', on); };
-  Object.assign(L, { FIELD, FH, lit, inField: () => balls.n, C, balls, PIT, KG, R, zc: () => zc, step: (lv = {}) => stepRaw(lv).then(() => C), draw, reset, tell, see, work, frame, inSteel, pose: () => B0, lean: () => MT, sent: () => sent, tip: () => at(B0, tip[0], tip[1], 0), auto: () => auto, autoStep: () => stepRaw(autoLevers()).then(() => auto.ph), TP, overPit });
-  await reset(); see(true); if (!FIELD) $('bLit').style.display = 'none'; else $('bHonk').style.display = 'none'; if (FIELD) frame(3, 0.8, -1, 15, 8.5, 12); else frame(3.2, 0.9, zc - 2.2, 12.6, 5.4, zc + 8.4); draw(); tell(); L.ready = true;
-  for (const b of document.querySelectorAll('[data-n]')) { b.classList.toggle('on', WORLD ? b.dataset.n === 'yard' : +b.dataset.n === N); b.onclick = () => { const u = new URL(location.href); u.searchParams.set('n', b.dataset.n); location.href = u; }; }
+  Object.assign(L, { ren, scene, sun, yardG, rigM, bucketG, balls3: () => bm, FIELD, FH, lit, inField: () => balls.n, C, balls, PIT, KG, R, zc: () => zc, step: (lv = {}) => stepRaw(lv).then(() => C), draw, reset, tell, see, work, frame, inSteel, pose: () => B0, lean: () => MT, sent: () => sent, tip: () => at(B0, tip[0], tip[1], 0), auto: () => auto, autoStep: () => stepRaw(autoLevers()).then(() => auto.ph), TP, overPit });
+  lap('models'); await reset(); lap('balls'); if (PITS && !/nvidia|amd|apple/i.test(G.name)) { crisp = Math.min(1, crisp); ren.setPixelRatio(crisp); }   // (a slow graphics chip starts with normal sharpness)
+  see(true); if (!FIELD) $('bLit').style.display = 'none'; else $('bHonk').style.display = 'none'; if (FIELD) frame(3, 0.8, -1, 15, 8.5, 12); else frame(3.2, 0.9, zc - 2.2, 12.6, 5.4, zc + 8.4); draw(); tell(); lap('first picture'); L.ready = true;
+  for (const b of document.querySelectorAll('[data-n]')) { b.classList.toggle('on', WORLD ? b.dataset.n === (PITS ? 'pit' : 'yard') : +b.dataset.n === N); b.onclick = () => { const u = new URL(location.href); u.searchParams.set('n', b.dataset.n); location.href = u; }; }
   if (Q.get('manual') === '1') { $('keys').style.display = $('bar').style.display = $('stages').style.display = 'none'; return; }
 
   // ---- played by hand: up to two steps on their way at once, the picture about a step and a half behind, gliding between two moments
-  const ctl = new Controls(); let slowmo = false, last = performance.now(), acc = 0, busy = 0, seq = [], view = 0, gen = 0, filling = false, drawn = 0;
+  const ctl = new Controls(); let slowmo = false, last = performance.now(), acc = 0, busy = 0, seq = [], view = 0, gen = 0, filling = false, drawn = 0, fine = { t: performance.now() + 1000, n: 0 };
   const again = async () => { if (filling) return; filling = true; gen++; auto = null; while (busy) await new Promise((r) => setTimeout(r, 4)); await reset(); seq = []; acc = 0; filling = false; };
   const keys = () => { $('keys').innerHTML = ctl.drive ? '<b>Driving.</b> <b>W / S</b> forward / back &nbsp; <b>A / D</b> turn &nbsp; <b>T</b> fast or slow &nbsp; <b>Tab</b> back to digging' : '<b>W / S</b> arm out / in &nbsp; <b>A / D</b> swing &nbsp; <b>I / K</b> boom down / up &nbsp; <b>J / L</b> curl in / out ' + (FIELD ? '' : '&nbsp; <b>H</b> horn: call, stop or send the truck') + ' &nbsp; <b>Tab</b> drive &nbsp; <b>R</b> start over &nbsp; <b>Mouse</b> look around'; $('bDrive').classList.toggle('on', ctl.drive); }; keys();
   $('bAuto').onclick = () => { if (auto && auto.ph !== 'done') auto = null; else work(); }; $('bHonk').onclick = () => truck.honk(); $('bReset').onclick = () => again(); $('bSlow').onclick = () => { slowmo = !slowmo; $('bSlow').classList.toggle('on', slowmo); }; $('bSee').onclick = () => see(!L.seeing); $('bLit').onclick = () => lit(!GL.lit.value); $('bDrive').onclick = () => ctl.toggleDrive();
@@ -297,10 +303,11 @@ async function main() {
   const loop = (now) => {
     requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now; const lv = ctl.update(dt);
     for (const e of ctl.events.splice(0)) { if (e === 'KeyR') again(); else if (e === 'honk') truck.honk(); else if (e === 'mode') keys(); else if (e === 'travel') ex.setTravel(); } if (ctl.active()) auto = null; const on = auto && auto.ph !== 'done'; $('bAuto').classList.toggle('on', !!on);
-    if (filling) { draw(); return; } const sp = slowmo ? 0.25 : 1; if (!seq.length) { seq.push({ ...newest, k: 0 }); view = 0; } acc = Math.min(acc + dt * sp, 2 / HZ);
-    while (acc >= 1 / HZ && busy < 2) { acc -= 1 / HZ; busy++; const me = gen; stepRaw(on ? autoLevers() : lv).then((m) => { busy--; if (me !== gen) return; seq.push({ ...m, k: seq[seq.length - 1].k + 1 }); if (seq.length > 6) seq.shift(); }, (e) => { L.error = String(e && e.stack || e); }); }
+    if (filling) { draw(); return; } const sp = slowmo ? 0.25 : 1; if (!seq.length) { seq.push({ ...newest, k: 0 }); view = 0; } acc = Math.min(acc + dt * sp, (WORLD ? 4 : 2) / HZ);
+    const pump = () => { while (!filling && acc >= 1 / HZ && busy < 2) { acc -= 1 / HZ; busy++; const me = gen; stepRaw(auto && auto.ph !== 'done' ? autoLevers() : lv).then((m) => { busy--; if (me !== gen) return; seq.push({ ...m, k: seq[seq.length - 1].k + 1 }); if (seq.length > 6) seq.shift(); if (WORLD) pump(); }, (e) => { L.error = String(e && e.stack || e); }); } }; pump();
     const top = seq[seq.length - 1].k; view += dt * sp * HZ; view += (top - 1.2 - view) * 0.05; view = Math.max(seq[0].k, Math.min(top, view)); while (seq.length > 2 && seq[1].k <= view) seq.shift(); orb.update();
-    if (WORLD && acc >= 1 / HZ && now - drawn < 15) return; drawn = now;   // (the balls come first: while they are behind, no more than about 60 pictures a second)
+    if (WORLD && acc >= 1 / HZ && now - drawn < (PITS ? 24 : 15)) return; drawn = now;
+    if (WORLD) { fine.n++; if (now - fine.t > 1500) { const s = (now - fine.t) / 1000, fps = fine.n / s, sp1 = ((L.steps || 0) - fine.k) / s / HZ / sp; if ((fps < 38 || sp1 < 0.95) && fine.k !== undefined && crisp > 0.65 && document.hasFocus()) { crisp = Math.max(0.65, crisp * 0.8); ren.setPixelRatio(crisp); canvas._w = 0; } L.crisp = crisp; fine = { t: now, n: 0, k: L.steps }; } }   // (the balls come first: while they are behind, no more than about 60 pictures a second)
     if (seq.length > 1) draw(seq[0], seq[1], Math.max(0, Math.min(1, view - seq[0].k))); else draw(seq[0], seq[0], 0); L.frames = (L.frames || 0) + 1; tell();
   };
   requestAnimationFrame(loop);
