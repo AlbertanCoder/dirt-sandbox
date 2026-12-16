@@ -11,7 +11,7 @@ const CAP = 12, BS = 10, SCALE = 512, NF = 64;
 const touches = (soil) => (soil ? 20 : 16);   // (how many others a ball can touch at once; lumps that cling sit closer)
 // soil: what each kind of lump is like, [{ mass: its weight against kg, mu, grip, cling: how hard two of them hold together, stick: how hard one holds to steel (both in
 // N), steel: its rubbing on steel }]. A lump's kind is its v.w. Damp dirt holds by the water and clay between the lumps: a pull that ends a hair past touching (REACH)
-const WGSL = (nv, mh, mp, shut, [NX, NY, NZ], nap, belly, fence, per, world, land, soil, K = touches(soil), WT = soil ? 'wt' : 'U.m', TU = soil ? 'turn' : 'U.inert', NC = NX * NY * NZ, LB = NC * (1 + CAP)) => /* wgsl */`
+const WGSL = (nv, mh, mp, shut, [NX, NY, NZ], nap, belly, fence, per, world, land, soil, K = touches(soil), WT = soil ? 'wt' : 'U.m', TU = soil ? 'turn' : 'U.inert', SF = soil ? 'sf * ' : '', NC = NX * NY * NZ, LB = NC * (1 + CAP)) => /* wgsl */`
 struct Ball { p: vec4f, v: vec4f, w: vec4f, q: vec4f };
 struct Params { n: u32, ns: u32, nh: u32, nt: u32,  r: f32, dt: f32, k: f32, kt: f32,  c: f32, ct: f32, m: f32, inert: f32,  g: vec4f,
   hx: f32, hz: f32, y0: f32, tall: f32,  cell: f32, trb: f32, spin: f32, drag: f32,  muB: f32, muS: f32, muP: f32, bound: f32,  cen: vec3f, grip: f32, zs: vec4f, trk: vec4f, teeth: array<vec4f, 8>, org: vec4f, feel: array<vec4f, ${NF}>, v: array<vec4f, ${nv}>, ps: array<vec4f, 3>, pr: array<vec4f, 3>, hs: array<vec4f, ${2 * mh}>, pl: array<vec4f, ${mp}> };   // ps, pr: the truck's three parts (front, rear, box): a ball round each, and which solids are its own; hs: each solid's ball, then (first side, how many) or, a wheel, (its radius, half width, , 1); pl: the sides
@@ -92,7 +92,7 @@ const STEEL = array<vec2f, ${soil.length}>(${soil.map((q) => `vec2f(${q.steel.to
 const REACH = 0.05;` : ''}
 var<private> Fo: vec3f; var<private> To: vec3f; var<private> Fn: f32;
 // one touch: n out of the other thing, deep how far in, rel this ball's skin against it; e the friction spring so far. Gives back the spring
-fn touch(n: vec3f, deep: f32, rel: vec3f, e: vec3f, mu: f32, k: f32, c: f32, kt: f32, ct: f32) -> vec3f {
+${soil ? 'var<private> sf: f32 = 1.0;   // (light lumps, like snow, meet softly: a contact as stiff as a stone\'s would fling them about for ever)\n' : ''}fn touch(n: vec3f, deep: f32, rel: vec3f, e: vec3f, mu: f32, k: f32, c: f32, kt: f32, ct: f32) -> vec3f {
   let vn = dot(rel, n); let fn0 = max(0.0, k * deep * (1.0 - U.zs.z * smoothstep(0.02, 0.25, vn)) - c * vn);   // (zs.z: dirt crushes, so a pinched lump let go has next to no spring left in it and can't shoot off)
   let vt = rel - vn * n; var x = e - dot(e, n) * n + vt * U.dt; var ft = -kt * x - ct * vt; let l = length(ft); let most = mu * fn0;
   if (l > most) { ft *= most / max(l, 1e-9); x = -(ft + ct * vt) / kt; }
@@ -101,7 +101,7 @@ fn touch(n: vec3f, deep: f32, rel: vec3f, e: vec3f, mu: f32, k: f32, c: f32, kt:
 // grip: two uneven lumps that touch can't roll on each other until the turning force passes most (their flats and corners
 // hold). w how fast they turn against each other, e the rolling spring so far. Gives back the spring
 fn hold(w: vec3f, e: vec3f, most: f32) -> vec3f {
-  let kr = 0.5 * U.kt * U.r * U.r; let cr = 0.5 * U.ct * U.r * U.r; var x = e + w * U.dt; var t = -kr * x - cr * w; let l = length(t); if (l > most) { t *= most / max(l, 1e-12); x = -(t + cr * w) / kr; } To += t; return x;
+  let kr = ${SF}0.5 * U.kt * U.r * U.r; let cr = ${SF}0.5 * U.ct * U.r * U.r; var x = e + w * U.dt; var t = -kr * x - cr * w; let l = length(t); if (l > most) { t *= most / max(l, 1e-12); x = -(t + cr * w) / kr; } To += t; return x;
 }
 ${nap ? `// does any steel touch a ball here (or come within gap of it): the bucket, the tracks and belly, the truck
 fn struck(p: vec3f, gap: f32) -> bool {
@@ -122,7 +122,7 @@ fn under(m: vec3f) -> vec4f { let sd = select(vec2f(-U.trk.w, -U.trk.z), vec2f(U
     ${world ? 'up = up && zone; // (past the loaded ground nothing may wake: there is nothing beyond it to lean on)\n    ' : ''}if (!up) { a.w.w = max(0.0, a.w.w - 0.125); O[i] = a; return; } a.p.w = 0.0; a.w.w = 0.0; }` : ''} ${soil ? 'let kind = u32(a.v.w + 0.5); let me = SOIL[kind]; let wt = U.m * me.w; let turn = U.inert * me.w; var deep = 0.0; var inSteel = 0.0;' : ''} ${soil ? '' : `if (a.v.w > 0.0) { var b = a; b.v.w = a.v.w - U.dt; if (b.v.w <= 0.0) { b.v.w = 0.0; b.p.x -= 50.0; } O[i] = b; return; }`}   // (a ball waiting its turn to be poured, kept 50 m off)
   let p = a.p.xyz; let v = a.v.xyz; let w = a.w.xyz; let R = U.r; Fo = vec3f(0.0); To = vec3f(0.0);
   for (var s = 0u; s < ${K}u; s++) { let o = 2u * (i * ${K}u + s); let e = L[o]; if (e.w < 0.0) { break; } let b = A[u32(e.w)]; let d = apart(p, b.p.xyz); let l = length(d);
-${soil ? `    let you = SOIL[u32(b.v.w + 0.5)]; let cling = min(me.z, you.z) * clamp(1.0 - (l - 2.0 * R) / (REACH * R), 0.0, 1.0); if (cling > 0.0 && l > 1e-6) { Fo -= cling * d / l; } deep = max(deep, 2.0 * R - l);\n` : ''}    if (l < 2.0 * R && l > 1e-6) { let n = d / l;${nap ? ` load = load || (2.0 * R - l) * U.k > ${nap.push.toFixed(1)} * U.m * 9.81;` : ''} L[o] = vec4f(touch(n, 2.0 * R - l, v - b.v.xyz - R * cross(w + b.w.xyz, n), e.xyz, ${soil ? '0.5 * (me.x + you.x)' : 'U.muB'}, U.k, U.c, U.kt, U.ct), e.w);
+${soil ? `    let you = SOIL[u32(b.v.w + 0.5)]; sf = clamp(min(me.w, you.w) / 0.7, 0.0, 1.0); let cling = min(me.z, you.z) * clamp(1.0 - (l - 2.0 * R) / (REACH * R), 0.0, 1.0); if (cling > 0.0 && l > 1e-6) { Fo -= cling * d / l; } deep = max(deep, 2.0 * R - l);\n` : ''}    if (l < 2.0 * R && l > 1e-6) { let n = d / l;${nap ? ` load = load || (2.0 * R - l) * U.k > ${nap.push.toFixed(1)} * U.m * 9.81;` : ''} L[o] = vec4f(touch(n, 2.0 * R - l, v - b.v.xyz - R * cross(w + b.w.xyz, n), e.xyz, ${soil ? '0.5 * (me.x + you.x)' : 'U.muB'}, ${SF}U.k, ${SF}U.c, ${SF}U.kt, ${SF}U.ct), e.w);
       if (U.grip > 0.0) { L[o + 1u] = vec4f(hold(w - b.w.xyz, L[o + 1u].xyz, ${soil ? '0.5 * (me.y + you.y)' : 'U.grip'} * R * Fn), 0.0); } }
     else if (any(e.xyz != vec3f(0.0)) || any(L[o + 1u] != vec4f(0.0))) { L[o] = vec4f(0.0, 0.0, 0.0, e.w); L[o + 1u] = vec4f(0.0); } }
   // the pit and the yard: 0 the ground under it, 1 and 2 the walls
@@ -142,7 +142,7 @@ ${shut ? `  else if (qx < 0.0 && qz < 0.0) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.
       if (gz > -U.hz) { let e = max(gd, 0.0); let dz = length(vec2f(e, p.y)); n[2] = vec4f((gs * e + vec3f(0.0, p.y, 0.0)) / max(dz, 1e-6), R - dz); } else { let dz = length(vec2f(back, p.y)); n[2] = vec4f((vec3f(0.0, 0.0, -back) + vec3f(0.0, p.y, 0.0)) / max(dz, 1e-6), R - dz); } } }
   else if (p.y < 0.0 && max(qx, back) < -p.y) { if (qx > back) { n[1] = vec4f(sx, R + qx); } else { n[2] = vec4f(0.0, 0.0, 1.0, R + back); } }
   else { n[0] = vec4f(0.0, 1.0, 0.0, R - p.y); }`}
-  for (var s = 0u; s < 3u; s++) { if (n[s].w > 0.0) { H[h + s] = vec4f(touch(n[s].xyz, n[s].w, v - R * cross(w, n[s].xyz), H[h + s].xyz, U.muP, 2.0 * U.k, U.c * 2.0, 2.0 * U.kt, 2.0 * U.ct), 1.0); } else if (H[h + s].w != 0.0) { H[h + s] = vec4f(0.0); } }
+${soil ? '  sf = clamp(me.w / 0.7, 0.0, 1.0);\n' : ''}  for (var s = 0u; s < 3u; s++) { if (n[s].w > 0.0) { H[h + s] = vec4f(touch(n[s].xyz, n[s].w, v - R * cross(w, n[s].xyz), H[h + s].xyz, U.muP, ${SF}2.0 * U.k, ${SF}U.c * 2.0, ${SF}2.0 * U.kt, ${SF}2.0 * U.ct), 1.0); } else if (H[h + s].w != 0.0) { H[h + s] = vec4f(0.0); } }
   // the steel: 3 the curved shell, 4 a side plate, 5 a tooth (the deepest plate of each kind)
   let rel = p - B.P.xyz; let q = vec3f(dot(rel, B.ex.xyz), dot(rel, B.ey.xyz), dot(rel, B.ez.xyz)); n[3] = vec4f(0.0); n[4] = vec4f(0.0); n[5] = vec4f(0.0);
   if (length(q - U.cen) < U.bound) { var d3 = 1.0; var d4 = 1.0; var d5 = 1.0; let zi = U.zs.x; let zo = U.zs.y;
@@ -152,11 +152,11 @@ ${shut ? `  else if (qx < 0.0 && qz < 0.0) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.
   // the tracks: 6, the one on this side
   n[6] = vec4f(0.0); let mr = p - B.mo.xyz; if (U.trk.y > 0.5 && dot(mr, mr) < 9.0) { let m = vec3f(dot(mr, B.mx.xyz), dot(mr, B.my.xyz), dot(mr, B.mz.xyz)); if (m.y < 1.0 + R) { let t = under(m); n[6] = vec4f(t.xyz, R - t.w); } }
   if (n[6].w > 0.0) { let o = n[6].xyz; let u = o.x * B.mx.xyz + o.y * B.my.xyz + o.z * B.mz.xyz; let arm = mr - u * (R - n[6].w); let vs = vec3f(B.mx.w, B.mo.w, B.mz.w) + cross(B.mW.xyz, arm) + select(Q.belt.x, Q.belt.y, dot(mr, B.mz.xyz) > 0.0) * (o.y * B.mx.xyz - o.x * B.my.xyz); let f0 = Fo;   // (the belt runs round: along the top forward, down the front)
-    H[h + 6u] = vec4f(touch(u, n[6].w, v - R * cross(w, u) - vs, H[h + 6u].xyz, U.muP, 2.0 * U.k, U.c * 2.0, 2.0 * U.kt, 2.0 * U.ct), 1.0); let f = f0 - Fo; let t = cross(arm, f);
+    H[h + 6u] = vec4f(touch(u, n[6].w, v - R * cross(w, u) - vs, H[h + 6u].xyz, U.muP, ${SF}2.0 * U.k, ${SF}U.c * 2.0, ${SF}2.0 * U.kt, ${SF}2.0 * U.ct), 1.0); let f = f0 - Fo; let t = cross(arm, f);
     for (var a = 0u; a < 3u; a++) { atomicAdd(&sum[8u + a], i32(round(f[a] * ${SCALE}.0))); atomicAdd(&sum[11u + a], i32(round(t[a] * ${SCALE}.0))); } }
   else if (H[h + 6u].w != 0.0) { H[h + 6u] = vec4f(0.0); }
   for (var s = 3u; s < 6u; s++) { if (n[s].w > ${soil ? '-REACH * R && dot(n[s].xyz, n[s].xyz) > 0.5' : '0.0'}) { let o = n[s].xyz; let u = o.x * B.ex.xyz + o.y * B.ey.xyz + o.z * B.ez.xyz; let arm = rel - u * (R - n[s].w); let vs = B.V.xyz + cross(B.W.xyz, arm); let f0 = Fo;
-      H[h + s] = vec4f(touch(u, n[s].w, v - R * cross(w, u) - vs, H[h + s].xyz, ${soil ? 'STEEL[kind].x' : 'U.muS'}, 2.0 * U.k, U.c * 2.0, 2.0 * U.kt, 2.0 * U.ct), 1.0); brake += ${soil ? 'me.y' : 'U.grip'} * R * Fn;${soil ? ' Fo -= STEEL[kind].y * clamp(1.0 + n[s].w / (REACH * R), 0.0, 1.0) * u; inSteel = max(inSteel, n[s].w);' : ''}
+      H[h + s] = vec4f(touch(u, n[s].w, v - R * cross(w, u) - vs, H[h + s].xyz, ${soil ? 'STEEL[kind].x' : 'U.muS'}, ${SF}2.0 * U.k, ${SF}U.c * 2.0, ${SF}2.0 * U.kt, ${SF}2.0 * U.ct), 1.0); brake += ${soil ? 'me.y' : 'U.grip'} * R * Fn;${soil ? ' Fo -= STEEL[kind].y * clamp(1.0 + n[s].w / (REACH * R), 0.0, 1.0) * u; inSteel = max(inSteel, n[s].w);' : ''}
       let f = f0 - Fo; let t = cross(arm, f); atomicAdd(&sum[0], i32(round(f.x * ${SCALE}.0))); atomicAdd(&sum[1], i32(round(f.y * ${SCALE}.0))); atomicAdd(&sum[2], i32(round(f.z * ${SCALE}.0))); atomicAdd(&sum[3], i32(round(t.x * ${SCALE}.0))); atomicAdd(&sum[4], i32(round(t.y * ${SCALE}.0))); atomicAdd(&sum[5], i32(round(t.z * ${SCALE}.0))); }
     else if (H[h + s].w != 0.0) { H[h + s] = vec4f(0.0); } }
   // the truck: the three solids of it this ball is deepest in, each its own friction spring (7 to 9, remembered by the solid's number)
@@ -169,11 +169,11 @@ ${shut ? `  else if (qx < 0.0 && qz < 0.0) { n[0] = vec4f(0.0, 1.0, 0.0, R - (p.
     var was: array<vec4f, 3>; for (var k = 0u; k < 3u; k++) { was[k] = H[h + 7u + k]; }
     for (var k = 0u; k < 3u; k++) { if (tn[k].w <= 0.0) { if (was[k].w != 0.0) { H[h + 7u + k] = vec4f(0.0); } continue; } var e = vec3f(0.0); for (var o = 0u; o < 3u; o++) { if (was[o].w == ti[k]) { e = was[o].xyz; } }
       let b = 6u * tj[k]; let o = tn[k].xyz; let u = o.x * Q.part[b + 1u].xyz + o.y * Q.part[b + 2u].xyz + o.z * Q.part[b + 3u].xyz; let arm = p - Q.part[b].xyz - u * (R - tn[k].w); let vs = Q.part[b + 4u].xyz + cross(Q.part[b + 5u].xyz, arm);
-      H[h + 7u + k] = vec4f(touch(u, tn[k].w, v - R * cross(w, u) - vs, e, U.muS, 2.0 * U.k, U.c * 2.0, 2.0 * U.kt, 2.0 * U.ct), ti[k]); } }
+      H[h + 7u + k] = vec4f(touch(u, tn[k].w, v - R * cross(w, u) - vs, e, U.muS, ${SF}2.0 * U.k, ${SF}U.c * 2.0, ${SF}2.0 * U.kt, ${SF}2.0 * U.ct), ti[k]); } }
   // (ground is not glass: a ball rolling on it slows, 0.1 of its weight)
   var wn = w + To / ${TU} * U.dt; if (brake > 0.0) { let d = wn - B.W.xyz; let l = length(d); wn = B.W.xyz + d * max(0.0, l - brake / ${TU} * U.dt) / max(l, 1e-9); }   // (grip against the steel)
-  let wl = length(wn); let rr = select(0.0, max(0.1, 2.5 * ${soil ? 'me.y' : 'U.grip'}) * 2.0 * U.k * n[0].w * R / ${TU} * U.dt, n[0].w > 0.0);
-  ${soil ? 'var' : 'let'} v1 = (v + (Fo / ${WT} + U.g.xyz) * U.dt) * U.drag${world ? ' * select(0.97, 1.0, zone || all(Fo == vec3f(0.0)))' : ''};${soil ? ' if (any(Fo != vec3f(0.0))) { let pb = p - B.P.xyz; let vb = select(vec3f(0.0), B.V.xyz + cross(B.W.xyz, pb), dot(pb, pb) < 4.8); let was = length(v - vb); let now = length(v1 - vb); let top = max(select(3.0, 1.5, deep > 0.2 * R || inSteel > 0.1 * R), was); if (now > top) { v1 = vb + (v1 - vb) * (top / now); } }   // (clods hardly bounce: touching can slow one, or bring it along, never fling it. One that came loose where another was landing, or got caught on the thin rim of a side plate, is eased out. All seen from the bucket near the bucket, or it could not carry them)\n ' : ''} let w1 = wn * (max(0.0, wl - rr) / max(wl, 1e-9)) * U.spin; let r = a.q; let dq = 0.5 * U.dt * vec4f(w1 * r.w + cross(w1, r.xyz), -dot(w1, r.xyz));
+  let wl = length(wn); let rr = select(0.0, max(0.1, 2.5 * ${soil ? 'me.y' : 'U.grip'}) * ${SF}2.0 * U.k * n[0].w * R / ${TU} * U.dt, n[0].w > 0.0);
+  ${soil ? 'var' : 'let'} v1 = (v + (Fo / ${WT} + U.g.xyz) * U.dt) * U.drag${soil ? ' * mix(0.997, 1.0, clamp(me.w / 0.7, 0.0, 1.0))' : ''}${world ? ' * select(0.97, 1.0, zone || all(Fo == vec3f(0.0)))' : ''};${soil ? ' if (any(Fo != vec3f(0.0))) { let pb = p - B.P.xyz; let vb = select(vec3f(0.0), B.V.xyz + cross(B.W.xyz, pb), dot(pb, pb) < 4.8); let was = length(v - vb); let now = length(v1 - vb); let top = max(select(3.0, 1.5, deep > 0.2 * R || inSteel > 0.1 * R), was); if (now > top) { v1 = vb + (v1 - vb) * (top / now); } }   // (clods hardly bounce: touching can slow one, or bring it along, never fling it. One that came loose where another was landing, or got caught on the thin rim of a side plate, is eased out. All seen from the bucket near the bucket, or it could not carry them)\n ' : ''} let w1 = wn * (max(0.0, wl - rr) / max(wl, 1e-9)) * U.spin; let r = a.q; let dq = 0.5 * U.dt * vec4f(w1 * r.w + cross(w1, r.xyz), -dot(w1, r.xyz));
 ${nap ? `  // at rest for a while, nothing pressing hard and no steel near: asleep
   var still = a.w.w + U.dt; if (${world ? '(zone || dot(v1, v1) > 0.09) && (' : '('}dot(v1, v1) > ${(nap.rest ** 2).toFixed(6)} || dot(w1, w1) * R * R > ${(nap.rest ** 2).toFixed(6)} || load || n[3].w > 0.0 || n[4].w > 0.0 || n[5].w > 0.0 || n[6].w > 0.0 || length(q - U.cen) < U.bound)) { still = 0.0; }
   if (still > ${nap.after.toFixed(3)}) { O[i] = Ball(vec4f(p, 1.0), vec4f(0.0${soil ? ', 0.0, 0.0, a.v.w' : ''}), vec4f(0.0, 0.0, 0.0, 10.0), r); return; }   // (w.w: it stays on the list a little longer, until both copies of it and of its touches agree)

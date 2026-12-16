@@ -6,17 +6,17 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=3ccfa9acc7';
-import { bucketProfile } from './dirt.js?b=3ccfa9acc7';
-import { armFeel } from './armfeel.js?b=3ccfa9acc7';
-import { Controls } from './controls.js?b=3ccfa9acc7';
-import { ballGpu } from './ballgpu.js?b=3ccfa9acc7';
-import { centreOfMass, MASS } from './footing.js?b=3ccfa9acc7';
-import { makeMachine } from './machinedraw.js?b=3ccfa9acc7';
-import { Ground } from './ground.js?b=3ccfa9acc7';
-import { SOILS, YARDS, WET } from './soils.js?b=3ccfa9acc7';
-import { groundLook } from './groundlook.js?b=3ccfa9acc7';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=3ccfa9acc7';
+import { rigFromGltf, Excavator } from './excavator.js?b=aa0a9e2489';
+import { bucketProfile } from './dirt.js?b=aa0a9e2489';
+import { armFeel } from './armfeel.js?b=aa0a9e2489';
+import { Controls } from './controls.js?b=aa0a9e2489';
+import { ballGpu } from './ballgpu.js?b=aa0a9e2489';
+import { centreOfMass, MASS } from './footing.js?b=aa0a9e2489';
+import { makeMachine } from './machinedraw.js?b=aa0a9e2489';
+import { Ground } from './ground.js?b=aa0a9e2489';
+import { SOILS, YARDS, WET } from './soils.js?b=aa0a9e2489';
+import { groundLook } from './groundlook.js?b=aa0a9e2489';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=aa0a9e2489';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
