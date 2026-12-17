@@ -2,9 +2,9 @@
 // top of every square of loose dirt the very lump that came to rest there, so there is no smooth skin over dug dirt and
 // nothing changes to the eye when a lump turns back into ground. Moving lumps and resting ones are drawn the same way.
 import * as THREE from 'three';
-import { loadSoils } from './dirtlook.js?b=7ccadde367';
-import { KINDS } from './ground.js?b=7ccadde367';
-import { GRASS } from './yardscene.js?b=7ccadde367';
+import { loadSoils } from './dirtlook.js?b=adc1379f56';
+import { KINDS } from './ground.js?b=adc1379f56';
+import { GRASS } from './yardscene.js?b=adc1379f56';
 
 // colours in the light (sRGB), soil by soil (soils.js): dug and loose, a fresh cut, the sun-dried top nobody has touched
 const C = { loose: [0x664d37, 0x83674a, 0xa39b8e, 0x3d3128, 0xb59a6c, 0xcfd6de], cut: [0x5c4632, 0x8f7352, 0x9a9182, 0x40342a, 0xa88c5e, 0xc3ccd6], dry: [0x857259, 0x9a8465, 0x958d80, 0x4c4034, 0xc2aa7e, 0xd6dce3] }, hue = (a) => a.map((c) => new THREE.Color(c));
@@ -72,8 +72,8 @@ export function smear(THREE_, mesh, { cen, W2 }) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.9, mud);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - mud;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = knock(normal, vViewPosition, mud * (0.004 + 0.004 * gm));'); }; m.needsUpdate = true;
   return (much, kind, wet) => { U.much.value = much; const k = wet > 0 ? 1 - 0.45 * wet : 1 - 0.14 * wet; U.soil.value.copy(hues[kind]).multiplyScalar(k); };
 }
-export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = true, cap, mix, mouth = null, teeth = null }) {
-  const n = G.n, R = G.R, pic = () => { const d = new Float32Array(4 * n * n), t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return [d, t]; }, [data, tex] = pic(), [share, tex2] = pic(), lay = { value: [0, 1, 2, 3].map(() => new THREE.Vector2(0, 99)) };
+export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = true, cap, mix, mouth = null, teeth = null, blend = true }) {
+  const n = G.n, R = G.R, pic = () => { const d = new Float32Array(4 * n * n), t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return [d, t]; }, [shown, tex] = pic(), [shown2, tex2] = pic(), data = new Float32Array(4 * n * n), share = new Float32Array(4 * n * n), lay = { value: [0, 1, 2, 3].map(() => new THREE.Vector2(0, 99)) };
   const soils = loadSoils(THREE, base, fine ? 8 : 4), U = { hT: { value: tex }, kT: { value: tex2 }, lay, pT: { value: null }, cT: { value: null }, sT: { value: stonePicture() }, wt: { value: 0 }, on: { value: 0 }, mk: { value: 1 } }, cols = { cLoose: { value: hue(C.loose).slice(0, 4) }, cCut: { value: hue(C.cut).slice(0, 4) }, cDry: { value: hue(C.dry).slice(0, 4) } }; for (const k in KIND) cols['s_' + k] = { value: new THREE.Vector4() };
   // the picture of the ground has room for four soils at once: each yard gets its own four (slot: which one a soil has there, -1 none)
   const slot = new Int8Array(KINDS), seat = (k) => { if (slot[k] >= 0) return slot[k]; const s = Math.min(3, Math.max(-1, ...slot) + 1); slot[k] = s; for (const [u, c] of [[cols.cLoose, C.loose], [cols.cCut, C.cut], [cols.cDry, C.dry]]) u.value[s] = new THREE.Color(c[k]); for (const q in KIND) cols['s_' + q].value.setComponent(s, KIND[q][k]); return s; }; let seated = '';
@@ -82,7 +82,7 @@ export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = 
   const SNUG = `vec2 snug(ivec2 p) { float h = hh(p), hi = h, lo = h, fh = -99.0, fl = 99.0; for (int a = -1; a < 2; a++) for (int b = -1; b < 2; b++) { vec2 t = texelFetch(hT, clamp(p + ivec2(a, b), ivec2(0), ivec2(${n - 1})), 0).xy; float q = t.x, f = t.x - max(0.0, t.y - ${(0.75 * R).toFixed(4)}); hi = max(hi, q); lo = min(lo, q); fh = max(fh, f); fl = min(fl, f); } if (hi - lo < 0.1 || fh - fl < 0.1) return vec2(0.0);   // (only where the firm ground itself steps: the foot of a heap is no cliff)
     
     float m = 0.5 * (hi + lo), s = 0.0, w = 0.0, v = 0.0; vec2 g = vec2(0.0); for (int a = -3; a < 4; a++) for (int b = -3; b < 4; b++) { float r = float(a * a + b * b), k = exp(-r * 0.22), o = k * smoothstep(m - 0.03, m + 0.03, hh(p + ivec2(a, b))); s += o; w += k; v += k * float(a * a); g += o * vec2(a, b); }
-    s /= w; g /= v; vec2 at = vec2(p) * ${G.dx.toFixed(4)}; float want = 0.5 + 0.16 * (vn(vec3(at * 9.0, 3.0)) - 0.5) + 0.1 * (vn(vec3(at * 23.0, 8.0)) - 0.5); vec2 d = (want - s) * g / max(dot(g, g), 1e-4); float l = length(d); return d * min(1.0, 0.95 / max(l, 1e-5)) * smoothstep(0.1, 0.16, hi - lo) * ${G.dx.toFixed(4)}; }\n`;
+    s /= w; g /= v; vec2 at = vec2(p) * ${G.dx.toFixed(4)}; float want = 0.5 + 0.16 * (vn(vec3(at * 9.0, 3.0)) - 0.5) + 0.1 * (vn(vec3(at * 23.0, 8.0)) - 0.5); vec2 d = (want - s) * g / max(dot(g, g), 1e-4); float l = length(d); return d * min(1.0, 0.95 / max(l, 1e-5)) * smoothstep(0.1, 0.2, hi - lo) * smoothstep(0.1, 0.2, fh - fl) * ${G.dx.toFixed(4)}; }\n`;
   const e0 = -G.x0; // the ground and the field round it share one look. grid: its heights come from the picture of them
   const soil = (grid, depth) => {
     const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }) : new THREE.MeshStandardMaterial({ roughness: 0.98, metalness: 0 });
@@ -112,7 +112,7 @@ export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = 
   g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setIndex(new THREE.BufferAttribute(id, 1)); const me = new THREE.Mesh(g, soil(true)); me.customDepthMaterial = soil(true, true); me.frustumCulled = false; me.castShadow = me.receiveShadow = true; scene.add(me);
   const e = -G.x0, far = new THREE.Shape([[-240, -240], [240, -240], [240, 240], [-240, 240]].map((q) => new THREE.Vector2(...q))); far.holes.push(new THREE.Path([[-e, -e], [-e, e], [e, e], [e, -e]].map((q) => new THREE.Vector2(...q)))); const fg = new THREE.ShapeGeometry(far); fg.rotateX(-Math.PI / 2); const field = new THREE.Mesh(fg, soil(false)); field.receiveShadow = true; scene.add(field);
   soils.ready.then((s) => { if (!s.on) return; U.pT.value = s.top; U.cT.value = s.till; U.on.value = 1; }); { const d = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1); d.needsUpdate = true; U.pT.value = U.cT.value = d; }
-  const move = new Lumps(scene, R, cap, mix, fine, false, U.wt), lie = new Lumps(scene, R, 24000, { value: 0 }, fine, true, U.wt); let ver = -1; const pick = new Int32Array(cap), ties = [];
+  const move = new Lumps(scene, R, cap, mix, fine, false, U.wt), lie = new Lumps(scene, R, 24000, { value: 0 }, fine, true, U.wt); let ver = -1, moved = false; const pick = new Int32Array(cap), ties = [];
   // under the moving lumps: the fines they travel in, as a rough skin about a lump deep, so a load is a mass of dirt with clods in it and not a heap
   // of separate pieces. Only where they fill the place down to the ground (a load in the air, or a thin scatter, has none)
   // how high the fine dirt lies among the lumps, in lump radii from their tops: dug soil is mostly fines with clods in it, sand and snow nearly all fines, gravel none
@@ -139,17 +139,37 @@ export function groundLook(THREE_, scene, G, { base = '../assets/soil/', fine = 
     const V = 4 / 3 * Math.PI * R ** 3 * 1.72 / (G.dx * G.dx); for (let b = Math.max(2, b0); b <= Math.min(n - 3, b1); b++) for (let a = Math.max(2, a0); a <= Math.min(n - 3, a1); a++) {
       const i = b * n + a; let lo = 1e9, full = 0, tall = 0, sum = 0; for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const q = i + x + y * n, h = G.firm[q] + G.loose[q], top = Math.max(h, high[q]); lo = Math.min(lo, top); sum += top; full += cnt[q]; tall += top - h; }
       const h = G.firm[i] + G.loose[i]; if (full < 5 || full * V < 0.5 * tall || lo < h + 0.4 * R) continue; const j = 4 * i; for (let c = 0; c < 4; c++) { was[2 * j + c] = data[j + c]; was[2 * j + 4 + c] = share[j + c]; share[j + c] = 0; } over.push(i); const up = LIFT[kin[i]]; data[j] = up === null ? lo + 0.45 * R : Math.min(lo + 2.4 * R, Math.max(lo + 0.45 * R, sum / 9 + up * R)); data[j + 1] = 0.5; data[j + 2] = data[j + 3] = 0; share[j + seat(kin[i])] = 1; }
-    if (had || over.length) tex.needsUpdate = tex2.needsUpdate = true; };
+    if (had || over.length) fresh = true; };
+  // NO SWAP TO BE SEEN: data and share are the ground as it is; what is drawn (shown) follows over about a third of a second, height, looseness and colour
+  // together. At once where steel is at work or dirt has just been taken, or the bucket would be drawn inside the ground it has cut. A lump that has come
+  // to rest is drawn gliding from where it lay to where it stays, and the one it lies down on sinks away under it
+  const FADE = 0.11, STEP = 0.011, GLIDE = 0.33; let fresh = true, stirring = false, t0 = -1, epoch = -1; const glide = new Map(), ghosts = [], here = new Int32Array(n * n), here1 = new Uint8Array(n * n), laid = new Uint8Array(n * n), lies = new Float32Array(8 * n * n);
+  const follow = (steel) => {
+    const t = G.k / 60, dt = t - t0, all = !blend || epoch !== G.epoch || dt < 0 || dt > 0.4; t0 = t; epoch = G.epoch; if (all) { shown.set(data); shown2.set(share); G.snap.fill(0); stirring = false; if (fresh) tex.needsUpdate = tex2.needsUpdate = true; fresh = false; return; } if (!fresh && !stirring || dt === 0) return;
+    const q = 1 - Math.exp(-dt / FADE), most = STEP * Math.max(1, dt * 60), [sx, sz, sr] = steel, r2 = sr * sr; stirring = false;
+    for (let i = 0, j = 0; i < n * n; i++, j += 4) {
+      const d = data[j] - shown[j], e = data[j + 1] - shown[j + 1]; shown[j + 2] = data[j + 2]; shown[j + 3] = data[j + 3];
+      if (d === 0 && e === 0 && share[j] === shown2[j] && share[j + 1] === shown2[j + 1] && share[j + 2] === shown2[j + 2] && share[j + 3] === shown2[j + 3]) { G.snap[i] = 0; continue; }
+      const at = d < 0 && (G.snap[i] || (G.wx(i) - sx) ** 2 + (G.wz(i) - sz) ** 2 < r2); G.snap[i] = 0;
+      if (at || (Math.abs(d) < 5e-4 && Math.abs(e) < 1e-3)) { shown[j] = data[j]; shown[j + 1] = data[j + 1]; for (let c = 0; c < 4; c++) shown2[j + c] = share[j + c]; continue; }
+      stirring = true; shown[j] += Math.max(-most, Math.min(most, d * q)); shown[j + 1] += e * q; for (let c = 0; c < 4; c++) { const s = share[j + c] - shown2[j + c]; shown2[j + c] = Math.abs(s) < 1e-3 ? share[j + c] : shown2[j + c] + s * q; }
+    }
+    tex.needsUpdate = tex2.needsUpdate = true; fresh = false;
+  };
   return {
-    marks: (on) => { U.mk.value = on ? 1 : 0; }, load, ready: soils.ready, skin, over, data, move, lie, me, field, pick, n: 0,
+    marks: (on) => { U.mk.value = on ? 1 : 0; }, load, ready: soils.ready, skin, follow, over, data, shown, shown2, resend: () => { tex.needsUpdate = tex2.needsUpdate = true; }, move, lie, me, field, pick, n: 0,
     // the ground as it is now
-    ground() {
-      U.wt.value = G.wet - 1; if (ver === G.ver) return skin(); ver = G.ver; if (seated !== G.yard) { seated = G.yard; slot.fill(-1); for (const [k] of G.layers) seat(k); } const pow = G.S.map((_, k) => KIND.sand[k] > 0 || KIND.snow[k] > 0), some = KIND.sand.map((v) => (v ? 0.12 : 0.45)), bare = pow.map((p, k) => KIND.sand[k] > 0 && G.wet === 0), powdery = G.layers.some((l) => pow[l[0]]); lay.value.forEach((v, k) => { const l = G.layers[Math.min(k, G.layers.length - 1)]; v.set(slot[l[0]], k < G.layers.length ? l[2] : 99); }); const f = lie.a.array, q = lie.meta.array; let m = 0;
+    ground(steel = [0, 0, 0]) {
+      U.wt.value = G.wet - 1; const now = G.k / 60; if (!blend || epoch !== G.epoch) { laid.fill(0); glide.clear(); ghosts.length = 0; G.sat.length = 0; } const sat = G.sat.splice(0); for (const g of sat) glide.set(g[0], [g[1], g[2], g[3], now, g[4], g[9]]); for (const [c, g] of glide) if (now - g[3] > GLIDE || !G.faceOn[c]) glide.delete(c); while (ghosts.length && now - ghosts[0][1] > GLIDE) ghosts.shift(); if (ver === G.ver && !glide.size && !ghosts.length && !moved) return skin(); moved = glide.size > 0 || ghosts.length > 0; ver = G.ver; if (seated !== G.yard) { seated = G.yard; slot.fill(-1); for (const [k] of G.layers) seat(k); } const pow = G.S.map((_, k) => KIND.sand[k] > 0 || KIND.snow[k] > 0), some = KIND.sand.map((v) => (v ? 0.12 : 0.45)), bare = pow.map((p, k) => KIND.sand[k] > 0 && G.wet === 0), powdery = G.layers.some((l) => pow[l[0]]); lay.value.forEach((v, k) => { const l = G.layers[Math.min(k, G.layers.length - 1)]; v.set(slot[l[0]], k < G.layers.length ? l[2] : 99); }); const f = lie.a.array, q = lie.meta.array; let m = 0;
       for (let i = 0; i < n * n; i++) { const L = G.loose[i], h = G.firm[i] + L, j = 4 * i; data[j] = h + G.swell[i] - Math.min(L, (L > 2 * R && LIFT[G.main(i)] !== null ? 0.25 : 0.75) * R); if (L > 0 && L < 2.5 * R && !G.edge(i)) { const by = (G.loose[i + 1] + G.loose[i - 1] + G.loose[i + n] + G.loose[i - n]) / 4; if (by < 0.8 * R) data[j] = G.firm[i] + (data[j] - G.firm[i]) * by / (0.8 * R); }   // (a crumb lying by itself sits on flat ground)
         data[j + 1] = L; data[j + 2] = G.crack[i] > 0 ? -G.crack[i] : G.firmness(i); if (L > 1e-6) { share[j] = share[j + 1] = share[j + 2] = share[j + 3] = 0; for (let k = 0; k < KINDS; k++) { const q = G.lk[i * KINDS + k]; if (q > 0) share[j + seat(k)] += q / L; } }
         let km = L > 0.01 ? G.main(i) : -1; const fine1 = km >= 0 && pow[km], toe = km < 0 && powdery && !G.edge(i) && [1, -1, n, -n].some((d) => G.loose[i + d] > 0.02 && Math.abs(G.firm[i + d] - G.firm[i]) < 0.06); if (fine1 || toe) { let v = 0, w = 0; if (!G.edge(i)) for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) { const q = i + a + b * n, d = G.h(q); if (Math.abs(d - h) < 0.3 && Math.abs(G.firm[q] - G.firm[i]) < 0.06 + 0.5 * Math.min(L, G.loose[q])) { const g = 1 / (1 + a * a + b * b); v += g * d; w += g; } } data[j] = w ? v / w : h; } data[j + 3] = G.tread[i] > 0 ? 1 + Math.floor((((G.way[i] % Math.PI) + Math.PI) % Math.PI) * 100) + G.tread[i] * 0.9 : -G.mark[i];   // (sand lies as one smooth skin, not as lumps)
-        if (G.faceOn[i] && L > 0.01 && m < lie.cap && !(fine1 && (bare[km] || G.rag[i] > some[km]))) { const a = 8 * i, b = 8 * m, c = 4 * m++; f.set(G.face.subarray(a, a + 8), b); f[b + 1] = h + (L < 1.2 * R ? Math.max(-0.15 * R, G.face[a + 1]) : G.face[a + 1]); q[c] = G.face[a + 3]; q[c + 1] = Math.round((G.face[a + 3] % 1) * 16); const hi = Math.max(0, (G.h(i + 1) + G.h(i - 1) + G.h(i + n) + G.h(i - n)) / 4 - h); q[c + 2] = Math.max(0.35, 1 - hi * 7) * (1 - 0.15 * G.tread[i]); } }
-      tex.needsUpdate = tex2.needsUpdate = true; lie.count = lie.g.instanceCount = m; lie.sent(lie.a, 8 * m); lie.sent(lie.meta, 4 * m); over.length = 0; skin();
+        if (G.faceOn[i] && L > 0.01 && m < lie.cap && !(fine1 && (bare[km] || G.rag[i] > some[km]))) { const a = 8 * i, b = 8 * m, c = 4 * m++; f.set(G.face.subarray(a, a + 8), b); f[b + 1] = h + (L < 1.2 * R ? Math.max(-0.15 * R, G.face[a + 1]) : G.face[a + 1]); const g = glide.get(i); if (g) { const u = Math.min(1, (now - g[3]) / GLIDE), s = 1 - u * u * (3 - 2 * u); f[b] += (g[0] - f[b]) * s; f[b + 1] += (g[1] - f[b + 1]) * s; f[b + 2] += (g[2] - f[b + 2]) * s; } here[i] = m; q[c] = blend ? Math.floor(G.face[a + 3]) : G.face[a + 3]; q[c + 1] = Math.round((G.face[a + 3] % 1) * 16); const hi = Math.max(0, (G.h(i + 1) + G.h(i - 1) + G.h(i + n) + G.h(i - n)) / 4 - h); q[c + 2] = Math.max(0.35, 1 - hi * 7) * (1 - 0.15 * G.tread[i]); if (g) { const u = Math.min(1, (now - g[3]) / GLIDE); q[c + 2] += (g[5] - q[c + 2]) * (1 - u); } } }
+      if (blend) for (let i = 0; i < n * n; i++) {   // (a lump that lay here in the last picture and doesn't now, its dirt gone down the slope or another lying on it: it sinks away)
+        const k = here[i]; here[i] = 0; if (laid[i] && (!k || lies[8 * i + 3] !== f[8 * (k - 1) + 3]) && !(G.snap[i] && (G.wx(i) - steel[0]) ** 2 + (G.wz(i) - steel[1]) ** 2 < steel[2] ** 2) && ghosts.length < 2500) ghosts.push([lies.slice(8 * i, 8 * i + 8), now]); laid[i] = here1[i] = k ? 1 : 0; if (k) lies.set(f.subarray(8 * k - 8, 8 * k), 8 * i); }
+      for (const g of sat) if (!here1[g[0]] || Math.abs(lies[8 * g[0] + 3] - g[4]) > 1e-3) { if (ghosts.length < 2500) ghosts.push([g.slice(1, 9), now, g[9]]); }   // (sand lies as one skin, and only the last lump on a square is drawn: the others sink in from where they lay)
+      for (const [o, t, sh = 1] of ghosts) { if (m >= lie.cap) break; const b = 8 * m, c = 4 * m++, u = (now - t) / GLIDE; f.set(o, b); f[b + 1] = o[1] - 3 * R * u * u; q[c] = Math.floor(o[3]); q[c + 1] = Math.round((o[3] % 1) * 16); q[c + 2] = sh * (1 - 0.4 * u); }
+      fresh = true; lie.count = lie.g.instanceCount = m; lie.sent(lie.a, 8 * m); lie.sent(lie.meta, 4 * m); over.length = 0; skin();
     },
     // which lumps there are, then their places at a moment (w: 'a' or 'b')
     // (one deep inside a heap, under four lumps' worth of others here and on every side, can't be seen and isn't drawn)
