@@ -1,6 +1,6 @@
 // Dust off dry ground in the dirt yard (the puffs are the old game's, smoke.js makeDust). Nothing here is timed or placed by hand: a lump that
 // lands gives up the energy it lost, and dry dirt makes that much dust. So a wall coming down, a tipped load and a single clod each raise their own share.
-import { makeDust } from './smoke.js?b=d180e4a982';
+import { makeDust } from './smoke.js?b=cfe9e3b1d8';
 const CELL = 0.5, FADE = 0.8;   // m; seconds in which dirt that landed too softly for a puff is forgotten
 export function groundDust(THREE, scene, ren, cam, { slow = false, hues }) {
   const D = makeDust(THREE, scene, ren, cam, { max: slow ? 90 : 240 }), per = slow ? 100 : 40, cells = new Map(), pale = new THREE.Color(1, 0.97, 0.92);   // (joules to a puff)

@@ -7,23 +7,23 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=d180e4a982';
-import { bucketProfile } from './dirt.js?b=d180e4a982';
-import { armFeel } from './armfeel.js?b=d180e4a982';
-import { Controls } from './controls.js?b=d180e4a982';
-import { ballGpu } from './ballgpu.js?b=d180e4a982';
-import { centreOfMass, MASS } from './footing.js?b=d180e4a982';
-import { makeMachine } from './machinedraw.js?b=d180e4a982';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=d180e4a982';
-import { yardScene } from './yardscene.js?b=d180e4a982';
+import { rigFromGltf, Excavator } from './excavator.js?b=cfe9e3b1d8';
+import { bucketProfile } from './dirt.js?b=cfe9e3b1d8';
+import { armFeel } from './armfeel.js?b=cfe9e3b1d8';
+import { Controls } from './controls.js?b=cfe9e3b1d8';
+import { ballGpu } from './ballgpu.js?b=cfe9e3b1d8';
+import { centreOfMass, MASS } from './footing.js?b=cfe9e3b1d8';
+import { makeMachine } from './machinedraw.js?b=cfe9e3b1d8';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=cfe9e3b1d8';
+import { yardScene } from './yardscene.js?b=cfe9e3b1d8';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=d180e4a982';
-import { SOILS, YARDS, WET } from './soils.js?b=d180e4a982';
-import { groundLook, smear, DRY } from './groundlook.js?b=d180e4a982';
-import { groundDust } from './grounddust.js?b=d180e4a982';
-import { rockLook } from './rocklook.js?b=d180e4a982';
-import { ROCK, CODE } from './rocks.js?b=d180e4a982';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=d180e4a982';
+import { Ground } from './ground.js?b=cfe9e3b1d8';
+import { SOILS, YARDS, WET } from './soils.js?b=cfe9e3b1d8';
+import { groundLook, smear, DRY } from './groundlook.js?b=cfe9e3b1d8';
+import { groundDust } from './grounddust.js?b=cfe9e3b1d8';
+import { rockLook } from './rocklook.js?b=cfe9e3b1d8';
+import { ROCK, CODE } from './rocks.js?b=cfe9e3b1d8';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=cfe9e3b1d8';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -123,12 +123,12 @@ async function main() {
 
   // ---- one step of 1/60 s: the levers, the arm (slowed by what it pushes on), the ground, the lumps
   const stepRaw = async (lv) => {
-    const dt = 1 / HZ, was = [ex.pos[0], ex.pos[2], ex.heading]; if (DZ) { const t = E.at(ex.pos[0], ex.pos[2]), P = B0.P; ex.lean = MT; ex.wet = E.wet; ex.soil = SOILS[E.loose[t] > 0.05 ? E.main(t) : E.kindAt(E.firm[t])].name; ex.floor = () => E.heightAt(P[0] + 0.1 * B0.ex[0], P[2] + 0.1 * B0.ex[2]); ex.step(dt, lv, F); } else ex.step(dt, lv, feel.slow(F)); if (Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > 7.2 && Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > Math.max(Math.abs(was[0]), Math.abs(was[1]))) { ex.pos[0] = was[0]; ex.pos[2] = was[1]; ex.heading = was[2]; ex.trackV[0] = ex.trackV[1] = 0; if (DZ) ex.go.fill(0); }
+    const dt = 1 / HZ, was = [ex.pos[0], ex.pos[2], ex.heading]; if (DZ) { const t = E.at(ex.pos[0], ex.pos[2]), P = B0.P; ex.lean = MT; ex.wet = E.wet; ex.soil = SOILS[E.loose[t] > 0.05 ? E.main(t) : E.sort(t)].name; ex.floor = () => E.heightAt(P[0] + 0.1 * B0.ex[0], P[2] + 0.1 * B0.ex[2]); ex.step(dt, lv, F); } else ex.step(dt, lv, feel.slow(F)); if (Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > 7.2 && Math.max(Math.abs(ex.pos[0]), Math.abs(ex.pos[2])) > Math.max(Math.abs(was[0]), Math.abs(was[1]))) { ex.pos[0] = was[0]; ex.pos[2] = was[1]; ex.heading = was[2]; ex.trackV[0] = ex.trackV[1] = 0; if (DZ) ex.go.fill(0); }
     if (!DZ) { const r = (ex.q.bucket - curlWas) / dt; curlWas = ex.q.bucket; if (Math.abs(r) > 12 && Math.sign(r) !== way) { if (way) shake = Math.min(1, shake + 0.35); way = Math.sign(r); } shake *= Math.exp(-dt / 0.9); }   // (rocking the bucket: each time it is thrown the other way, what sticks to the steel holds less, for about a second)
     run[0] += ex.trackV[0] * dt; run[1] += ex.trackV[1] * dt; const A = sent, B = pose(); sent = B; B0 = lean(B, MT); const T = at(B0, tip[0], tip[1], 0), v = tipWas ? T.map((q, i) => (q - tipWas[i]) / dt) : [0, 0, 0]; tipWas = T;
     const c = Math.cos(B.at.h), s = Math.sin(B.at.h), ms = []; const hw = MID - FT.z0 - 0.02; for (let x = FT.x0; x <= FT.x1; x += 0.9 * E.dx) for (const e of [-MID, MID]) for (let z = e - hw; z <= e + hw; z += 0.9 * E.dx) ms.push([B.at.x + x * c + z * s, B.at.z - x * s + z * c, MT[0] + x * Math.sin(MT[1]) - z * Math.sin(MT[2]), ...((w) => [B.at.x + x * c + w * s, B.at.z - x * s + w * c])(e + (z > e ? hw + 0.14 : -hw - 0.14))]); E.tracks(ms, Math.abs(ex.trackV[0]) + Math.abs(ex.trackV[1]) > 0.05, B.at.h);
     const t0 = performance.now(), f = E.step(B0, v, SHAPE, dt, { solid, keep, crushed, under: (x, y, z) => under(x, y, z, 0.1), mach: [B.at.x, B.at.z] }); C.cut = Math.hypot(...f); B.cut = f; if (E.rocks) { for (const [r, o] of E.rocks.news.splice(0)) G.rock(r, o); B.rocks = E.rocks.slots; } if (E.nr) G.edit(E.rows, E.nr); G.land(E.phys); C.cpu = (C.cpu || 0) * 0.95 + (performance.now() - t0) * 0.05; const k = E.k; L.steps = k;
-    const r = await G.step(A, B); E.merge(r, k); MT = r.M; C.over += r.full[0] + r.full[1]; C.short += r.short; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); read(); if (dust) { const ch = Math.cos(B.at.h), sh = Math.sin(B.at.h); for (const [q, z] of [[0, -MID], [1, MID]]) { const v = ex.trackV[q], x = v > 0 ? FT.x0 : FT.x1, X = B.at.x + x * ch + z * sh, Z = B.at.z - x * sh + z * ch, o = E.at(X, Z), k = E.loose[o] > 0.05 ? E.main(o) : E.kindAt(E.firm[o]); dust.track(q, dt, X, E.h(o), Z, Math.abs(v), k, E.T[E.lv(E.shows(o))][k].dust || 0); } dust.step(dt); }
+    const r = await G.step(A, B); E.merge(r, k); MT = r.M; C.over += r.full[0] + r.full[1]; C.short += r.short; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); read(); if (dust) { const ch = Math.cos(B.at.h), sh = Math.sin(B.at.h); for (const [q, z] of [[0, -MID], [1, MID]]) { const v = ex.trackV[q], x = v > 0 ? FT.x0 : FT.x1, X = B.at.x + x * ch + z * sh, Z = B.at.z - x * sh + z * ch, o = E.at(X, Z), k = E.loose[o] > 0.05 ? E.main(o) : E.sort(o); dust.track(q, dt, X, E.h(o), Z, Math.abs(v), k, E.T[E.lv(E.shows(o))][k].dust || 0); } dust.step(dt); }
     return newest = { f: snap(E.f), B, M: r.M };
   };
 

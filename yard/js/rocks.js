@@ -3,7 +3,7 @@
 //           (step), or it comes away when the dirt round it is cut or falls (want)
 //   out     it is one stiff body on the chip (ballgpu.js rocks), with a skin and core of lumps that feel the steel, the tracks, the ground and the dirt for it. They never turn to ground (ground.js isRock)
 // The same yard always has the same rocks in the same places. Those that have been moved are kept with the yard
-import { SOILS } from './soils.js?b=d180e4a982'; import { ROCKS, FIRST } from './ballgpu.js?b=d180e4a982';
+import { SOILS } from './soils.js?b=cfe9e3b1d8'; import { ROCKS, FIRST } from './ballgpu.js?b=cfe9e3b1d8';
 export const ROCK = { loose: 1857, solid: 2600, mu: 0.6, grip: 0.2, steel: 0.35, glue: 0, cling: 0, stick: 0 }, CODE = 31, TOP = 0.3;   // (weight for the room a lump takes: rock is 2,600 kg a solid m3. CODE: its number in the chip's table. TOP: none nearer the top than this, m)
 const turn = ([x, y, z, w], [a, b, c]) => { const X = 2 * (y * c - z * b), Y = 2 * (z * a - x * c), Z = 2 * (x * b - y * a); return [a + w * X + y * Z - z * Y, b + w * Y + z * X - x * Z, c + w * Z + x * Y - y * X]; };
 export class Rocks {
@@ -34,7 +34,7 @@ export class Rocks {
   // (solid: is there steel there. A tooth may be a little way into it by now: it is set down clear of the steel, on the way the teeth are going, or it would be thrown out)
   loosen(solid = () => false, v = [0, 0, 0]) { const G = this.G, l = Math.hypot(v[0], v[2]) || 1, way = [v[0] / l, 0.35, v[2] / l]; let again = []; for (const o of this.due) if (!o.out && !o.none) { const P = this.places(o); if (this.slots >= ROCKS || G.free.length < 3000 + P.length || G.nr + P.length > G.cap - 1500) { again.push(o); continue; } this.lift(o); this.open = true; { const P1 = P.map((p) => turn(o.q, p)); let by = 0; while (by < 0.36 && P1.some((t) => solid(o.x + t[0] + by * way[0], o.y + t[1] + by * way[1], o.z + t[2] + by * way[2]))) by += 0.03; o.off = way.map((w) => w * by); }
       for (const [i, lo, hi] of o.cols) { G.take(i, lo); G.drop[i] = 20; for (const [k, a, b] of G.layers) { const t = Math.min(hi, -a) - Math.max(lo, -b); if (t > 0) G.owe(i, k, -t * G.S[k].swell * G.A); } G.oww[i] -= (G.sumN(hi) - G.sumN(lo)) * G.A; } this.open = false; o.out = true; o.x += o.off[0]; o.y += o.off[1]; o.z += o.off[2]; this.born(o, P); } this.due = new Set(again);
-    for (const o of this.todo.splice(0)) { for (const [i, lo] of this.chords(o)) if (G.h(i) > Math.max(lo, G.firm[i])) G.take(i, Math.max(lo, G.firm[i])); this.born(o, this.places(o)); }   // (the dirt it lay in makes room, and comes to lie on it again)
+    for (const o of this.todo.splice(0)) { for (const [i, lo] of this.chords(o)) if (G.h(i) > Math.max(lo, G.base(i))) G.take(i, Math.max(lo, G.base(i))); this.born(o, this.places(o)); }   // (the dirt it lay in makes room, and comes to lie on it again)
   }
   // where its lumps go: packed close inside its skin
   places(o) { const R = this.G.R, s = 1.94 * R, b = o.a.map((v) => Math.max(0.2 * R, v - 0.9 * R)), n = Math.ceil(o.r / s) + 1, L = []; for (let p = -n; p <= n; p++) for (let q = -n; q <= n; q++) for (let c = -n; c <= n; c++) { const v = [s * (p + 0.5 * ((q + c) & 1)), s * 0.8165 * c, s * (0.866 * q + 0.2887 * (c & 1))]; L.push([v, Math.hypot(v[0] / b[0], v[1] / b[1], v[2] / b[2])]); } L.sort((x, y) => x[1] - y[1]); return L.filter((e, i) => e[1] <= 1 || i < 5).map((e) => e[0]); }
@@ -44,6 +44,6 @@ export class Rocks {
   pose(o, f = this.G.f) { if (!o.lumps.length) return [o.x, o.y, o.z, ...o.q]; const p = [0, 0, 0, 0, 0, 0, 0], a0 = 8 * o.lumps[0]; for (const i of o.lumps) { const a = 8 * i, s = f[a + 4] * f[a0 + 4] + f[a + 5] * f[a0 + 5] + f[a + 6] * f[a0 + 6] + f[a + 7] * f[a0 + 7] < 0 ? -1 : 1; for (let c = 0; c < 3; c++) p[c] += f[a + c]; for (let c = 3; c < 7; c++) p[c] += s * f[a + c + 1]; } const n = o.lumps.length, l = Math.hypot(p[3], p[4], p[5], p[6]) || 1; return p.map((v, c) => (c < 3 ? v / n : v / l)); }
   keep() { return this.list.filter((o) => o.out || o.seen || o.none).map((o) => ({ id: o.id, out: o.out, none: !!o.none, work: o.work, p: this.pose(o) })); }
   // a yard opened again: the ones that were out lie where they were left. A hole dug before there were rocks has none in it
-  back(L) { const G = this.G; for (const r of L || []) { const o = this.list[r.id]; if (!o) continue; o.seen = true; o.work = r.work; if (r.none) { this.lift(o); o.none = true; } if (!r.out) continue; this.lift(o); o.out = true; [o.x, o.y, o.z] = r.p; o.q = r.p.slice(3); o.y += Math.max(0, ...this.chords(o).map(([i, lo]) => G.firm[i] - lo - 0.02)); this.todo.push(o); }
+  back(L) { const G = this.G; for (const r of L || []) { const o = this.list[r.id]; if (!o) continue; o.seen = true; o.work = r.work; if (r.none) { this.lift(o); o.none = true; } if (!r.out) continue; this.lift(o); o.out = true; [o.x, o.y, o.z] = r.p; o.q = r.p.slice(3); o.y += Math.max(0, ...this.chords(o).map(([i, lo]) => G.base(i) - lo - 0.02)); this.todo.push(o); }
     for (const o of this.list) if (!o.out && !o.none && o.cols.some(([i, , hi]) => G.firm[i] < hi - 0.03)) { this.lift(o); o.none = true; } }
 }
