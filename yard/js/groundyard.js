@@ -7,23 +7,23 @@
 //   ?manual=1 nothing moves until a check calls lab.step(levers)   ?r= lump radius, m   ?low=1 the slow graphics chip
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rigFromGltf, Excavator } from './excavator.js?b=cfe9e3b1d8';
-import { bucketProfile } from './dirt.js?b=cfe9e3b1d8';
-import { armFeel } from './armfeel.js?b=cfe9e3b1d8';
-import { Controls } from './controls.js?b=cfe9e3b1d8';
-import { ballGpu } from './ballgpu.js?b=cfe9e3b1d8';
-import { centreOfMass, MASS } from './footing.js?b=cfe9e3b1d8';
-import { makeMachine } from './machinedraw.js?b=cfe9e3b1d8';
-import { Dozer, BLADE, drawDozer } from './dozer.js?b=cfe9e3b1d8';
-import { yardScene } from './yardscene.js?b=cfe9e3b1d8';
+import { rigFromGltf, Excavator } from './excavator.js?b=5704dfb36d';
+import { bucketProfile } from './dirt.js?b=5704dfb36d';
+import { armFeel } from './armfeel.js?b=5704dfb36d';
+import { Controls } from './controls.js?b=5704dfb36d';
+import { ballGpu } from './ballgpu.js?b=5704dfb36d';
+import { centreOfMass, MASS } from './footing.js?b=5704dfb36d';
+import { makeMachine } from './machinedraw.js?b=5704dfb36d';
+import { Dozer, BLADE, drawDozer } from './dozer.js?b=5704dfb36d';
+import { yardScene } from './yardscene.js?b=5704dfb36d';
 const chipName = (ren) => { const g = ren.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); };
-import { Ground } from './ground.js?b=cfe9e3b1d8';
-import { SOILS, YARDS, WET } from './soils.js?b=cfe9e3b1d8';
-import { groundLook, smear, DRY } from './groundlook.js?b=cfe9e3b1d8';
-import { groundDust } from './grounddust.js?b=cfe9e3b1d8';
-import { rockLook } from './rocklook.js?b=cfe9e3b1d8';
-import { ROCK, CODE } from './rocks.js?b=cfe9e3b1d8';
-import { keepYard, getYard, dropYard } from './yardsave.js?b=cfe9e3b1d8';
+import { Ground } from './ground.js?b=5704dfb36d';
+import { SOILS, YARDS, WET } from './soils.js?b=5704dfb36d';
+import { groundLook, smear, DRY } from './groundlook.js?b=5704dfb36d';
+import { groundDust } from './grounddust.js?b=5704dfb36d';
+import { rockLook } from './rocklook.js?b=5704dfb36d';
+import { ROCK, CODE } from './rocks.js?b=5704dfb36d';
+import { keepYard, getYard, dropYard } from './yardsave.js?b=5704dfb36d';
 
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d), D2R = Math.PI / 180, $ = (id) => document.getElementById(id), HZ = 60;
 const L = window.lab = { ready: false, error: null, times: {} }, T0 = performance.now(), lap = (k) => { L.times[k] = Math.round(performance.now() - T0); };
@@ -32,7 +32,7 @@ try { await main(); } catch (e) { L.error = String(e && e.stack || e); $('info')
 async function main() {
   const A = '../assets/', DZ = Q.get('mach') === 'dozer', J = async (f) => (await fetch(A + f)).json(), bytes = (f) => fetch(A + f).then((r) => r.arrayBuffer()), latest = DZ ? null : await J('LATEST.json'), own = 'files/dozer';
   const [rigJ, data, coll, glb] = await Promise.all(DZ ? [fetch(own + '_rig_v1.json').then((r) => r.json()), null, null, fetch(own + '_v1.glb').then((r) => r.arrayBuffer())] : [J(latest.rig), J(latest.data), J(latest.collision), bytes(latest.excavator)]); lap('files');
-  const gltf = DZ ? null : JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))), R = num('r', 0.032), CAP = num('cap', 26000), E = new Ground({ R, dx: 2 * R, n: 2 * Math.round(10.2 / (2 * R)), cap: CAP, yard: YARDS[Q.get('yard')] ? Q.get('yard') : 'dirt', wet: WET.includes(Q.get('wet')) ? WET.indexOf(Q.get('wet')) : 1 }), KG = E.kg;
+  const gltf = DZ ? null : JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))), R = num('r', 0.032), CAP = num('cap', 26000), E = new Ground({ R, dx: 2 * R, n: 2 * Math.round(10.2 / (2 * R)), cap: CAP, yard: YARDS[Q.get('yard')] ? Q.get('yard') : 'dirt', wet: WET.includes(Q.get('wet')) ? WET.indexOf(Q.get('wet')) : 1 }), KG = E.kg; E.stays = Q.get('mass') === '1' && !DZ;   // (the try-it switch: dirt that moves as a mass, not marbles)
   // ---- the bucket's steel in its own frame: the curved shell as flat plates, two sides, the teeth
   const prof = DZ ? { inner: BLADE.line, outer: [], teeth: BLADE.tooth } : bucketProfile(data.bucket_interior), W2 = DZ ? BLADE.half : prof.width / 2, PLATE = DZ ? BLADE.plate : 0.04, inner = prof.inner, shell = [], line = [];
   { let last = null; for (let i = 0; i < inner.length; i++) { const p = inner[i]; if (!last || i === inner.length - 1 || Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.12) { line.push(p); last = p; } } }
@@ -105,7 +105,7 @@ async function main() {
   const engine = async () => {
     // (the blade keeps the stickiness it had when the owner approved how it pushes; the bucket's was raised since, so damp clay leaves some behind)
     const teeth = shell.filter((q) => q.kind === 'tooth');   // (stiff and sub, the dozer: at 0.15 a load a metre high shivers itself flat, its front at 27 degrees; at 0.07 it stands at 30 to 40, as a real one does, in fewer small steps)
-    const g = await ballGpu({ cap: CAP, R, kg: KG, HZ, SUB: num('sub', DZ ? 20 : 24), every: num('every', DZ ? 10 : 8), stiff: num('stiff', DZ ? 0.07 : 0.15), mu: [0.7, 0.4, 0.75], bounce: 0.12, crush: num('crush', 1), grip: num('grip', 0.16), tracks: { ...TRK, belly: BELLY }, stand: DZ ? { x0: FT.x0, x1: FT.x1, z: MID } : null, low: Q.get('low') === '1', world: { near: 100, bucket: 100 }, nap: { wake: 0.16, push: 60, rest: num('rest', 0.09), after: 0.3 }, grid: [64, 16, 64], give: 1.65e7, floor: 1.2e6, yields: 2.2e4, roll: 0.5, shut: true, soil: [...(DZ ? Array(5).fill(E.S) : E.T).flat(), ...Array(CODE + 1 - 5 * SOILS.length).fill(ROCK)].map((q) => { const w = KG / 1600 * q.loose * 9.81; return { mass: q.loose / 1600, mu: q.mu, grip: q.grip, steel: q.steel, glue: (q === ROCK ? q.glue : num('glue', q.glue)) * w, cling: num('cling', q.cling) * w, stick: num('stick', (DZ && E.wet === 1 && { topsoil: 0.2, clay: 0.8 }[q.name]) || q.stick) * w }; }),   // (soil by soil, at each step of dampness; the last is rock)
+    const g = await ballGpu({ cap: CAP, R, kg: KG, HZ, SUB: num('sub', DZ ? 20 : 24), every: num('every', DZ ? 10 : 8), stiff: num('stiff', DZ ? 0.07 : 0.15), mu: [0.7, 0.4, 0.75], bounce: num('bounce', 0.12), crush: num('crush', 1), grip: num('grip', 0.16), tracks: { ...TRK, belly: BELLY }, stand: DZ ? { x0: FT.x0, x1: FT.x1, z: MID } : null, low: Q.get('low') === '1', world: { near: 100, bucket: 100 }, nap: { wake: 0.16, push: 60, rest: num('rest', 0.09), after: 0.3 }, grid: [64, 16, 64], give: 1.65e7, floor: 1.2e6, yields: 2.2e4, roll: num('roll', 0.5), shut: true, soil: [...(DZ ? Array(5).fill(E.S) : E.T).flat(), ...Array(CODE + 1 - 5 * SOILS.length).fill(ROCK)].map((q) => { const w = KG / 1600 * q.loose * 9.81; return { mass: q.loose / 1600, mu: q.mu, grip: q.grip, steel: q.steel, glue: (q === ROCK ? q.glue : num('glue', q.glue)) * w, cling: num('cling', q.cling) * w, stick: num('stick', (DZ && E.wet === 1 && { topsoil: 0.2, clay: 0.8 }[q.name]) || q.stick) * w }; }),   // (soil by soil, at each step of dampness; the last is rock)
      
       pit: { hx: 1e3, hz: 1e3, y0: 0 }, land: { nx: E.n, nz: E.n, dx: E.dx, x0: E.x0, z0: E.x0 }, feelers, shape: { shell: shell.filter((q) => q.kind === 'shell').map((q) => q.q), hull: hull(line), tooth: teeth[0].q, teethZ: teeth.map((t) => [t.z0, t.z1]), zi: W2, zo: W2 + PLATE, cen: [cen[0], cen[1], 0], bound: BOUND } });
     if (!g) throw new Error('no graphics chip for it'); lap('engine'); return g;
@@ -127,7 +127,7 @@ async function main() {
     if (!DZ) { const r = (ex.q.bucket - curlWas) / dt; curlWas = ex.q.bucket; if (Math.abs(r) > 12 && Math.sign(r) !== way) { if (way) shake = Math.min(1, shake + 0.35); way = Math.sign(r); } shake *= Math.exp(-dt / 0.9); }   // (rocking the bucket: each time it is thrown the other way, what sticks to the steel holds less, for about a second)
     run[0] += ex.trackV[0] * dt; run[1] += ex.trackV[1] * dt; const A = sent, B = pose(); sent = B; B0 = lean(B, MT); const T = at(B0, tip[0], tip[1], 0), v = tipWas ? T.map((q, i) => (q - tipWas[i]) / dt) : [0, 0, 0]; tipWas = T;
     const c = Math.cos(B.at.h), s = Math.sin(B.at.h), ms = []; const hw = MID - FT.z0 - 0.02; for (let x = FT.x0; x <= FT.x1; x += 0.9 * E.dx) for (const e of [-MID, MID]) for (let z = e - hw; z <= e + hw; z += 0.9 * E.dx) ms.push([B.at.x + x * c + z * s, B.at.z - x * s + z * c, MT[0] + x * Math.sin(MT[1]) - z * Math.sin(MT[2]), ...((w) => [B.at.x + x * c + w * s, B.at.z - x * s + w * c])(e + (z > e ? hw + 0.14 : -hw - 0.14))]); E.tracks(ms, Math.abs(ex.trackV[0]) + Math.abs(ex.trackV[1]) > 0.05, B.at.h);
-    const t0 = performance.now(), f = E.step(B0, v, SHAPE, dt, { solid, keep, crushed, under: (x, y, z) => under(x, y, z, 0.1), mach: [B.at.x, B.at.z] }); C.cut = Math.hypot(...f); B.cut = f; if (E.rocks) { for (const [r, o] of E.rocks.news.splice(0)) G.rock(r, o); B.rocks = E.rocks.slots; } if (E.nr) G.edit(E.rows, E.nr); G.land(E.phys); C.cpu = (C.cpu || 0) * 0.95 + (performance.now() - t0) * 0.05; const k = E.k; L.steps = k;
+    const t0 = performance.now(), f = E.step(B0, v, SHAPE, dt, { solid, keep, crushed, inside: (x, y, z) => { if (solid(x, y, z)) return true; const [a, b, c] = inB(B0, x, y, z); return Math.abs(c) <= W2 + PLATE && inCav(a, b); }, under: (x, y, z) => under(x, y, z, 0.1), mach: [B.at.x, B.at.z] }); C.cut = Math.hypot(...f); B.cut = f; if (E.rocks) { for (const [r, o] of E.rocks.news.splice(0)) G.rock(r, o); B.rocks = E.rocks.slots; } if (E.nr) G.edit(E.rows, E.nr); G.land(E.phys); C.cpu = (C.cpu || 0) * 0.95 + (performance.now() - t0) * 0.05; const k = E.k; L.steps = k;
     const r = await G.step(A, B); E.merge(r, k); MT = r.M; C.over += r.full[0] + r.full[1]; C.short += r.short; for (let i = 0; i < 4; i++) F[i] += (r.F[i] - F[i]) * 0.3; C.push = Math.hypot(F[0], F[1], F[2]); read(); if (dust) { const ch = Math.cos(B.at.h), sh = Math.sin(B.at.h); for (const [q, z] of [[0, -MID], [1, MID]]) { const v = ex.trackV[q], x = v > 0 ? FT.x0 : FT.x1, X = B.at.x + x * ch + z * sh, Z = B.at.z - x * sh + z * ch, o = E.at(X, Z), k = E.loose[o] > 0.05 ? E.main(o) : E.sort(o); dust.track(q, dt, X, E.h(o), Z, Math.abs(v), k, E.T[E.lv(E.shows(o))][k].dust || 0); } dust.step(dt); }
     return newest = { f: snap(E.f), B, M: r.M };
   };

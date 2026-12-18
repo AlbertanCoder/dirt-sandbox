@@ -3,7 +3,7 @@
 //           (step), or it comes away when the dirt round it is cut or falls (want)
 //   out     it is one stiff body on the chip (ballgpu.js rocks), with a skin and core of lumps that feel the steel, the tracks, the ground and the dirt for it. They never turn to ground (ground.js isRock)
 // The same yard always has the same rocks in the same places. Those that have been moved are kept with the yard
-import { SOILS } from './soils.js?b=cfe9e3b1d8'; import { ROCKS, FIRST } from './ballgpu.js?b=cfe9e3b1d8';
+import { SOILS } from './soils.js?b=5704dfb36d'; import { ROCKS, FIRST } from './ballgpu.js?b=5704dfb36d';
 export const ROCK = { loose: 1857, solid: 2600, mu: 0.6, grip: 0.2, steel: 0.35, glue: 0, cling: 0, stick: 0 }, CODE = 31, TOP = 0.3;   // (weight for the room a lump takes: rock is 2,600 kg a solid m3. CODE: its number in the chip's table. TOP: none nearer the top than this, m)
 const turn = ([x, y, z, w], [a, b, c]) => { const X = 2 * (y * c - z * b), Y = 2 * (z * a - x * c), Z = 2 * (x * b - y * a); return [a + w * X + y * Z - z * Y, b + w * Y + z * X - x * Z, c + w * Z + x * Y - y * X]; };
 export class Rocks {
