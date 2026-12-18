@@ -7,9 +7,9 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS, soilsIn, soilsAt, SKY } from './soils.js?b=3615077d6b';
-import { WALLS } from './walls.js?b=3615077d6b';
-import { Rocks } from './rocks.js?b=3615077d6b';
+import { SOILS, YARDS, soilsIn, soilsAt, SKY } from './soils.js?b=bf377530ec';
+import { WALLS } from './walls.js?b=bf377530ec';
+import { Rocks } from './rocks.js?b=bf377530ec';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 export const DEEP = 0.035, SKIN = 0.05;   // (how fast the ground gets damper with depth, and how thick the skin that dries is, m)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
