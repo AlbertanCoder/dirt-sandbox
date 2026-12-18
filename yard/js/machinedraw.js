@@ -2,7 +2,7 @@
 // (The same posing as the game's own, js/main.js driveModel, for a page of its own: lab/marbles.html)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { makeTracks } from './tracks.js?b=5704dfb36d';
+import { makeTracks } from './tracks.js?b=3615077d6b';
 const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1), D = Math.PI / 180, v = new THREE.Vector3(), q = new THREE.Quaternion();
 
 export async function makeMachine(bytes, rigJson, ex) {

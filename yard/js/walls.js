@@ -6,7 +6,7 @@
 //   faces     every edge with a drop in front of it is looked at four times a second: eight ways, from one square out to 4 m, so a long slope counts as well as a wall
 //   wedge     one past its limit cracks along the top, crumbles, then everything above a plane at (B + phi) / 2 up from its foot comes down, the face first
 //   fill      loose dirt packed to 90% or more is firm ground again, with its own packing kept (fk, fl, fc)
-import { packedAt, strengthAt } from './soils.js?b=5704dfb36d';
+import { packedAt, strengthAt } from './soils.js?b=3615077d6b';
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], RAD = Math.PI / 180;
 const FAR = [1, 2, 3, 4, 6, 8, 11, 14, 18, 23, 28, 34, 40, 48, 56, 64], PEEK = [1, 3, 8, 20, 40], LOW = 0.35;   // (how far out a foot is looked for, in squares; a drop under LOW metres is left to crumble)
 export const CRACK = 0.67, CHUNK = 1.05, LIFT = 0.33;   // (what a tension crack leaves of the limit; about how much of a wedge comes down at once, m3; the thickest layer tracks pack right through, m)
