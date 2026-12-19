@@ -1,5 +1,5 @@
 // How the rocks of the dirt yard are drawn (rocks.js): four shapes of broken, blunt-edged stone, stretched to each rock's own size and turned as its lumps are turned.
-import * as THREE from 'three'; import { NOISE } from './groundlook.js?b=20250a4074';
+import * as THREE from 'three'; import { NOISE } from './groundlook.js?b=27ede1ba89';
 const rand = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 // a ball cut flat in a score of places, its edges worn, filling the same room as the ball
 function stone(seed, detail) {

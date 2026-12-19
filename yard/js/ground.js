@@ -7,9 +7,10 @@
 //   settle  lumps that have come to rest turn back into ground, where they lie
 //   pack    tracks squeeze loose dirt down and make the ground under them hard; what was squeezed in comes back out when it is dug up
 // Every move is booked, soil by soil, so dirt is never made, lost or turned into another kind (books()). No drawing and no browser in here, so node can run it.
-import { SOILS, YARDS, soilsIn, soilsAt, SKY } from './soils.js?b=20250a4074';
-import { WALLS } from './walls.js?b=20250a4074';
-import { Rocks } from './rocks.js?b=20250a4074';
+import { SOILS, YARDS, soilsIn, soilsAt, SKY } from './soils.js?b=27ede1ba89';
+import { WALLS } from './walls.js?b=27ede1ba89';
+import { SLABS } from './slabs.js?b=27ede1ba89';
+import { Rocks } from './rocks.js?b=27ede1ba89';
 export const BOTTOM = -3.2, KINDS = SOILS.length;   // (how deep it can be dug)
 export const DEEP = 0.035, SKIN = 0.05;   // (how fast the ground gets damper with depth, and how thick the skin that dries is, m)
 const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]], K = KINDS;
@@ -38,7 +39,7 @@ export class Ground {
       for (let i = 0; i < N; i++) { let s = 0; for (let q = -p; q <= p; q++) s += w[(((i / n) | 0) + q + n) % n * n + i % n]; b[i] = s; } const a = b.slice().sort(), lo = a[Math.floor(N * 0.03)], hi = a[Math.floor(N * 0.97)]; for (let i = 0; i < N; i++) this.rag[i] = Math.max(0, Math.min(1, (b[i] - lo) / (hi - lo)));
     }
     for (let i = 0; i < this.cap; i++) { this.f[8 * i + 1] = -500; this.f[8 * i + 3] = -3; } this.free = []; for (let i = this.cap - 1; i >= 0; i--) this.free.push(i);
-    this.live = 0; this.liveK = SOILS.map(() => 0); this.queue = []; this.owed = new Set(); this.slabs = []; this.walls = new Map(); this.age = 0; this.old = -1; this.part = 0.25; this.was = 0; this.need = -1000; this.pileK = -1; this.awake = this.load = 0; this.lost.clear(); this.next1 = 0; this.k = 0; this.nr = 0; this.anc.fill(-1); this.ver = (this.ver || 0) + 1; this.toil = 0; this.stock = 0; this.went = 0; this.swell.fill(0); this.caved = 0; this.fallen = 0; this.rolled.fill(-1000); this.mach = null; this.snap.fill(1); this.sat.length = 0; this.epoch = (this.epoch || 0) + 1; this.hash(); this.isRock.fill(0); this.rocks = this.rocky ? new Rocks(this) : null;
+    this.live = 0; this.liveK = SOILS.map(() => 0); this.queue = []; this.owed = new Set(); this.slabs = []; this.blocks = []; this.falling = []; this.crumbs = []; this.walls = new Map(); this.age = 0; this.old = -1; this.part = 0.25; this.was = 0; this.need = -1000; this.pileK = -1; this.awake = this.load = 0; this.lost.clear(); this.next1 = 0; this.k = 0; this.nr = 0; this.anc.fill(-1); this.ver = (this.ver || 0) + 1; this.toil = 0; this.stock = 0; this.went = 0; this.swell.fill(0); this.caved = 0; this.fallen = 0; this.rolled.fill(-1000); this.mach = null; this.snap.fill(1); this.sat.length = 0; this.epoch = (this.epoch || 0) + 1; this.hash(); this.isRock.fill(0); this.rocks = this.rocky ? new Rocks(this) : null;
   }
   ix(x) { return Math.max(1, Math.min(this.n - 2, Math.round((x - this.x0) / this.dx))); }
   at(x, z) { return this.ix(z) * this.n + this.ix(x); }
@@ -68,7 +69,7 @@ export class Ground {
   lv(w) { return this.same ? 2 * this.wet : Math.max(0, Math.min(4, Math.round(2 * w))); }   // (same: the dozer, whose push the owner approved as it was: the weather's own soils all through, and the dampness only to look at)
   pour(i, j, m) { const n = this.mass(i), q = m > 1e-12 ? this.lw[i] * (1 - n / m) : 0; this.lw[i] -= q; if (j >= 0) this.lw[j] += q; return q; }   // (dirt has left square i, which held m before: its water goes to square j, or is given back)
   firmW(i, F, G) { const d = F - G, q = this.fd[i] * Math.min(1, d / SKIN); this.fd[i] -= q; return this.sumN(F) - this.sumN(G) - q; }   // (firm ground from F down to G is leaving: the water in it)
-  water() { let v = 0; for (let i = 0; i < this.N; i++) v += (this.sumN(this.firm[i]) - this.fd[i] + this.lw[i]) * this.A + this.oww[i]; for (let i = 0; i < this.cap; i++) if (this.on[i] && !this.isRock[i]) v += this.wl[i] * this.vb / this.S[this.kind[i]].swell; return this.rocks ? v - this.rocks.wet() : v; }   // (with what has dried, this may never change)
+  water() { let v = 0; for (let i = 0; i < this.N; i++) v += (this.sumN(this.firm[i]) - this.fd[i] + this.lw[i]) * this.A + this.oww[i]; for (let i = 0; i < this.cap; i++) if (this.on[i] && !this.isRock[i]) v += this.wl[i] * this.vb / this.S[this.kind[i]].swell; if (this.blocks) v += this.blockWater(); return this.rocks ? v - this.rocks.wet() : v; }   // (with what has dried, this may never change)
   // the skin dries towards what the weather keeps it at, a 64th of the yard at each step; loose dirt draws a little back up from under it. Lumps dry too, unless others lie on them
   drying() {
     const t = 64 * this.fast / 60, a = this.k % 64, { eq, A, N } = this; if (this.deep <= eq) return; let some = false;
@@ -83,7 +84,7 @@ export class Ground {
   books() {
     const v = SOILS.map(() => 0), { firm, lk, hid, owk } = this, L = this.layers;
     for (let i = 0; i < this.N; i++) { const F = firm[i]; for (const [k, a, b] of L) v[k] += Math.max(Math.min(F, -a), -b); for (let k = 0; k < K; k++) { const o = i * K + k; v[k] += lk[o] / this.S[k].swell + hid[o] + this.fk[o] + owk[o] / this.A / this.S[k].swell; } }
-    if (this.rocks) this.rocks.less(v); return v.map((q, k) => q * this.A + this.liveK[k] * this.vb / this.S[k].swell);
+    if (this.rocks) this.rocks.less(v); if (this.blocks) this.inBlocks(v); return v.map((q, k) => q * this.A + this.liveK[k] * this.vb / this.S[k].swell);
   }
   dug() { let v = 0; for (let i = 0; i < this.N; i++) if (this.firm[i] < 0) v -= this.firm[i]; return v * this.A; }
 
@@ -298,7 +299,7 @@ export class Ground {
       if (runs) { if (wall > 0.07 && this.steep(i, h, 1.08) >= 0) { if (this.rnd() < 0.3 && left-- > 0 && this.free.length > 400) this.take(i, h - (0.35 + 0.65 * this.rnd()) * this.vb / this.A / s.swell); else again(i); } continue; }
       if (wall > 0.12 && !this.soft[i]) { this.soft[i] = 1; if (this.rag[i] < s.crumb) this.take(i, h - 0.04 - 0.1 * this.rag[i]); }
     }
-    this.ageing(); this.crackAndFall(solid);
+    this.ageing(); this.crackAndFall(solid); if (this.blocks.length) this.blockStep(); if (this.crumbs.length) this.crumbStep();   /* (mass: walls that come down as a few blocks, slabs.js. Chapter 3, 19 Dec) */
   }
   // how tall the firm face beside a square is: one square out, or three where it is nearly upright
   wallAt(i) {
@@ -354,4 +355,4 @@ export class Ground {
     return F;
   }
 }
-Object.assign(Ground.prototype, WALLS);
+Object.assign(Ground.prototype, WALLS, SLABS);
