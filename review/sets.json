@@ -1,5 +1,15 @@
 [
  {
+  "when": "2026-12-19 11:43",
+  "job": "Time until still, dry sand (Chapter 4 A, try 1)",
+  "grade": "6/10 judge",
+  "commit": "a73fb13",
+  "note": "The operator dumps all the way open, so the bucket empties before it swings back (was carrying sand back and dropping it 4 to 6 s late). Compared with a real backhoe dump (footage not shown here). Most off: a dust haze that drifts for 2 s. Game b72fa8e.",
+  "files": [
+   "2026-12-19_1143_Time-until-still-dry-sand-Chapter-4-A-try-1_1.jpg"
+  ]
+ },
+ {
   "when": "2026-12-19 11:13",
   "job": "The bounce, damp topsoil (Chapter 4 A, try 4, parked)",
   "grade": "5/10 judge",
